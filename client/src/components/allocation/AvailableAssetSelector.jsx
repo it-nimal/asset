@@ -1,5 +1,5 @@
 import React, { useState, useMemo } from 'react';
-import { Search, Laptop, Monitor, Server, Printer, HardDrive, Radio, CheckSquare, Square, X, Cpu, Tag, Layers, Check } from 'lucide-react';
+import { Search, X, Tag } from 'lucide-react';
 
 const CATEGORY_TABS = [
   { id: 'All', label: 'All Stock' },
@@ -7,7 +7,10 @@ const CATEGORY_TABS = [
   { id: 'Monitors & Displays', label: 'Monitors' },
   { id: 'Enterprise Servers', label: 'Servers' },
   { id: 'Network Infrastructure', label: 'Network' },
+  { id: 'CCTV & Surveillance', label: 'CCTV & Surveillance' },
   { id: 'Printers & Imaging', label: 'Printers' },
+  { id: 'Power & Infrastructure', label: 'Power & Batteries' },
+  { id: 'Mobile & Handhelds', label: 'Mobiles & Handhelds' },
   { id: 'Cables & Peripherals', label: 'Peripherals & Accessories' },
 ];
 
@@ -39,8 +42,14 @@ export default function AvailableAssetSelector({
           if (!cat.includes('server') && !devType.includes('server')) return false;
         } else if (activeTab === 'Network Infrastructure') {
           if (!cat.includes('network') && !devType.includes('switch') && !devType.includes('router')) return false;
+        } else if (activeTab === 'CCTV & Surveillance') {
+          if (!cat.includes('cctv') && !cat.includes('surveillance') && !devType.includes('camera') && !devType.includes('nvr') && !devType.includes('dvr')) return false;
         } else if (activeTab === 'Printers & Imaging') {
           if (!cat.includes('print') && !devType.includes('printer')) return false;
+        } else if (activeTab === 'Power & Infrastructure') {
+          if (!cat.includes('power') && !devType.includes('ups') && !devType.includes('inverter') && !devType.includes('battery') && !devType.includes('pdu') && !devType.includes('stabilizer') && !devType.includes('servo') && !devType.includes('biometric')) return false;
+        } else if (activeTab === 'Mobile & Handhelds') {
+          if (!cat.includes('mobile') && !devType.includes('tablet') && !devType.includes('phone') && !devType.includes('keypad')) return false;
         } else if (activeTab === 'Cables & Peripherals') {
           if (!cat.includes('cable') && !cat.includes('periph') && !devType.includes('mouse') && !devType.includes('keyboard')) return false;
         }

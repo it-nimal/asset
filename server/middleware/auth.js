@@ -1,9 +1,34 @@
 import crypto from 'crypto';
 import { User } from '../models/User.js';
-import { getClientIp } from '../utils/clientIp.js';
 import { recordAuditLog } from '../utils/auditService.js';
 
-const JWT_SECRET = process.env.JWT_SECRET || 'itam-enterprise-secret-key-2026-vitromed';
+import dotenv from 'dotenv';
+dotenv.config();
+
+/**
+ * Validate that JWT_SECRET is configured and sufficiently strong.
+ * Never prints or leaks the secret in log messages.
+ */
+export const validateJwtSecret = () => {
+  const secret = process.env.JWT_SECRET;
+  if (!secret || typeof secret !== 'string' || secret.trim().length < 32) {
+    console.error('[FATAL] JWT_SECRET environment variable is missing or insufficiently strong (minimum 32 characters required). Server cannot start securely.');
+    return false;
+  }
+  return true;
+};
+
+/**
+ * Retrieve validated JWT_SECRET.
+ * Throws immediately if missing or insufficiently strong.
+ */
+export const getJwtSecret = () => {
+  const secret = process.env.JWT_SECRET;
+  if (!secret || typeof secret !== 'string' || secret.trim().length < 32) {
+    throw new Error('JWT_SECRET environment variable is missing or insufficiently strong (minimum 32 characters required).');
+  }
+  return secret.trim();
+};
 
 // Helper functions for base64url encoding/decoding
 const base64UrlEncode = (str) => {
@@ -33,9 +58,11 @@ export const normalizeRole = (role) => {
  * Generate a cryptographically signed HMAC-SHA256 JWT
  */
 export const generateToken = (user) => {
+  const secret = getJwtSecret();
   const header = { alg: 'HS256', typ: 'JWT' };
   const role = normalizeRole(user.role);
   const username = user.username || user.email?.split('@')[0] || user.name;
+  const now = Math.floor(Date.now() / 1000);
   const payload = {
     userId: String(user._id || user.id),
     name: user.name,
@@ -44,14 +71,14 @@ export const generateToken = (user) => {
     role: role,
     department: user.department || 'IT',
     employeeId: user.employeeId || null,
-    iat: Math.floor(Date.now() / 1000),
-    exp: Math.floor(Date.now() / 1000) + 7 * 24 * 60 * 60, // 7 days validity
+    iat: now,
+    exp: now + 7 * 24 * 60 * 60, // 7 days validity
   };
 
   const encodedHeader = base64UrlEncode(JSON.stringify(header));
   const encodedPayload = base64UrlEncode(JSON.stringify(payload));
   const signature = crypto
-    .createHmac('sha256', JWT_SECRET)
+    .createHmac('sha256', secret)
     .update(`${encodedHeader}.${encodedPayload}`)
     .digest('base64')
     .replace(/=/g, '')
@@ -62,34 +89,106 @@ export const generateToken = (user) => {
 };
 
 /**
- * Verify HMAC-SHA256 JWT
+ * Verify HMAC-SHA256 JWT with strict header and payload validation
  */
 export const verifyJwtToken = (token) => {
   if (!token || typeof token !== 'string') return null;
 
-  const parts = token.split('.');
-  if (parts.length !== 3) return null;
+  // 1. Require exactly three non-empty components
+  const parts = token.trim().split('.');
+  if (parts.length !== 3 || !parts[0] || !parts[1] || !parts[2]) {
+    return null;
+  }
 
   const [encodedHeader, encodedPayload, signature] = parts;
+
+  // 2. Decode and validate header
+  let header;
+  try {
+    const decodedHeaderStr = base64UrlDecode(encodedHeader);
+    header = JSON.parse(decodedHeaderStr);
+  } catch {
+    return null; // Malformed header
+  }
+
+  if (!header || typeof header !== 'object' || Array.isArray(header)) {
+    return null;
+  }
+
+  // Enforce HS256 algorithm only
+  if (header.alg !== 'HS256') {
+    return null;
+  }
+
+  // Enforce JWT type
+  if (header.typ !== 'JWT') {
+    return null;
+  }
+
+  // 3. Verify cryptographic HMAC signature using timing-safe comparison
+  let secret;
+  try {
+    secret = getJwtSecret();
+  } catch {
+    return null;
+  }
+
   const expectedSig = crypto
-    .createHmac('sha256', JWT_SECRET)
+    .createHmac('sha256', secret)
     .update(`${encodedHeader}.${encodedPayload}`)
     .digest('base64')
     .replace(/=/g, '')
     .replace(/\+/g, '-')
     .replace(/\//g, '_');
 
-  if (signature !== expectedSig) return null;
+  const sigBuf = Buffer.from(signature);
+  const expBuf = Buffer.from(expectedSig);
+  if (sigBuf.length !== expBuf.length || !crypto.timingSafeEqual(sigBuf, expBuf)) {
+    return null; // Invalid or tampered signature
+  }
 
+  // 4. Decode and validate payload structure
+  let payload;
   try {
-    const payload = JSON.parse(base64UrlDecode(encodedPayload));
-    if (payload.exp && payload.exp < Math.floor(Date.now() / 1000)) {
-      return null; // Expired
-    }
-    return payload;
+    const decodedPayloadStr = base64UrlDecode(encodedPayload);
+    payload = JSON.parse(decodedPayloadStr);
   } catch {
+    return null; // Malformed payload
+  }
+
+  if (!payload || typeof payload !== 'object' || Array.isArray(payload)) {
     return null;
   }
+
+  // 5. Require a valid userId
+  if (!payload.userId || typeof payload.userId !== 'string' || !payload.userId.trim()) {
+    return null;
+  }
+
+  // 6. Require numeric valid exp and reject expired tokens
+  if (typeof payload.exp !== 'number' || !Number.isFinite(payload.exp)) {
+    return null; // Missing or non-numeric exp
+  }
+
+  const now = Math.floor(Date.now() / 1000);
+  if (payload.exp <= now) {
+    return null; // Expired
+  }
+
+  // 7. Validate iat where present
+  if (payload.iat !== undefined) {
+    if (typeof payload.iat !== 'number' || !Number.isFinite(payload.iat)) {
+      return null;
+    }
+    if (payload.iat > now + 300) {
+      return null; // Token from unreasonable future
+    }
+    if (payload.exp <= payload.iat) {
+      return null; // exp must exceed iat
+    }
+  }
+
+  return payload;
 };
 
 /**
@@ -124,23 +223,10 @@ export const authenticateToken = async (req, res, next) => {
   }
 
   try {
-    let verifiedPayload = verifyJwtToken(token);
-    let userId = verifiedPayload?.userId;
+    const verifiedPayload = verifyJwtToken(token);
+    const userId = verifiedPayload?.userId;
 
-    // Backward-compatibility: support legacy format 'jwt-<userId>-<timestamp>' or 'jwt-admin-<timestamp>'
-    if (!verifiedPayload && token.startsWith('jwt-')) {
-      const parts = token.split('-');
-      if (parts.length >= 2) {
-        if (parts[1] === 'admin') {
-          const adminUser = await User.findOne({ email: 'admin@vitromed.com' });
-          if (adminUser) userId = adminUser._id;
-        } else if (parts[1].length === 24) {
-          userId = parts[1];
-        }
-      }
-    }
-
-    if (!userId) {
+    if (!verifiedPayload || !userId) {
       return res.status(401).json({
         success: false,
         message: 'Invalid or expired authorization token.',
@@ -201,18 +287,8 @@ export const optionalAuth = async (req, res, next) => {
   }
 
   try {
-    let verifiedPayload = verifyJwtToken(token);
-    let userId = verifiedPayload?.userId;
-
-    if (!verifiedPayload && token.startsWith('jwt-')) {
-      const parts = token.split('-');
-      if (parts[1] === 'admin') {
-        const adminUser = await User.findOne({ email: 'admin@vitromed.com' });
-        if (adminUser) userId = adminUser._id;
-      } else if (parts[1]?.length === 24) {
-        userId = parts[1];
-      }
-    }
+    const verifiedPayload = verifyJwtToken(token);
+    const userId = verifiedPayload?.userId;
 
     if (userId) {
       const user = await User.findById(userId).select('-password');
@@ -301,4 +377,6 @@ export default {
   generateToken,
   verifyJwtToken,
   normalizeRole,
+  validateJwtSecret,
+  getJwtSecret,
 };

@@ -34,9 +34,10 @@ app.get('/api/health', (req, res) => {
     timestamp: new Date().toISOString(),
     database: {
       connected: isDBConnected(),
-      uri: process.env.MONGO_URI ? 'Configured' : 'Default',
+      engine: 'PostgreSQL (Prisma ORM)',
+      uri: process.env.DATABASE_URL ? 'Configured' : 'Default',
     },
-    service: 'Asset Management MERN API',
+    service: 'Asset Management API (PostgreSQL + Prisma)',
   });
 });
 
@@ -70,6 +71,13 @@ app.use((err, req, res, next) => {
 // Connect to Database and start server
 const startServer = async () => {
   try {
+    // Fail securely during startup if JWT_SECRET is missing or insufficiently strong
+    const { validateJwtSecret } = await import('./middleware/auth.js');
+    if (!validateJwtSecret()) {
+      console.error('[Express] Server startup aborted due to missing or invalid JWT_SECRET.');
+      process.exit(1);
+    }
+
     const connected = await connectDB();
 
     if (!connected) {

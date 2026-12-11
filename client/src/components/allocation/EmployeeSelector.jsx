@@ -1,5 +1,13 @@
 import React, { useState, useMemo, useRef, useEffect } from 'react';
-import { Search, X, User, Check, Building2, MapPin, Laptop, Layers, ShieldCheck, AlertCircle, RefreshCw, ChevronDown, ChevronUp } from 'lucide-react';
+import {
+  Search,
+  X,
+  Building2,
+  MapPin,
+  Laptop,
+  ChevronDown,
+  ChevronUp,
+} from 'lucide-react';
 
 export default function EmployeeSelector({
   employees = [],
@@ -45,6 +53,8 @@ export default function EmployeeSelector({
     const empCode = (selectedEmployee.employeeId || '').trim().toLowerCase();
     const empMail = (selectedEmployee.email || '').trim().toLowerCase();
 
+    const isNA = (val) => !val || ['n/a', 'na', 'none', '-', 'unassigned', 'null'].includes(val);
+
     return assets.filter((a) => {
       if (a.status !== 'Assigned') return false;
       const uName = (a.userName || '').trim().toLowerCase();
@@ -52,9 +62,9 @@ export default function EmployeeSelector({
       const uMail = (a.mailId || '').trim().toLowerCase();
 
       return (
-        (empCode && uCode === empCode) ||
-        (empMail && uMail === empMail) ||
-        (empName && uName === empName)
+        (!isNA(empCode) && !isNA(uCode) && empCode === uCode) ||
+        (!isNA(empMail) && !isNA(uMail) && empMail === uMail) ||
+        (!isNA(empName) && !isNA(uName) && empName === uName)
       );
     });
   }, [selectedEmployee, assets]);

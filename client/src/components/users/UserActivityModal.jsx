@@ -2,16 +2,8 @@ import React, { useState, useEffect } from 'react';
 import {
   Activity,
   X,
-  Clock,
-  Shield,
-  Globe,
-  Filter,
   Search,
-  Laptop,
-  CheckCircle2,
-  Trash2,
   RefreshCw,
-  SlidersHorizontal,
 } from 'lucide-react';
 import { api } from '../../services/api';
 import { useToast } from '../common/Toast';

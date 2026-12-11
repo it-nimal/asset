@@ -1,5 +1,5 @@
 import React from 'react';
-import { User, Laptop, Calendar, MapPin, Tag, FileText, CheckCircle2, ArrowLeft, ShieldCheck } from 'lucide-react';
+import { CheckCircle2, ArrowLeft, ShieldCheck } from 'lucide-react';
 
 export default function AllocationReview({
   employee,

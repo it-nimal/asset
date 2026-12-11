@@ -2,12 +2,8 @@ import React, { useState } from 'react';
 import {
   Radio,
   Server,
-  Shield,
   Plus,
-  CheckCircle2,
   X,
-  MapPin,
-  Layers,
 } from 'lucide-react';
 import { api } from '../../services/api';
 import { useToast } from '../common/Toast';

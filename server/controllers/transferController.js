@@ -1,23 +1,11 @@
 import {
   Asset,
-  User,
   Employee,
-  Department,
-  Location,
-  Vendor,
-  Software,
-  NetworkDevice,
   Maintenance,
-  AuditLog,
   Notification,
-  PurchaseOrder,
-  Invoice,
-  MasterSetting,
-  Inward,
   Transfer,
 } from '../models/Asset.js';
-import { isDBConnected } from '../config/db.js';
-import { recordAuditLog, calculateDiff, sanitizeData } from '../utils/auditService.js';
+import { recordAuditLog } from '../utils/auditService.js';
 
 // ==========================================
 // TRANSFERCONTROLLER

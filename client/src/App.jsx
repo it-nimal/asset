@@ -6,7 +6,9 @@ import Sidebar from './components/layout/Sidebar';
 import Header from './components/layout/Header';
 import AppLayout from './components/layout/AppLayout';
 import Dashboard from './components/dashboard/Dashboard';
-import { X, ShieldAlert } from 'lucide-react';
+import { X, ShieldAlert, Download } from 'lucide-react';
+import { downloadInwardExcelTemplate } from './utils/excelTemplate';
+import BulkImportExportModal from './components/assets/BulkImportExportModal';
 import AssetTable from './components/assets/AssetTable';
 import AssetDetailsModal from './components/assets/AssetDetailsModal';
 import AssetLabelModal from './components/assets/AssetLabelModal';
@@ -88,6 +90,14 @@ function ITAMApp() {
     }
   }, [activePage]);
 
+  // Bulk inward shortcut handler
+  useEffect(() => {
+    if (activePage === 'assets-bulk') {
+      setShowBulkImportModal(true);
+      setActivePage('assets-all');
+    }
+  }, [activePage, setActivePage]);
+
   // RBAC page navigation guard
   useEffect(() => {
     if (isUserOnly) {
@@ -129,6 +139,7 @@ function ITAMApp() {
   const [selectedAssetForRetire, setSelectedAssetForRetire] = useState(null);
   const [selectedAssetForLabel, setSelectedAssetForLabel] = useState(null);
   const [assetToDelete, setAssetToDelete] = useState(null);
+  const [showBulkImportModal, setShowBulkImportModal] = useState(false);
 
   // Load all enterprise data
   const loadData = useCallback(async () => {
@@ -227,6 +238,51 @@ function ITAMApp() {
     assets.forEach((a) => {
       const cat = a.deviceType || 'Other';
       map[cat] = (map[cat] || 0) + 1;
+
+      // CCTV fleet count
+      const isCctv =
+        (a.category || '').toLowerCase().includes('cctv') ||
+        (a.category || '').toLowerCase().includes('surveillance') ||
+        (a.pcGroup || '').toUpperCase() === 'CCTV' ||
+        (a.hostName || '').toLowerCase().includes('cctv') ||
+        (a.userName || '').toLowerCase().includes('cctv') ||
+        ['IP Camera', 'CCTV Camera', 'NVR', 'DVR', 'CCTV Monitor', 'CCTV Storage', 'Video Doorbell', 'CCTV'].some((t) =>
+          (a.deviceType || '').toLowerCase().includes(t.toLowerCase())
+        );
+      if (isCctv) {
+        map['CCTV'] = (map['CCTV'] || 0) + 1;
+      }
+
+      // Network fleet count
+      const isNet =
+        (a.category || '').toLowerCase().includes('network') ||
+        (a.pcGroup || '').toLowerCase().includes('network') ||
+        ['Network Switch', 'Router / Gateway', 'Firewall', 'Wireless Access Point', 'Switch', 'Router', 'Access Point', 'Network Appliance'].some((t) =>
+          (a.deviceType || '').toLowerCase().includes(t.toLowerCase())
+        );
+      if (isNet) {
+        map['Network'] = (map['Network'] || 0) + 1;
+      }
+
+      // Mobile & Handheld fleet count
+      const isMobile =
+        (a.category || '').toLowerCase().includes('mobile') ||
+        ['Tablet', 'Smartphone', 'Keypad', 'Feature Phone', 'Mobile Phone', 'PDA', 'Barcode Terminal'].some((t) =>
+          (a.deviceType || '').toLowerCase().includes(t.toLowerCase())
+        );
+      if (isMobile) {
+        map['MobileTotal'] = (map['MobileTotal'] || 0) + 1;
+      }
+
+      // Power & Infrastructure fleet count
+      const isPower =
+        (a.category || '').toLowerCase().includes('power') ||
+        ['UPS', 'Inverter', 'Battery', 'PDU', 'Stabilizer', 'Servo', 'Biometric'].some((t) =>
+          (a.deviceType || '').toLowerCase().includes(t.toLowerCase())
+        );
+      if (isPower) {
+        map['PowerTotal'] = (map['PowerTotal'] || 0) + 1;
+      }
     });
     return map;
   }, [assets]);
@@ -256,6 +312,29 @@ function ITAMApp() {
   const getAssetCategoryFilter = () => {
     switch (activePage) {
       case 'assets-laptops':
+        return 'assets-laptops';
+      case 'assets-desktops':
+        return 'assets-desktops';
+      case 'assets-servers':
+        return 'assets-servers';
+      case 'assets-monitors':
+        return 'assets-monitors';
+      case 'assets-network':
+        return 'assets-network';
+      case 'assets-cctv':
+        return 'assets-cctv';
+      case 'assets-printers':
+        return 'assets-printers';
+      case 'assets-tablets':
+        return 'assets-tablets';
+      default:
+        return 'All';
+    }
+  };
+
+  const getAssetCategoryLabel = () => {
+    switch (activePage) {
+      case 'assets-laptops':
         return 'Laptop';
       case 'assets-desktops':
         return 'Desktop';
@@ -264,13 +343,15 @@ function ITAMApp() {
       case 'assets-monitors':
         return 'Monitor';
       case 'assets-network':
-        return 'Network Switch';
+        return 'Network Infrastructure';
+      case 'assets-cctv':
+        return 'CCTV & Surveillance';
       case 'assets-printers':
-        return 'Printer';
+        return 'Printer & Scanner';
       case 'assets-tablets':
-        return 'Tablet';
+        return 'Mobile & Tablet';
       default:
-        return 'All';
+        return 'Hardware';
     }
   };
 
@@ -284,6 +365,7 @@ function ITAMApp() {
       countsByCategory={countsByCategory}
       employeesCount={employees.length}
       onCloseMobile={() => setMobileNavOpen(false)}
+      onOpenBulkInward={() => setShowBulkImportModal(true)}
     />
   );
 
@@ -294,6 +376,7 @@ function ITAMApp() {
       setGlobalSearch={setGlobalSearch}
       onRefresh={loadData}
       onOpenAddAsset={() => setActivePage('asset-add')}
+      onOpenBulkInward={() => setShowBulkImportModal(true)}
       notifications={notifications}
       dbConnected={dbConnected}
       onToggleMobile={() => setMobileNavOpen((prev) => !prev)}
@@ -363,6 +446,7 @@ function ITAMApp() {
           onNavigateToInventory={() => setActivePage('inventory-all')}
           onAssetCreated={() => loadData()}
           onRefresh={loadData}
+          onOpenBulkInward={() => setShowBulkImportModal(true)}
         />
       )}
 
@@ -381,20 +465,45 @@ function ITAMApp() {
           >
             <div>
               <h1 style={{ fontSize: '1.45rem', fontWeight: 800, color: 'var(--text-primary)', letterSpacing: '-0.02em' }}>
-                {activePage === 'assets-all' ? 'Hardware Inventory' : `${getAssetCategoryFilter()} Devices`}
+                {activePage === 'assets-all' ? 'Hardware Inventory' : `${getAssetCategoryLabel()} Devices`}
               </h1>
               <p style={{ fontSize: '0.82rem', color: 'var(--text-muted)', marginTop: '0.2rem' }}>
                 Physical machines, hostnames, static IPs, and custodian assignments across corporate plants.
               </p>
             </div>
 
-            <button
-              type="button"
-              onClick={() => setActivePage('asset-add')}
-              className="btn btn-primary btn-sm"
-            >
-              <span>+ Inward Asset</span>
-            </button>
+            <div style={{ display: 'flex', gap: '0.5rem', alignItems: 'center', flexWrap: 'wrap' }}>
+              <button
+                type="button"
+                onClick={() => {
+                  downloadInwardExcelTemplate({ filename: 'Inward_Assets_Upload_Template.xlsx', includeSamples: true });
+                  toast.success('Inward Excel Template downloaded successfully!');
+                }}
+                className="btn btn-outline btn-sm"
+                style={{
+                  display: 'flex',
+                  alignItems: 'center',
+                  gap: '0.4rem',
+                  fontWeight: 600,
+                  borderColor: 'rgba(56, 189, 248, 0.45)',
+                  color: '#38bdf8',
+                  backgroundColor: 'rgba(56, 189, 248, 0.08)',
+                }}
+                title="Download 38-column Excel template with samples and guide"
+              >
+                <Download size={14} />
+                <span>Excel Template</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setActivePage('asset-add')}
+                className="btn btn-primary btn-sm"
+                style={{ fontWeight: 700 }}
+              >
+                <span>+ Inward Asset</span>
+              </button>
+            </div>
           </div>
 
           <AssetTable
@@ -434,6 +543,7 @@ function ITAMApp() {
           locations={locations}
           vendors={vendors}
           assets={assets}
+          onOpenBulkInward={() => setShowBulkImportModal(true)}
         />
       )}
 
@@ -531,25 +641,6 @@ function ITAMApp() {
       {activePage === 'org-employees' && (
         <OrganizationView
           type="employees"
-          employees={employees}
-          departments={departments}
-          locations={locations}
-          vendors={vendors}
-          assets={assets}
-          globalSearch={globalSearch}
-          onSuccess={loadData}
-          onViewAsset={(asset) => setSelectedAssetForDetails(asset)}
-          onAssign={(asset) => setSelectedAssetForAssign(asset)}
-          onTransfer={(asset) => setSelectedAssetForTransfer(asset)}
-          onReturn={(asset) => setSelectedAssetForReturn(asset)}
-        />
-      )}
-
-      {/* BULK IMPORT USERS DIRECTORY */}
-      {activePage === 'users-bulk' && (
-        <OrganizationView
-          type="employees"
-          initialOpenBulkModal={true}
           employees={employees}
           departments={departments}
           locations={locations}
@@ -746,7 +837,6 @@ function ITAMApp() {
         'asset-maintenance',
         'asset-warranty',
         'org-employees',
-        'users-bulk',
         'employee-self-service',
         'org-departments',
         'org-locations',
@@ -951,6 +1041,11 @@ function ITAMApp() {
           onClose={() => setSelectedAssetForLabel(null)}
         />
       )}
+      <BulkImportExportModal
+        isOpen={showBulkImportModal}
+        onClose={() => setShowBulkImportModal(false)}
+        onImportSuccess={loadData}
+      />
     </>
   );
 }

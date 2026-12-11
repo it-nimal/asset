@@ -1,19 +1,13 @@
-import React, { useState, useEffect, useMemo } from 'react';
+import React, { useState, useEffect } from 'react';
 import {
   Laptop,
   Monitor,
   CheckCircle2,
   AlertTriangle,
   Wrench,
-  Clock,
-  ShieldCheck,
-  KeyRound,
-  FileText,
-  User,
   Building2,
   Mail,
   MapPin,
-  Calendar,
   X,
   Send,
   Boxes,

@@ -7,8 +7,14 @@ import {
   User,
   Laptop,
   CheckCircle2,
+  Upload,
+  FileText,
+  Paperclip,
+  ExternalLink,
+  Trash2,
 } from 'lucide-react';
 import { api } from '../../services/api';
+import { openAttachmentDocument } from '../../utils/format';
 
 export default function MaintenanceForm({ isOpen, onClose, onSuccess, initialAsset = null }) {
   const [loading, setLoading] = useState(false);
@@ -24,10 +30,14 @@ export default function MaintenanceForm({ isOpen, onClose, onSuccess, initialAss
     priority: 'Medium',
     reportedBy: 'IT Staff',
     repairType: 'Internal IT Repair',
+    isOutsideRepair: false,
     vendor: '',
+    poNumber: '',
     warrantyStatus: 'In Warranty',
     expectedReturnDate: '',
   });
+
+  const [poAttachment, setPoAttachment] = useState(null);
 
   useEffect(() => {
     if (isOpen) {
@@ -35,6 +45,8 @@ export default function MaintenanceForm({ isOpen, onClose, onSuccess, initialAss
       if (initialAsset) {
         setSelectedAsset(initialAsset);
       }
+      setPoAttachment(null);
+      setError(null);
     }
   }, [isOpen, initialAsset]);
 
@@ -48,6 +60,88 @@ export default function MaintenanceForm({ isOpen, onClose, onSuccess, initialAss
       setVendors(Array.isArray(vendorsRes) ? vendorsRes : (vendorsRes?.data || []));
     } catch (err) {
       console.error('Failed to load asset list for maintenance:', err);
+    }
+  };
+
+  const handlePoFileUpload = (e) => {
+    const file = e.target.files[0];
+    if (!file) return;
+    if (file.size > 15 * 1024 * 1024) {
+      setError('PO document must be smaller than 15MB');
+      return;
+    }
+    const reader = new FileReader();
+    reader.onload = (ev) => {
+      setPoAttachment({
+        fileName: file.name,
+        fileUrl: ev.target.result,
+        fileType: 'Purchase Order',
+        fileSize: file.size,
+        uploadedAt: new Date(),
+      });
+      setError(null);
+    };
+    reader.readAsDataURL(file);
+  };
+
+  const isOutside = formData.isOutsideRepair || formData.repairType === 'Vendor Repair';
+
+  const handleSubmit = async (e) => {
+    e.preventDefault();
+    if (!selectedAsset) {
+      setError('Please select an asset to log maintenance for.');
+      return;
+    }
+    if (!formData.issueDescription.trim()) {
+      setError('Please provide a detailed issue description.');
+      return;
+    }
+
+    if (isOutside) {
+      if (!formData.vendor.trim()) {
+        setError('Please specify the Service Vendor / Partner name for outside repair.');
+        return;
+      }
+      if (!formData.poNumber.trim()) {
+        setError('PO Number is required for outside repairs.');
+        return;
+      }
+      if (!poAttachment || !poAttachment.fileUrl) {
+        setError('Outside se repair hua hai toh uska Purchase Order (PO) attach karna zaroori hai. Please attach the PO copy.');
+        return;
+      }
+    }
+
+    setLoading(true);
+    setError(null);
+
+    try {
+      const payload = {
+        assetId: selectedAsset._id,
+        issueDescription: formData.issueDescription,
+        issueCategory: formData.issueCategory,
+        priority: formData.priority,
+        reportedBy: formData.reportedBy,
+        repairType: formData.repairType,
+        isOutsideRepair: isOutside,
+        vendor: formData.vendor.trim(),
+        serviceVendor: formData.vendor.trim(),
+        poNumber: isOutside ? formData.poNumber.trim() : '',
+        poAttachment: isOutside ? poAttachment : null,
+        warrantyStatus: formData.warrantyStatus,
+        expectedReturnDate: formData.expectedReturnDate || undefined,
+        employeeName: selectedAsset.userName !== 'Unassigned' ? selectedAsset.userName : '',
+        empCode: selectedAsset.empCode || '',
+        department: selectedAsset.department || '',
+      };
+
+      const res = await api.createMaintenance(payload);
+      if (onSuccess) onSuccess(res.data);
+      onClose();
+    } catch (err) {
+      setError(err.message || 'Failed to submit maintenance request');
+    } finally {
+      setLoading(false);
     }
   };
 
@@ -65,47 +159,6 @@ export default function MaintenanceForm({ isOpen, onClose, onSuccess, initialAss
       (a.userName && a.userName.toLowerCase().includes(q))
     );
   });
-
-  const handleSubmit = async (e) => {
-    e.preventDefault();
-    if (!selectedAsset) {
-      setError('Please select an asset to log maintenance for.');
-      return;
-    }
-    if (!formData.issueDescription.trim()) {
-      setError('Please provide a detailed issue description.');
-      return;
-    }
-
-    setLoading(true);
-    setError(null);
-
-    try {
-      const payload = {
-        assetId: selectedAsset._id,
-        issueDescription: formData.issueDescription,
-        issueCategory: formData.issueCategory,
-        priority: formData.priority,
-        reportedBy: formData.reportedBy,
-        repairType: formData.repairType,
-        vendor: formData.vendor,
-        serviceVendor: formData.vendor,
-        warrantyStatus: formData.warrantyStatus,
-        expectedReturnDate: formData.expectedReturnDate || undefined,
-        employeeName: selectedAsset.userName !== 'Unassigned' ? selectedAsset.userName : '',
-        empCode: selectedAsset.empCode || '',
-        department: selectedAsset.department || '',
-      };
-
-      const res = await api.createMaintenance(payload);
-      if (onSuccess) onSuccess(res.data);
-      onClose();
-    } catch (err) {
-      setError(err.message || 'Failed to submit maintenance request');
-    } finally {
-      setLoading(false);
-    }
-  };
 
   return (
     <div className="modal-overlay" onClick={onClose} style={{ zIndex: 100 }}>
@@ -400,7 +453,7 @@ export default function MaintenanceForm({ isOpen, onClose, onSuccess, initialAss
               />
             </div>
 
-            {/* Repair Pathway & Vendor */}
+            {/* Repair Pathway & Outside Toggle */}
             <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: '0.85rem' }}>
               <div>
                 <label className="form-label" style={{ fontWeight: 600, marginBottom: '0.35rem' }}>
@@ -408,12 +461,19 @@ export default function MaintenanceForm({ isOpen, onClose, onSuccess, initialAss
                 </label>
                 <select
                   value={formData.repairType}
-                  onChange={(e) => setFormData({ ...formData, repairType: e.target.value })}
+                  onChange={(e) => {
+                    const val = e.target.value;
+                    setFormData({
+                      ...formData,
+                      repairType: val,
+                      isOutsideRepair: val === 'Vendor Repair' ? true : formData.isOutsideRepair,
+                    });
+                  }}
                   className="form-select"
                   style={{ fontSize: '0.8rem' }}
                 >
                   <option value="Internal IT Repair">Internal IT Support</option>
-                  <option value="Vendor Repair">External Vendor Service</option>
+                  <option value="Vendor Repair">External Vendor Service (Outside Repair)</option>
                   <option value="Warranty Repair">OEM / Brand Warranty Claim</option>
                   <option value="Replacement">Equipment Replacement</option>
                 </select>
@@ -421,14 +481,14 @@ export default function MaintenanceForm({ isOpen, onClose, onSuccess, initialAss
 
               <div>
                 <label className="form-label" style={{ fontWeight: 600, marginBottom: '0.35rem' }}>
-                  Service Vendor / Partner
+                  Service Vendor / Partner {isOutside && <span style={{ color: '#ef4444' }}>*</span>}
                 </label>
                 <input
                   type="text"
                   list="maintenance-vendor-options"
                   value={formData.vendor}
                   onChange={(e) => setFormData({ ...formData, vendor: e.target.value })}
-                  placeholder="e.g. Dell Support, Central IT..."
+                  placeholder="e.g. Dell Support, Canon Service, Apex Technologies..."
                   className="form-input"
                   style={{ fontSize: '0.8rem' }}
                 />
@@ -439,6 +499,180 @@ export default function MaintenanceForm({ isOpen, onClose, onSuccess, initialAss
                 </datalist>
               </div>
             </div>
+
+            {/* Outside Repair Checkbox Toggle */}
+            <div
+              style={{
+                display: 'flex',
+                alignItems: 'center',
+                gap: '0.65rem',
+                padding: '0.65rem 0.85rem',
+                borderRadius: 'var(--radius-md)',
+                backgroundColor: isOutside ? 'rgba(245, 158, 11, 0.08)' : 'var(--bg-canvas)',
+                border: isOutside ? '1px solid rgba(245, 158, 11, 0.3)' : '1px solid var(--border-default)',
+                cursor: 'pointer',
+              }}
+              onClick={() => setFormData((prev) => ({ ...prev, isOutsideRepair: !isOutside }))}
+            >
+              <input
+                type="checkbox"
+                id="isOutsideRepairCheckbox"
+                checked={isOutside}
+                onChange={(e) => setFormData((prev) => ({ ...prev, isOutsideRepair: e.target.checked }))}
+                style={{ cursor: 'pointer', width: '16px', height: '16px' }}
+                onClick={(e) => e.stopPropagation()}
+              />
+              <label
+                htmlFor="isOutsideRepairCheckbox"
+                style={{ fontSize: '0.8rem', fontWeight: 600, color: 'var(--text-primary)', cursor: 'pointer', margin: 0 }}
+              >
+                Equipment repaired outside / External Vendor
+              </label>
+              <span style={{ fontSize: '0.72rem', color: isOutside ? '#f59e0b' : 'var(--text-muted)', marginLeft: 'auto' }}>
+                {isOutside ? 'PO Attachment Mandatory' : 'Internal repair (No PO required)'}
+              </span>
+            </div>
+
+            {/* OUTSIDE REPAIR PO SECTION (MANDATORY IF OUTSIDE) */}
+            {isOutside && (
+              <div
+                style={{
+                  padding: '1rem',
+                  borderRadius: 'var(--radius-lg)',
+                  backgroundColor: 'rgba(245, 158, 11, 0.06)',
+                  border: '1px solid rgba(245, 158, 11, 0.35)',
+                  display: 'flex',
+                  flexDirection: 'column',
+                  gap: '0.85rem',
+                }}
+              >
+                <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
+                  <Paperclip size={16} color="#f59e0b" />
+                  <span style={{ fontSize: '0.82rem', fontWeight: 700, color: 'var(--text-primary)' }}>
+                    Outside Repair Purchase Order (PO) Details
+                  </span>
+                  <span
+                    style={{
+                      fontSize: '0.68rem',
+                      fontWeight: 700,
+                      backgroundColor: 'rgba(239, 68, 68, 0.12)',
+                      color: '#ef4444',
+                      padding: '0.1rem 0.45rem',
+                      borderRadius: 'var(--radius-sm)',
+                      marginLeft: 'auto',
+                    }}
+                  >
+                    PO Required
+                  </span>
+                </div>
+
+                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: '0.85rem' }}>
+                  <div>
+                    <label className="form-label" style={{ fontWeight: 600, marginBottom: '0.35rem', fontSize: '0.78rem' }}>
+                      Purchase Order (PO) Number <span style={{ color: '#ef4444' }}>*</span>
+                    </label>
+                    <input
+                      type="text"
+                      value={formData.poNumber}
+                      onChange={(e) => setFormData({ ...formData, poNumber: e.target.value })}
+                      placeholder="e.g. PO-VIT-2026-0042"
+                      className="form-input"
+                      style={{ fontSize: '0.8rem' }}
+                    />
+                  </div>
+
+                  <div>
+                    <label className="form-label" style={{ fontWeight: 600, marginBottom: '0.35rem', fontSize: '0.78rem' }}>
+                      Attach PO Document (PDF / Image) <span style={{ color: '#ef4444' }}>*</span>
+                    </label>
+
+                    {poAttachment ? (
+                      <div
+                        style={{
+                          display: 'flex',
+                          alignItems: 'center',
+                          justifyContent: 'space-between',
+                          padding: '0.45rem 0.75rem',
+                          borderRadius: 'var(--radius-md)',
+                          backgroundColor: 'var(--bg-canvas)',
+                          border: '1px solid var(--border-default)',
+                          fontSize: '0.75rem',
+                        }}
+                      >
+                        <div style={{ display: 'flex', alignItems: 'center', gap: '0.4rem', minWidth: 0, flex: 1, marginRight: '0.5rem' }}>
+                          <FileText size={15} color="#f59e0b" style={{ flexShrink: 0 }} />
+                          <span
+                            style={{
+                              fontWeight: 600,
+                              color: 'var(--text-primary)',
+                              overflow: 'hidden',
+                              textOverflow: 'ellipsis',
+                              whiteSpace: 'nowrap',
+                            }}
+                            title={poAttachment.fileName}
+                          >
+                            {poAttachment.fileName}
+                          </span>
+                          {poAttachment.fileSize && (
+                            <span style={{ fontSize: '0.68rem', color: 'var(--text-muted)', flexShrink: 0 }}>
+                              ({Math.round(poAttachment.fileSize / 1024)} KB)
+                            </span>
+                          )}
+                        </div>
+
+                        <div style={{ display: 'flex', alignItems: 'center', gap: '0.4rem', flexShrink: 0 }}>
+                          <button
+                            type="button"
+                            onClick={() => openAttachmentDocument(poAttachment)}
+                            className="btn btn-ghost btn-xs btn-icon"
+                            title="Preview PO Document"
+                            style={{ color: '#0284c7' }}
+                          >
+                            <ExternalLink size={14} />
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setPoAttachment(null)}
+                            className="btn btn-ghost btn-xs btn-icon"
+                            title="Remove attached PO"
+                            style={{ color: '#ef4444' }}
+                          >
+                            <Trash2 size={14} />
+                          </button>
+                        </div>
+                      </div>
+                    ) : (
+                      <label
+                        style={{
+                          display: 'flex',
+                          alignItems: 'center',
+                          justifyContent: 'center',
+                          gap: '0.45rem',
+                          padding: '0.55rem 0.85rem',
+                          borderRadius: 'var(--radius-md)',
+                          border: '1px dashed #f59e0b',
+                          backgroundColor: 'rgba(245, 158, 11, 0.05)',
+                          cursor: 'pointer',
+                          color: '#f59e0b',
+                          fontSize: '0.75rem',
+                          fontWeight: 600,
+                          transition: 'all 0.15s ease',
+                        }}
+                      >
+                        <Upload size={14} />
+                        <span>Upload PO Copy (PDF / Image) *</span>
+                        <input
+                          type="file"
+                          accept=".pdf,image/*"
+                          onChange={handlePoFileUpload}
+                          style={{ display: 'none' }}
+                        />
+                      </label>
+                    )}
+                  </div>
+                </div>
+              </div>
+            )}
 
             {/* Reported By & Expected Return */}
             <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: '0.85rem' }}>

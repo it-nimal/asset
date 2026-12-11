@@ -1,5 +1,4 @@
 import React from 'react';
-import { Calendar, MapPin, Tag, FileText, Info } from 'lucide-react';
 import { COMPANY_PLANTS } from '../../constants/organization';
 
 const PURPOSE_OPTIONS = [

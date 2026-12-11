@@ -1,118 +1,84 @@
-import React, { useState, useRef } from 'react';
+import React, { useState, useRef, useMemo } from 'react';
 import * as XLSX from 'xlsx';
 import {
   Upload,
   Download,
   FileSpreadsheet,
   AlertCircle,
+  AlertTriangle,
   CheckCircle2,
   X,
   Layers,
-  ArrowRight,
   Database,
   Sparkles,
   RefreshCw,
-  Info,
-  ShieldCheck,
-  Check,
+  Search,
+  Filter,
+  Trash2,
+  Users,
+  Laptop,
+  ChevronLeft,
+  ChevronRight,
+  HelpCircle,
+  FolderUp,
 } from 'lucide-react';
 import { api } from '../../services/api';
 import { useToast } from '../common/Toast';
+import {
+  MASTER_38_COLUMNS,
+  SAMPLE_MASTER_ROWS,
+  EMPLOYEE_COLUMNS,
+  downloadInwardExcelTemplate,
+  downloadInwardCSVTemplate,
+  downloadEmployeeExcelTemplate,
+  downloadEmployeeCSVTemplate,
+} from '../../utils/excelTemplate';
+import { formatDepartmentAssetTag } from '../../utils/assetTag';
 
-export const MASTER_38_COLUMNS = [
-  'S/N',
-  'Plant',
-  'Assest No.',
-  'User Status',
-  'User Name',
-  'Emp. Code',
-  "Mail Id's",
-  'Department',
-  'Official Number',
-  'PC Group',
-  'Host-Name',
-  'IP Address',
-  'eScan Policy',
-  'System Type',
-  'System Brand',
-  'Model No.',
-  'Serial Number',
-  'Bill Copy & Date',
-  'Warranty Details',
-  'Windows',
-  'Windows Type',
-  'Windows License Keys',
-  "Office Software's",
-  'Office License Keys',
-  'Mail Software',
-  'SAP ID',
-  'User Name (Login)',
-  'New ID/Login Password',
-  'Antivirus',
-  'Other Software',
-  "Processor Full Detail's",
-  'RAM',
-  'HDD',
-  'LCD Screen',
-  'LCD Sr. No',
-  'Data Backup',
-  'Mobiles, Accessories & Other',
-  'Remark',
-];
+export { MASTER_38_COLUMNS, EMPLOYEE_COLUMNS };
+export const SAMPLE_MASTER_ROW = SAMPLE_MASTER_ROWS[0];
 
-export const SAMPLE_MASTER_ROW = {
-  'S/N': 109,
-  'Plant': 'Vitromed',
-  'Assest No.': '21',
-  'User Status': 'Active',
-  'User Name': 'CCTV / Mahendra Yadav / Rajnath Singh',
-  'Emp. Code': 'OS1130',
-  "Mail Id's": 'cctvit@vitromed.co.in',
-  'Department': 'IT',
-  'Official Number': '8000929236',
-  'PC Group': 'Workgroup',
-  'Host-Name': 'CCTV',
-  'IP Address': '192.168.8.123',
-  'eScan Policy': 'Profile',
-  'System Type': 'Laptop',
-  'System Brand': 'HP',
-  'Model No.': 'HP Laptop 15-bs1xx',
-  'Serial Number': 'CND744D8ZH',
-  'Bill Copy & Date': 'N/A',
-  'Warranty Details': '13-12-2017 to 10-02-2019',
-  'Windows': 'Windows 10 Professional 64-bit',
-  'Windows Type': 'OPEN OS',
-  'Windows License Keys': '9QN27-QC4RM-YQ3TD-MV6RH-KHJXM',
-  "Office Software's": 'MS Office 2013 Std',
-  'Office License Keys': 'XWNTF-9DHKH-B48X3-PJ4C2-27GYG',
-  'Mail Software': 'Online WPA',
-  'SAP ID': 'N/A',
-  'User Name (Login)': 'Vitromed',
-  'New ID/Login Password': 'Vitromed / CCTV@121',
-  'Antivirus': 'eScan',
-  'Other Software': 'N/A',
-  "Processor Full Detail's": '8th Gen Intel(R) Core(TM) i5-8250 CPU @ 1.60GHz 1.80 GHz',
-  'RAM': '8 GB',
-  'HDD': '120 GB M.2 SSD + 1 TB HDD',
-  'LCD Screen': '22 inch',
-  'LCD Sr. No': '',
-  'Data Backup': 'Daily Backup',
-  'Mobiles, Accessories & Other': 'UPS, Wireless K/B & Mouse,',
-  'Remark': '',
-};
-
-export default function BulkImportExportModal({ isOpen, onClose, onImportSuccess }) {
+export default function BulkImportExportModal({
+  isOpen,
+  onClose,
+  onImportSuccess,
+  initialMode = 'assets',
+}) {
   const fileInputRef = useRef(null);
+  const workbookRef = useRef(null);
   const toast = useToast();
 
+  // Mode: 'assets' (Hardware Fleet / Inward) | 'employees' (Workforce Users)
+  const [mode, setMode] = useState(initialMode);
   const [dragActive, setDragActive] = useState(false);
   const [fileName, setFileName] = useState('');
+  const [fileSize, setFileSize] = useState(0);
+  const [availableSheets, setAvailableSheets] = useState([]);
+  const [currentSheet, setCurrentSheet] = useState('');
   const [parsedRows, setParsedRows] = useState([]);
+  const [detectedType, setDetectedType] = useState(null); // 'assets' | 'employees' | null
   const [overwrite, setOverwrite] = useState(true);
   const [isImporting, setIsImporting] = useState(false);
   const [importSummary, setImportSummary] = useState(null);
 
-  if (!isOpen) return null;
+  // Preview filtering & pagination
+  const [searchQuery, setSearchQuery] = useState('');
+  const [filterType, setFilterType] = useState('all'); // 'all' | 'assigned' | 'unassigned' | 'active' | 'exited'
+  const [currentPage, setCurrentPage] = useState(1);
+  const [showAllRows, setShowAllRows] = useState(false);
+  const [showMappingDrawer, setShowMappingDrawer] = useState(false);
+  const [showHelpGuide, setShowHelpGuide] = useState(false);
+
+  const PAGE_SIZE = 8;
+
+  // Format file size
+  const formatBytes = (bytes) => {
+    if (!bytes || bytes === 0) return '0 KB';
+    const k = 1024;
+    const sizes = ['Bytes', 'KB', 'MB'];
+    const i = Math.floor(Math.log(bytes) / Math.log(k));
+    return parseFloat((bytes / Math.pow(k, i)).toFixed(1)) + ' ' + sizes[i];
+  };
 
   const handleDrag = (e) => {
     e.preventDefault();
@@ -121,33 +87,203 @@ export default function BulkImportExportModal({ isOpen, onClose, onImportSuccess
     else if (e.type === 'dragleave') setDragActive(false);
   };
 
+  // Smart Sheet Data Extractor (detects header row position if title banner exists)
+  const parseSheetData = (workbook, sheetName) => {
+    if (!workbook || !sheetName) return [];
+    const worksheet = workbook.Sheets[sheetName];
+    if (!worksheet) return [];
+
+    const rawAoa = XLSX.utils.sheet_to_json(worksheet, { header: 1, defval: '' });
+    if (!Array.isArray(rawAoa) || rawAoa.length === 0) return [];
+
+    let headerRowIdx = -1;
+    const headerKeywords = [
+      'asset',
+      'serial',
+      'make',
+      'model',
+      'plant',
+      'name',
+      'dept',
+      'department',
+      'type',
+      'sn',
+      's/n',
+      'sr',
+      'tag',
+      'brand',
+      'custodian',
+      'status',
+      'employee',
+      'emp',
+      'mail',
+      'email',
+      'designation',
+      'phone',
+    ];
+
+    for (let r = 0; r < Math.min(rawAoa.length, 6); r++) {
+      const row = rawAoa[r];
+      if (!Array.isArray(row)) continue;
+      const matchCount = row.filter((c) => {
+        if (!c) return false;
+        const s = String(c).toLowerCase().replace(/[^a-z0-9]/g, '');
+        return headerKeywords.some((kw) => s.includes(kw));
+      }).length;
+
+      if (matchCount >= 2) {
+        headerRowIdx = r;
+        break;
+      }
+    }
+
+    if (headerRowIdx === -1) {
+      const standard = XLSX.utils.sheet_to_json(worksheet, { defval: '' });
+      return standard.filter(
+        (r) => r && Object.values(r).some((v) => v !== '' && v !== null && v !== undefined)
+      );
+    }
+
+    const headerCounts = {};
+    const headers = rawAoa[headerRowIdx].map((h, colIdx) => {
+      const raw = String(h || '').trim();
+      if (!raw) return `Column_${colIdx + 1}`;
+      const norm = raw.toLowerCase().replace(/[^a-z0-9]/g, '');
+      headerCounts[norm] = (headerCounts[norm] || 0) + 1;
+      if (headerCounts[norm] === 1) return raw;
+      if (norm === 'username') return 'User Name (Login)';
+      return `${raw}_${headerCounts[norm] - 1}`;
+    });
+    const dataRows = [];
+
+    for (let r = headerRowIdx + 1; r < rawAoa.length; r++) {
+      const row = rawAoa[r];
+      if (!Array.isArray(row)) continue;
+      const nonEmptyCells = row.filter((c) => c !== '' && c !== null && c !== undefined);
+      if (nonEmptyCells.length === 0) continue;
+      // Filter out company title/banner rows (e.g. only 1 cell filled with "VITROMED" and no asset or custodian data)
+      if (nonEmptyCells.length <= 1 && !row[1] && !row[2] && !row[4]) continue;
+
+      const obj = {};
+      headers.forEach((h, colIdx) => {
+        if (h) {
+          obj[h] = row[colIdx] !== undefined && row[colIdx] !== null ? String(row[colIdx]).trim() : '';
+        }
+      });
+      dataRows.push(obj);
+    }
+
+    return dataRows;
+  };
+
+  // Detect whether spreadsheet content looks like Employees or Assets
+  const detectContentType = (rows) => {
+    if (!rows || rows.length === 0) return null;
+    const sample = rows[0];
+    const keys = Object.keys(sample).map((k) => k.toLowerCase().replace(/[^a-z0-9]/g, ''));
+
+    const employeeMatches = keys.filter((k) =>
+      ['fullname', 'employeename', 'employeeid', 'empid', 'sapid', 'designation', 'empcode'].some((p) =>
+        k.includes(p)
+      )
+    ).length;
+
+    const assetMatches = keys.filter((k) =>
+      ['assetno', 'assestno', 'serialnumber', 'systemtype', 'systembrand', 'modelno', 'devicetype'].some(
+        (p) => k.includes(p)
+      )
+    ).length;
+
+    if (employeeMatches > assetMatches && employeeMatches >= 2) return 'employees';
+    if (assetMatches > employeeMatches && assetMatches >= 2) return 'assets';
+    return null;
+  };
+
   const processFile = (file) => {
     if (!file) return;
     setFileName(file.name);
+    setFileSize(file.size);
     setImportSummary(null);
+    setCurrentPage(1);
 
     const reader = new FileReader();
     reader.onload = (e) => {
       try {
         const data = new Uint8Array(e.target.result);
         const workbook = XLSX.read(data, { type: 'array' });
-        const firstSheetName = workbook.SheetNames[0];
-        const worksheet = workbook.Sheets[firstSheetName];
-        const json = XLSX.utils.sheet_to_json(worksheet, { defval: '' });
+        workbookRef.current = workbook;
 
-        if (!json || json.length === 0) {
-          toast.warning('The file contains no readable data rows.');
+        const sheets = workbook.SheetNames || [];
+        setAvailableSheets(sheets);
+
+        if (sheets.length === 0) {
+          toast.warning('The file contains no readable sheets.');
+          setParsedRows([]);
           return;
         }
 
+        // Intelligently select default sheet
+        let targetSheet = '';
+        const preferredSheets =
+          mode === 'employees'
+            ? ['Employee_Upload_Template', 'Employees', 'Users', 'Sheet1']
+            : ['Inward_Upload_Template', 'Assets', 'Master', 'Sheet1'];
+
+        for (const pref of preferredSheets) {
+          if (sheets.includes(pref)) {
+            const rows = parseSheetData(workbook, pref);
+            if (rows.length > 0) {
+              targetSheet = pref;
+              break;
+            }
+          }
+        }
+
+        // Fallback: pick first non-guide sheet that actually has data rows
+        if (!targetSheet) {
+          const populated = sheets.find((s) => {
+            if (s.toLowerCase().includes('guide') || s.toLowerCase().includes('instruction') || s.toLowerCase().includes('sample')) return false;
+            const rows = parseSheetData(workbook, s);
+            return rows.length > 0;
+          });
+          targetSheet = populated || sheets[0];
+        }
+
+        setCurrentSheet(targetSheet);
+        const json = parseSheetData(workbook, targetSheet);
         setParsedRows(json);
-        toast.success(`Successfully parsed ${json.length} records from ${file.name}!`);
+
+        // Detect type
+        const detected = detectContentType(json);
+        setDetectedType(detected);
+
+        if (json.length === 0) {
+          toast.info(`Sheet "${targetSheet}" is currently empty. Please choose another sheet or check your file.`);
+        } else {
+          toast.success(`Loaded ${json.length} records from sheet "${targetSheet}" in ${file.name}!`);
+        }
       } catch (err) {
         console.error('File parsing error:', err);
         toast.error(`Failed to parse file: ${err.message}`);
       }
     };
     reader.readAsArrayBuffer(file);
+  };
+
+  const handleSelectSheet = (sheetName) => {
+    setCurrentSheet(sheetName);
+    setCurrentPage(1);
+    if (!workbookRef.current) return;
+    const json = parseSheetData(workbookRef.current, sheetName);
+    setParsedRows(json);
+    const detected = detectContentType(json);
+    setDetectedType(detected);
+
+    if (json.length === 0) {
+      toast.info(`Sheet "${sheetName}" contains 0 data rows.`);
+    } else {
+      toast.info(`Switched to "${sheetName}": ${json.length} records ready.`);
+    }
   };
 
   const handleDrop = (e) => {
@@ -163,40 +299,237 @@ export default function BulkImportExportModal({ isOpen, onClose, onImportSuccess
     if (e.target.files && e.target.files[0]) {
       processFile(e.target.files[0]);
     }
+    e.target.value = '';
   };
 
-  // Download Sample Excel Template
-  const handleDownloadExcelTemplate = () => {
+  const handleClearFile = () => {
+    setFileName('');
+    setFileSize(0);
+    setParsedRows([]);
+    setAvailableSheets([]);
+    setCurrentSheet('');
+    setImportSummary(null);
+    setDetectedType(null);
+    if (fileInputRef.current) fileInputRef.current.value = '';
+    toast.info('File cleared.');
+  };
+
+  // Flexible cell value lookup helper
+  const getRowCell = (row, ...patterns) => {
+    if (!row || typeof row !== 'object') return '';
+    const keys = Object.keys(row);
+    // 1. Exact normalized match first (e.g. 'username' === 'username', 'user' === 'user')
+    for (const p of patterns) {
+      const match = keys.find((k) => k.toLowerCase().replace(/[^a-z0-9]/g, '') === p);
+      if (match && row[match] !== undefined && row[match] !== null) {
+        const val = String(row[match]).trim();
+        if (val) return val;
+      }
+    }
+    // 2. Substring match fallback (excluding ambiguous single-word pattern 'user')
+    for (const p of patterns) {
+      if (p === 'user') continue;
+      const match = keys.find((k) => k.toLowerCase().replace(/[^a-z0-9]/g, '').includes(p));
+      if (match && row[match] !== undefined && row[match] !== null) {
+        const val = String(row[match]).trim();
+        if (val) return val;
+      }
+    }
+    return '';
+  };
+
+  // Download Templates Handlers
+  const handleDownloadExcel = (includeSample = true) => {
     try {
-      const ws = XLSX.utils.json_to_sheet([SAMPLE_MASTER_ROW], { header: MASTER_38_COLUMNS });
-      const wb = XLSX.utils.book_new();
-      XLSX.utils.book_append_sheet(wb, ws, 'Asset_Master_38_Cols');
-      XLSX.writeFile(wb, 'Company_Asset_Master_Template.xlsx');
-      toast.success('Excel template downloaded successfully!');
+      if (mode === 'employees') {
+        downloadEmployeeExcelTemplate({
+          filename: includeSample ? 'Vitromed_Bulk_Employees_Template.xlsx' : 'Vitromed_Bulk_Employees_Blank.xlsx',
+          includeSamples: includeSample,
+        });
+      } else {
+        downloadInwardExcelTemplate({
+          filename: includeSample ? 'Inward_Assets_Upload_Template.xlsx' : 'Inward_Assets_Blank_Template.xlsx',
+          includeSamples: includeSample,
+        });
+      }
+      toast.success('Excel workbook template downloaded successfully!');
     } catch (err) {
-      toast.error(`Failed to generate template: ${err.message}`);
+      toast.error(`Download failed: ${err.message}`);
     }
   };
 
-  // Download Sample CSV Template
-  const handleDownloadCSVTemplate = () => {
+  const handleDownloadCSV = (includeSample = false) => {
     try {
-      const ws = XLSX.utils.json_to_sheet([SAMPLE_MASTER_ROW], { header: MASTER_38_COLUMNS });
-      const csv = XLSX.utils.sheet_to_csv(ws);
-      const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
-      const url = URL.createObjectURL(blob);
-      const a = document.createElement('a');
-      a.href = url;
-      a.download = 'Company_Asset_Master_Template.csv';
-      a.click();
-      URL.revokeObjectURL(url);
+      if (mode === 'employees') {
+        downloadEmployeeCSVTemplate({
+          filename: includeSample ? 'Vitromed_Employees_Sample.csv' : 'Vitromed_Employees_Blank.csv',
+          includeSample,
+        });
+      } else {
+        downloadInwardCSVTemplate({
+          filename: includeSample ? 'Inward_Assets_Sample.csv' : 'Inward_Assets_Blank.csv',
+          includeSample,
+        });
+      }
       toast.success('CSV template downloaded successfully!');
     } catch (err) {
-      toast.error(`Failed to generate CSV: ${err.message}`);
+      toast.error(`Download failed: ${err.message}`);
     }
   };
 
-  // Quick Seed Sample Master Row
+  // Column Mapping Detection Analysis
+  const columnAnalysis = useMemo(() => {
+    if (parsedRows.length === 0) return { matched: [], missing: [], ratio: '0/0' };
+    const sample = parsedRows[0] || {};
+    const keys = Object.keys(sample);
+
+    if (mode === 'assets') {
+      const expected = [
+        { key: 'Plant', label: 'Plant Location', patterns: ['plant', 'location', 'site'] },
+        { key: 'Asset Tag', label: 'Asset Number', patterns: ['assestno', 'assetno', 'tag', 'barcode'] },
+        { key: 'Device Type', label: 'System Type', patterns: ['systemtype', 'devicetype', 'category', 'type'] },
+        { key: 'Brand', label: 'System Brand', patterns: ['systembrand', 'brand', 'make', 'manufacturer'] },
+        { key: 'Model', label: 'Model No', patterns: ['modelno', 'model'] },
+        { key: 'Serial Number', label: 'Serial No', patterns: ['serialnumber', 'serialno', 'srno', 'sr'] },
+        { key: 'Custodian', label: 'User Name', patterns: ['username', 'custodian', 'employeename', 'assignedto'] },
+        { key: 'Department', label: 'Department', patterns: ['department', 'dept', 'division'] },
+        { key: 'Status', label: 'User Status', patterns: ['userstatus', 'status'] },
+      ];
+
+      const matched = [];
+      const missing = [];
+
+      expected.forEach((item) => {
+        const found = keys.find((k) => {
+          const cleanK = k.toLowerCase().replace(/[^a-z0-9]/g, '');
+          return item.patterns.some((p) => cleanK.includes(p));
+        });
+        if (found) matched.push({ ...item, foundColumn: found });
+        else missing.push(item);
+      });
+
+      return { matched, missing, ratio: `${matched.length}/${expected.length}` };
+    } else {
+      const expected = [
+        { key: 'Full Name', label: 'Employee Name', patterns: ['fullname', 'name', 'employeename'] },
+        { key: 'Employee ID', label: 'Employee ID', patterns: ['employeeid', 'empid', 'empcode', 'badge'] },
+        { key: 'Email Address', label: 'Corporate Email', patterns: ['emailaddress', 'email', 'mail'] },
+        { key: 'Department', label: 'Department', patterns: ['department', 'dept', 'division'] },
+        { key: 'Plant Location', label: 'Plant Location', patterns: ['plantlocation', 'plant', 'location', 'site'] },
+        { key: 'SAP ID', label: 'SAP User ID', patterns: ['sapid', 'sap'] },
+        { key: 'Designation', label: 'Designation', patterns: ['designation', 'desig', 'jobtitle', 'title'] },
+        { key: 'Phone', label: 'Contact Phone', patterns: ['phone', 'mobile', 'contact'] },
+        { key: 'Status', label: 'Status', patterns: ['status', 'state'] },
+      ];
+
+      const matched = [];
+      const missing = [];
+
+      expected.forEach((item) => {
+        const found = keys.find((k) => {
+          const cleanK = k.toLowerCase().replace(/[^a-z0-9]/g, '');
+          return item.patterns.some((p) => cleanK.includes(p));
+        });
+        if (found) matched.push({ ...item, foundColumn: found });
+        else missing.push(item);
+      });
+
+      return { matched, missing, ratio: `${matched.length}/${expected.length}` };
+    }
+  }, [parsedRows, mode]);
+
+  // Pre-flight health statistics
+  const preflightStats = useMemo(() => {
+    if (parsedRows.length === 0) return { total: 0, ready: 0, notices: 0, unassigned: 0 };
+    const total = parsedRows.length;
+    let notices = 0;
+    let unassigned = 0;
+
+    parsedRows.forEach((r, idx) => {
+      if (mode === 'assets') {
+        const custodian = getRowCell(r, 'username', 'custodian', 'employeename', 'assignedto', 'user');
+        if (!custodian || custodian.toLowerCase() === 'unassigned' || custodian.toLowerCase() === 'n/a') {
+          unassigned++;
+        }
+        const sr = getRowCell(r, 'serialnumber', 'serialno', 'srno', 'sr', 'serial');
+        if (!sr || ['n/a', 'na', 'none', '-', ''].includes(sr.toLowerCase())) {
+          notices++;
+        }
+      } else {
+        const id = getRowCell(r, 'employeeid', 'empid', 'empcode', 'badge');
+        if (!id || ['n/a', 'na', 'none', '-', ''].includes(id.toLowerCase())) {
+          notices++;
+        }
+        const status = getRowCell(r, 'status', 'state');
+        if (status && status.toLowerCase().includes('left')) {
+          notices++;
+        }
+      }
+    });
+
+    return {
+      total,
+      ready: total,
+      notices,
+      unassigned,
+    };
+  }, [parsedRows, mode]);
+
+  // Filtered rows for interactive preview table
+  const filteredRows = useMemo(() => {
+    if (parsedRows.length === 0) return [];
+    let list = parsedRows;
+
+    // Search query
+    if (searchQuery.trim()) {
+      const q = searchQuery.toLowerCase().trim();
+      list = list.filter((r) => {
+        return Object.values(r).some((val) => String(val || '').toLowerCase().includes(q));
+      });
+    }
+
+    // Status / Assignment filter
+    if (filterType !== 'all') {
+      if (mode === 'assets') {
+        if (filterType === 'assigned') {
+          list = list.filter((r) => {
+            const c = getRowCell(r, 'username', 'custodian', 'employeename', 'user');
+            return c && !['unassigned', 'n/a', 'none', ''].includes(c.toLowerCase());
+          });
+        } else if (filterType === 'unassigned') {
+          list = list.filter((r) => {
+            const c = getRowCell(r, 'username', 'custodian', 'employeename', 'user');
+            return !c || ['unassigned', 'n/a', 'none', ''].includes(c.toLowerCase());
+          });
+        }
+      } else {
+        if (filterType === 'active') {
+          list = list.filter((r) => {
+            const s = getRowCell(r, 'status', 'state');
+            return !s || !s.toLowerCase().includes('left');
+          });
+        } else if (filterType === 'exited') {
+          list = list.filter((r) => {
+            const s = getRowCell(r, 'status', 'state');
+            return s && s.toLowerCase().includes('left');
+          });
+        }
+      }
+    }
+
+    return list;
+  }, [parsedRows, searchQuery, filterType, mode]);
+
+  // Pagination slice
+  const paginatedRows = useMemo(() => {
+    if (showAllRows) return filteredRows;
+    const start = (currentPage - 1) * PAGE_SIZE;
+    return filteredRows.slice(start, start + PAGE_SIZE);
+  }, [filteredRows, currentPage, showAllRows]);
+
+  const totalPages = Math.max(1, Math.ceil(filteredRows.length / PAGE_SIZE));
+
+  // Quick Seed Sample
   const handleQuickSeedSample = async () => {
     try {
       setIsImporting(true);
@@ -211,406 +544,1225 @@ export default function BulkImportExportModal({ isOpen, onClose, onImportSuccess
     }
   };
 
-  // Confirm Import
+  // Submit Bulk Ingestion
   const handleConfirmImport = async () => {
     if (parsedRows.length === 0) return;
     setIsImporting(true);
     try {
-      const res = await api.bulkImportAssets(parsedRows, overwrite, 'IT Admin');
-      setImportSummary(res.summary);
-      toast.success(res.message);
+      if (mode === 'assets') {
+        const res = await api.bulkImportAssets(parsedRows, overwrite, 'IT Admin');
+        const summary = res.summary || res.data || res;
+        setImportSummary(summary);
+
+        const created = summary?.inserted || 0;
+        const updated = summary?.updated || 0;
+        const errors = summary?.errors || 0;
+
+        if (errors > 0 && created === 0 && updated === 0) {
+          toast.error(`Import encountered ${errors} errors. See details below.`);
+        } else if (errors > 0) {
+          toast.warning(`Imported ${created} assets, updated ${updated}, with ${errors} skipped rows.`);
+        } else {
+          toast.success(res.message || `Successfully inwarded ${created} hardware assets!`);
+        }
+      } else {
+        // Employees Mode
+        const res = await api.createEmployeesBulk(parsedRows, {
+          updateExisting: overwrite,
+          actorName: 'IT Admin',
+        });
+        const summaryData = res.data || res;
+        const createdCount = summaryData.created?.length || 0;
+        const updatedCount = summaryData.updated?.length || 0;
+        const skippedCount = summaryData.skipped?.length || 0;
+        const errorCount = summaryData.errors?.length || 0;
+
+        setImportSummary({
+          total: parsedRows.length,
+          inserted: createdCount,
+          updated: updatedCount,
+          skipped: skippedCount,
+          errors: errorCount,
+          errorDetails: summaryData.errors?.map((e) => `Row ${e.row}: ${e.message}`) || [],
+        });
+
+        toast.success(res.message || `Successfully enrolled ${createdCount} employees (${updatedCount} updated)!`);
+      }
+
       if (onImportSuccess) onImportSuccess();
     } catch (err) {
-      toast.error(err.message || 'Bulk import failed');
+      console.error('Bulk import error:', err);
+      toast.error(err.message || 'Bulk ingestion failed');
     } finally {
       setIsImporting(false);
     }
   };
+
+  if (!isOpen) return null;
 
   return (
     <div className="modal-overlay" onClick={onClose}>
       <div
         className="modal-content"
         onClick={(e) => e.stopPropagation()}
-        style={{ maxWidth: '980px', width: '95vw', maxHeight: '92vh', display: 'flex', flexDirection: 'column' }}
+        style={{
+          maxWidth: '1040px',
+          width: '96vw',
+          maxHeight: '92vh',
+          display: 'flex',
+          flexDirection: 'column',
+          backgroundColor: 'var(--bg-surface)',
+          borderRadius: 'var(--radius-lg)',
+          boxShadow: '0 25px 50px -12px rgba(0, 0, 0, 0.45)',
+          overflow: 'hidden',
+        }}
       >
-        {/* Header */}
-        <div className="modal-header" style={{ padding: '1.25rem 1.5rem', borderBottom: '1px solid var(--border-color)' }}>
+        {/* Modal Top Bar */}
+        <div
+          style={{
+            padding: '1.15rem 1.5rem',
+            borderBottom: '1px solid var(--border-default)',
+            backgroundColor: 'var(--bg-surface-raised)',
+            display: 'flex',
+            justifyContent: 'space-between',
+            alignItems: 'center',
+            flexWrap: 'wrap',
+            gap: '0.75rem',
+          }}
+        >
           <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem' }}>
             <div
               style={{
                 width: '42px',
                 height: '42px',
                 borderRadius: '10px',
-                backgroundColor: 'rgba(99, 102, 241, 0.15)',
+                backgroundColor: mode === 'assets' ? 'rgba(56, 189, 248, 0.15)' : 'rgba(16, 185, 129, 0.15)',
                 display: 'flex',
                 alignItems: 'center',
                 justifyContent: 'center',
-                color: '#38bdf8',
+                color: mode === 'assets' ? '#38bdf8' : '#10b981',
+                transition: 'all 0.2s ease',
               }}
             >
-              <FileSpreadsheet size={22} />
+              <FolderUp size={22} />
             </div>
             <div>
-              <h2 style={{ fontSize: '1.2rem', fontWeight: 800, color: 'var(--text-primary)', margin: 0 }}>
-                Master Asset Roster Import & Export
-              </h2>
+              <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
+                <h2 style={{ fontSize: '1.2rem', fontWeight: 800, color: 'var(--text-primary)', margin: 0 }}>
+                  Excel Ingestion Hub & Bulk Importer
+                </h2>
+                <span
+                  style={{
+                    fontSize: '0.7rem',
+                    fontWeight: 700,
+                    padding: '0.12rem 0.55rem',
+                    borderRadius: 'var(--radius-full)',
+                    backgroundColor: mode === 'assets' ? 'rgba(56, 189, 248, 0.15)' : 'rgba(16, 185, 129, 0.15)',
+                    color: mode === 'assets' ? '#38bdf8' : '#34d399',
+                  }}
+                >
+                  {mode === 'assets' ? 'Fleet Inward' : 'Workforce Users'}
+                </span>
+              </div>
               <p style={{ fontSize: '0.8rem', color: 'var(--text-muted)', margin: '2px 0 0 0' }}>
-                Full support for company 38-column spreadsheet format (Excel .xlsx, .xls, or .csv)
+                Fast, automated spreadsheet ingestion with smart column detection (.xlsx, .xls, .csv)
               </p>
             </div>
           </div>
-          <button
-            onClick={onClose}
-            className="btn btn-icon"
-            style={{ color: 'var(--text-muted)', cursor: 'pointer', background: 'transparent', border: 'none' }}
-          >
-            <X size={20} />
-          </button>
-        </div>
 
-        {/* Scrollable Body */}
-        <div style={{ padding: '1.5rem', overflowY: 'auto', flex: 1, display: 'flex', flexDirection: 'column', gap: '1.25rem' }}>
-          {/* Action Cards / Helpers */}
-          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(260px, 1fr))', gap: '1rem' }}>
-            {/* Template Download Card */}
+          {/* Mode Switcher Tabs */}
+          <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
             <div
               style={{
-                backgroundColor: 'var(--bg-surface-raised)',
-                border: '1px solid var(--border-default)',
-                borderRadius: '10px',
-                padding: '1rem',
+                display: 'flex',
+                backgroundColor: 'rgba(0,0,0,0.25)',
+                padding: '3px',
+                borderRadius: '8px',
+                border: '1px solid var(--border-subtle)',
               }}
             >
-              <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', marginBottom: '0.5rem' }}>
-                <Download size={16} color="var(--primary)" />
-                <span style={{ fontSize: '0.85rem', fontWeight: 700, color: 'var(--text-primary)' }}>
-                  Download Master Template
-                </span>
-              </div>
-              <p style={{ fontSize: '0.75rem', color: 'var(--text-muted)', marginBottom: '0.75rem' }}>
-                Pre-configured with all 38 column headers and sample hardware record.
-              </p>
-              <div style={{ display: 'flex', gap: '0.5rem' }}>
-                <button
-                  type="button"
-                  onClick={handleDownloadExcelTemplate}
-                  className="btn"
-                  style={{
-                    fontSize: '0.75rem',
-                    padding: '0.4rem 0.75rem',
-                    backgroundColor: 'rgba(16, 185, 129, 0.12)',
-                    color: '#059669',
-                    border: '1px solid rgba(16, 185, 129, 0.28)',
-                    cursor: 'pointer',
-                    borderRadius: '6px',
-                    display: 'flex',
-                    alignItems: 'center',
-                    gap: '0.35rem',
-                    fontWeight: 600,
-                  }}
-                >
-                  <FileSpreadsheet size={13} /> Excel (.xlsx)
-                </button>
-                <button
-                  type="button"
-                  onClick={handleDownloadCSVTemplate}
-                  className="btn"
-                  style={{
-                    fontSize: '0.75rem',
-                    padding: '0.4rem 0.75rem',
-                    backgroundColor: 'rgba(2, 132, 199, 0.12)',
-                    color: 'var(--primary)',
-                    border: '1px solid rgba(2, 132, 199, 0.28)',
-                    cursor: 'pointer',
-                    borderRadius: '6px',
-                    display: 'flex',
-                    alignItems: 'center',
-                    gap: '0.35rem',
-                    fontWeight: 600,
-                  }}
-                >
-                  <Download size={13} /> CSV (.csv)
-                </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setMode('assets');
+                  setImportSummary(null);
+                }}
+                className="btn btn-xs"
+                style={{
+                  display: 'flex',
+                  alignItems: 'center',
+                  gap: '0.35rem',
+                  padding: '0.35rem 0.75rem',
+                  borderRadius: '6px',
+                  border: 'none',
+                  cursor: 'pointer',
+                  fontWeight: mode === 'assets' ? 700 : 500,
+                  backgroundColor: mode === 'assets' ? 'rgba(56, 189, 248, 0.22)' : 'transparent',
+                  color: mode === 'assets' ? '#38bdf8' : 'var(--text-muted)',
+                }}
+              >
+                <Laptop size={13} />
+                <span>Hardware Assets</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => {
+                  setMode('employees');
+                  setImportSummary(null);
+                }}
+                className="btn btn-xs"
+                style={{
+                  display: 'flex',
+                  alignItems: 'center',
+                  gap: '0.35rem',
+                  padding: '0.35rem 0.75rem',
+                  borderRadius: '6px',
+                  border: 'none',
+                  cursor: 'pointer',
+                  fontWeight: mode === 'employees' ? 700 : 500,
+                  backgroundColor: mode === 'employees' ? 'rgba(16, 185, 129, 0.22)' : 'transparent',
+                  color: mode === 'employees' ? '#34d399' : 'var(--text-muted)',
+                }}
+              >
+                <Users size={13} />
+                <span>Workforce Users</span>
+              </button>
+            </div>
+
+            <button
+              onClick={onClose}
+              className="btn btn-icon btn-ghost btn-sm"
+              title="Close modal"
+              style={{ marginLeft: '0.25rem' }}
+            >
+              <X size={18} />
+            </button>
+          </div>
+        </div>
+
+        {/* Scrollable Modal Content */}
+        <div
+          style={{
+            padding: '1.25rem 1.5rem',
+            overflowY: 'auto',
+            flex: 1,
+            display: 'flex',
+            flexDirection: 'column',
+            gap: '1.25rem',
+          }}
+        >
+          {/* Top Quick Actions Bar (Template Downloads & Tools) */}
+          <div
+            style={{
+              display: 'flex',
+              flexWrap: 'wrap',
+              alignItems: 'center',
+              justifyContent: 'space-between',
+              backgroundColor: 'var(--bg-surface-raised)',
+              border: '1px solid var(--border-default)',
+              borderRadius: '10px',
+              padding: '0.85rem 1.15rem',
+              gap: '0.75rem',
+            }}
+          >
+            <div style={{ display: 'flex', alignItems: 'center', gap: '0.6rem' }}>
+              <Download size={16} color="var(--primary)" />
+              <div>
+                <div style={{ fontSize: '0.82rem', fontWeight: 700, color: 'var(--text-primary)' }}>
+                  Download {mode === 'assets' ? 'Hardware Fleet Inward' : 'Workforce Users'} Templates
+                </div>
+                <div style={{ fontSize: '0.72rem', color: 'var(--text-muted)' }}>
+                  Pre-configured with standard column headers, sample rows, and field validation guides
+                </div>
               </div>
             </div>
 
-            {/* Live Inventory Export Card */}
-            <div
-              style={{
-                backgroundColor: 'var(--bg-surface-raised)',
-                border: '1px solid var(--border-default)',
-                borderRadius: '10px',
-                padding: '1rem',
-              }}
-            >
-              <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', marginBottom: '0.5rem' }}>
-                <Database size={16} color="#059669" />
-                <span style={{ fontSize: '0.85rem', fontWeight: 700, color: 'var(--text-primary)' }}>
-                  Export Current Database
-                </span>
-              </div>
-              <p style={{ fontSize: '0.75rem', color: 'var(--text-muted)', marginBottom: '0.75rem' }}>
-                Download all active systems mapped into the exact 38-column roster layout.
-              </p>
-              <a
-                href={api.getExportMasterCSVUrl()}
-                download="Company_Asset_Master_38_Cols.csv"
-                className="btn"
+            <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.5rem', alignItems: 'center' }}>
+              <button
+                type="button"
+                onClick={() => handleDownloadExcel(true)}
+                className="btn btn-xs"
                 style={{
                   fontSize: '0.75rem',
-                  padding: '0.4rem 0.85rem',
+                  padding: '0.35rem 0.75rem',
                   backgroundColor: 'rgba(16, 185, 129, 0.12)',
                   color: '#059669',
                   border: '1px solid rgba(16, 185, 129, 0.28)',
-                  textDecoration: 'none',
+                  cursor: 'pointer',
                   borderRadius: '6px',
-                  display: 'inline-flex',
+                  display: 'flex',
                   alignItems: 'center',
-                  gap: '0.4rem',
+                  gap: '0.35rem',
                   fontWeight: 600,
                 }}
+                title="Download template with sample data"
               >
-                <Download size={13} /> Export Master CSV (38 Cols)
-              </a>
-            </div>
+                <FileSpreadsheet size={13} /> Excel (.xlsx) + Samples
+              </button>
 
-            {/* Quick Sample Ingest Button */}
-            <div
-              style={{
-                backgroundColor: 'var(--bg-surface-raised)',
-                border: '1px solid var(--border-default)',
-                borderRadius: '10px',
-                padding: '1rem',
-              }}
-            >
-              <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', marginBottom: '0.5rem' }}>
-                <Sparkles size={16} color="#d97706" />
-                <span style={{ fontSize: '0.85rem', fontWeight: 700, color: 'var(--text-primary)' }}>
-                  Sample Record Test
-                </span>
-              </div>
-              <p style={{ fontSize: '0.75rem', color: 'var(--text-muted)', marginBottom: '0.75rem' }}>
-                Instantly insert the S/N 109 record (HP Laptop 15-bs1xx / CCTV) into database.
-              </p>
               <button
                 type="button"
-                onClick={handleQuickSeedSample}
-                disabled={isImporting}
-                className="btn"
+                onClick={() => handleDownloadExcel(false)}
+                className="btn btn-xs"
                 style={{
                   fontSize: '0.75rem',
-                  padding: '0.4rem 0.85rem',
-                  backgroundColor: 'rgba(245, 158, 11, 0.12)',
-                  color: '#d97706',
-                  border: '1px solid rgba(245, 158, 11, 0.28)',
-                  borderRadius: '6px',
+                  padding: '0.35rem 0.65rem',
+                  backgroundColor: 'rgba(2, 132, 199, 0.12)',
+                  color: 'var(--primary)',
+                  border: '1px solid rgba(2, 132, 199, 0.28)',
                   cursor: 'pointer',
-                  fontWeight: 600,
-                  display: 'inline-flex',
+                  borderRadius: '6px',
+                  display: 'flex',
                   alignItems: 'center',
-                  gap: '0.4rem',
+                  gap: '0.35rem',
+                  fontWeight: 600,
                 }}
+                title="Download blank clean Excel template"
               >
-                <Check size={13} /> Ingest Sample Row
+                <Download size={13} /> Blank Excel
+              </button>
+
+              <button
+                type="button"
+                onClick={() => handleDownloadCSV(false)}
+                className="btn btn-xs"
+                style={{
+                  fontSize: '0.75rem',
+                  padding: '0.35rem 0.65rem',
+                  backgroundColor: 'rgba(100, 116, 139, 0.12)',
+                  color: 'var(--text-muted)',
+                  border: '1px solid var(--border-default)',
+                  cursor: 'pointer',
+                  borderRadius: '6px',
+                  display: 'flex',
+                  alignItems: 'center',
+                  gap: '0.35rem',
+                  fontWeight: 500,
+                }}
+                title="Download clean CSV format"
+              >
+                <Download size={13} /> CSV
+              </button>
+
+              {mode === 'assets' && (
+                <button
+                  type="button"
+                  onClick={async () => {
+                    try {
+                      if (api && typeof api.exportAssetsCsv === 'function') {
+                        await api.exportAssetsCsv();
+                      } else {
+                        window.open('/api/assets/export-master-csv', '_blank');
+                      }
+                      toast.success('Live Fleet export downloaded!');
+                    } catch (err) {
+                      toast.error(err.message || 'Export failed');
+                    }
+                  }}
+                  className="btn btn-xs"
+                  style={{
+                    fontSize: '0.75rem',
+                    padding: '0.35rem 0.65rem',
+                    backgroundColor: 'rgba(99, 102, 241, 0.12)',
+                    color: '#818cf8',
+                    border: '1px solid rgba(99, 102, 241, 0.28)',
+                    cursor: 'pointer',
+                    borderRadius: '6px',
+                    display: 'flex',
+                    alignItems: 'center',
+                    gap: '0.35rem',
+                    fontWeight: 600,
+                  }}
+                  title="Export currently registered active fleet"
+                >
+                  <Database size={13} /> Export Current Fleet
+                </button>
+              )}
+
+              <button
+                type="button"
+                onClick={() => setShowHelpGuide(!showHelpGuide)}
+                className="btn btn-xs btn-ghost"
+                style={{
+                  fontSize: '0.75rem',
+                  padding: '0.35rem 0.5rem',
+                  color: showHelpGuide ? 'var(--primary)' : 'var(--text-muted)',
+                  cursor: 'pointer',
+                  display: 'flex',
+                  alignItems: 'center',
+                  gap: '0.25rem',
+                }}
+                title="Toggle column guidelines"
+              >
+                <HelpCircle size={13} />
+                <span>Format Help</span>
               </button>
             </div>
           </div>
 
-          {/* Upload Drop Zone */}
+          {/* Format Help Drawer (Expandable) */}
+          {showHelpGuide && (
+            <div
+              style={{
+                backgroundColor: 'rgba(0,0,0,0.22)',
+                border: '1px solid var(--border-subtle)',
+                borderRadius: '8px',
+                padding: '0.85rem 1.15rem',
+                fontSize: '0.76rem',
+                color: 'var(--text-secondary)',
+              }}
+            >
+              <div style={{ fontWeight: 700, color: 'var(--text-primary)', marginBottom: '0.4rem' }}>
+                📋 Expected Columns for {mode === 'assets' ? 'Asset Hardware Inward' : 'Workforce Users'}:
+              </div>
+              {mode === 'assets' ? (
+                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: '0.5rem' }}>
+                  <div><strong>Plant</strong>: Vitromed, Biotech, Sitapura...</div>
+                  <div><strong>Assest No.</strong>: AST-VIT-0130 (or auto)</div>
+                  <div><strong>System Type</strong>: Laptop, Desktop, Server, IP Phone</div>
+                  <div><strong>System Brand</strong>: Dell, HP, Lenovo, Cisco...</div>
+                  <div><strong>Model No.</strong>: Latitude 5440, ProDesk 400...</div>
+                  <div><strong>Serial Number</strong>: Hardware S/N (or N/A)</div>
+                  <div><strong>User Name</strong>: Staff custodian or Unassigned</div>
+                  <div><strong>Emp. Code</strong>: Custodian ID (e.g. VIT-1001)</div>
+                  <div><strong>User Status</strong>: Active, Available, In Stock</div>
+                  <div><strong>Department</strong>: IT, Accounts, Production...</div>
+                </div>
+              ) : (
+                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: '0.5rem' }}>
+                  <div><strong>Full Name</strong> (Required): Staff member full name</div>
+                  <div><strong>Employee ID</strong>: Unique ID (auto-assigns VIT-10xx if blank)</div>
+                  <div><strong>Email Address</strong>: Corporate or shared group mailbox</div>
+                  <div><strong>Department</strong>: Admin, Accounts, Production, IT...</div>
+                  <div><strong>Plant Location</strong>: Vitromed, Biotech, Sitapura...</div>
+                  <div><strong>SAP ID</strong>: Custodian SAP user account ID</div>
+                  <div><strong>Designation</strong>: Role/Title (e.g. Senior Accountant)</div>
+                  <div><strong>Phone</strong>: Mobile number or extension</div>
+                  <div><strong>Status</strong>: Active, Exited (User Left), On Leave</div>
+                </div>
+              )}
+            </div>
+          )}
+
+          {/* Smart Auto-Detection Banner if User/Asset mismatch detected */}
+          {detectedType && detectedType !== mode && (
+            <div
+              style={{
+                backgroundColor: 'rgba(245, 158, 11, 0.1)',
+                border: '1px solid rgba(245, 158, 11, 0.3)',
+                borderRadius: '8px',
+                padding: '0.75rem 1rem',
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'space-between',
+                flexWrap: 'wrap',
+                gap: '0.75rem',
+              }}
+            >
+              <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', color: '#fbbf24', fontSize: '0.8rem' }}>
+                <AlertTriangle size={16} />
+                <span>
+                  Notice: This spreadsheet looks like a{' '}
+                  <strong>{detectedType === 'employees' ? 'Workforce Employee Roster' : 'Hardware Asset Inventory'}</strong>!
+                </span>
+              </div>
+              <button
+                type="button"
+                onClick={() => setMode(detectedType)}
+                className="btn btn-xs"
+                style={{
+                  backgroundColor: '#f59e0b',
+                  color: '#000',
+                  fontWeight: 700,
+                  borderRadius: '5px',
+                  padding: '0.3rem 0.75rem',
+                  border: 'none',
+                  cursor: 'pointer',
+                }}
+              >
+                Switch to {detectedType === 'employees' ? 'Workforce Users' : 'Hardware Assets'} Tab
+              </button>
+            </div>
+          )}
+
+          {/* Modern Drag and Drop Zone / "Upload Folder" */}
           <div
             onDragEnter={handleDrag}
             onDragOver={handleDrag}
             onDragLeave={handleDrag}
             onDrop={handleDrop}
-            onClick={() => fileInputRef.current?.click()}
             style={{
-              border: `2px dashed ${dragActive ? 'var(--border-focus)' : 'var(--border-default)'}`,
+              border: `2px dashed ${dragActive ? 'var(--primary)' : fileName ? 'rgba(16, 185, 129, 0.4)' : 'var(--border-default)'}`,
               borderRadius: '12px',
-              padding: '2.25rem 1.5rem',
+              padding: fileName ? '1.5rem' : '2.5rem 1.5rem',
               textAlign: 'center',
-              backgroundColor: dragActive ? 'var(--primary-light)' : 'var(--bg-surface-raised)',
-              cursor: 'pointer',
+              backgroundColor: dragActive
+                ? 'rgba(56, 189, 248, 0.08)'
+                : fileName
+                ? 'rgba(16, 185, 129, 0.03)'
+                : 'rgba(255, 255, 255, 0.01)',
               transition: 'all 0.2s ease',
+              position: 'relative',
             }}
           >
             <input
               ref={fileInputRef}
               type="file"
-              accept=".xlsx, .xls, .csv"
+              accept=".xlsx, .xls, .csv, .tsv, .txt, application/vnd.openxmlformats-officedocument.spreadsheetml.sheet, application/vnd.ms-excel, text/csv, text/plain"
               onChange={handleFileChange}
               style={{ display: 'none' }}
             />
-            <div
-              style={{
-                width: '54px',
-                height: '54px',
-                borderRadius: '50%',
-                backgroundColor: 'rgba(99, 102, 241, 0.15)',
-                color: '#38bdf8',
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'center',
-                margin: '0 auto 1rem auto',
-              }}
-            >
-              <Upload size={26} />
-            </div>
-            <h4 style={{ fontSize: '1rem', fontWeight: 700, color: 'var(--text-primary)', margin: '0 0 0.35rem 0' }}>
-              {fileName ? fileName : 'Choose or drop your Master Asset Spreadsheet'}
-            </h4>
-            <p style={{ fontSize: '0.8rem', color: 'var(--text-muted)', margin: 0 }}>
-              Supports Microsoft Excel (.xlsx, .xls) and Comma-Separated Values (.csv)
-            </p>
-            {parsedRows.length > 0 && (
+
+            {!fileName ? (
+              // Empty State (Ready for drop)
+              <div
+                onClick={() => fileInputRef.current?.click()}
+                style={{ cursor: 'pointer', display: 'flex', flexDirection: 'column', alignItems: 'center' }}
+              >
+                <div
+                  style={{
+                    width: '56px',
+                    height: '56px',
+                    borderRadius: '50%',
+                    backgroundColor: mode === 'assets' ? 'rgba(56, 189, 248, 0.15)' : 'rgba(16, 185, 129, 0.15)',
+                    color: mode === 'assets' ? '#38bdf8' : '#34d399',
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    marginBottom: '0.75rem',
+                    boxShadow: dragActive ? '0 0 20px rgba(56, 189, 248, 0.4)' : 'none',
+                    transition: 'all 0.2s ease',
+                  }}
+                >
+                  <Upload size={26} />
+                </div>
+                <h4 style={{ fontSize: '1.05rem', fontWeight: 700, color: 'var(--text-primary)', margin: '0 0 0.35rem 0' }}>
+                  Click to browse or drop your {mode === 'assets' ? 'Asset Inward' : 'Employee'} spreadsheet here
+                </h4>
+                <p style={{ fontSize: '0.8rem', color: 'var(--text-muted)', margin: '0 0 0.85rem 0', maxWidth: '520px' }}>
+                  Drop any Microsoft Excel (<strong>.xlsx</strong>, <strong>.xls</strong>) or CSV (<strong>.csv</strong>) file.
+                  Handles title banners, auto-detects column names, and supports shared mailboxes or N/A serials.
+                </p>
+                <div style={{ display: 'flex', gap: '0.45rem', alignItems: 'center' }}>
+                  <span style={{ fontSize: '0.68rem', padding: '0.15rem 0.5rem', borderRadius: '4px', backgroundColor: 'rgba(16, 185, 129, 0.15)', color: '#34d399', fontWeight: 600 }}>
+                    .XLSX
+                  </span>
+                  <span style={{ fontSize: '0.68rem', padding: '0.15rem 0.5rem', borderRadius: '4px', backgroundColor: 'rgba(56, 189, 248, 0.15)', color: '#38bdf8', fontWeight: 600 }}>
+                    .XLS
+                  </span>
+                  <span style={{ fontSize: '0.68rem', padding: '0.15rem 0.5rem', borderRadius: '4px', backgroundColor: 'rgba(148, 163, 184, 0.15)', color: '#94a3b8', fontWeight: 600 }}>
+                    .CSV
+                  </span>
+                </div>
+              </div>
+            ) : (
+              // Populated File Card State
               <div
                 style={{
-                  marginTop: '0.85rem',
-                  display: 'inline-flex',
+                  display: 'flex',
                   alignItems: 'center',
-                  gap: '0.5rem',
-                  backgroundColor: 'rgba(16, 185, 129, 0.15)',
-                  color: '#34d399',
-                  padding: '0.35rem 0.85rem',
-                  borderRadius: '20px',
-                  fontSize: '0.78rem',
-                  fontWeight: 600,
+                  justifyContent: 'space-between',
+                  flexWrap: 'wrap',
+                  gap: '1rem',
+                  padding: '0.5rem',
                 }}
               >
-                <CheckCircle2 size={15} /> {parsedRows.length} Rows Ready for Ingestion
+                <div style={{ display: 'flex', alignItems: 'center', gap: '1rem' }}>
+                  <div
+                    style={{
+                      width: '48px',
+                      height: '48px',
+                      borderRadius: '10px',
+                      backgroundColor: 'rgba(16, 185, 129, 0.15)',
+                      color: '#10b981',
+                      display: 'flex',
+                      alignItems: 'center',
+                      justifyContent: 'center',
+                    }}
+                  >
+                    <FileSpreadsheet size={26} />
+                  </div>
+                  <div style={{ textAlign: 'left' }}>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
+                      <span style={{ fontSize: '0.96rem', fontWeight: 700, color: 'var(--text-primary)' }}>
+                        {fileName}
+                      </span>
+                      <span
+                        style={{
+                          fontSize: '0.68rem',
+                          fontWeight: 700,
+                          padding: '0.1rem 0.45rem',
+                          borderRadius: '4px',
+                          backgroundColor: 'rgba(56, 189, 248, 0.15)',
+                          color: '#38bdf8',
+                        }}
+                      >
+                        {formatBytes(fileSize)}
+                      </span>
+                    </div>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem', marginTop: '0.25rem', fontSize: '0.75rem', color: 'var(--text-muted)' }}>
+                      <span>Active Sheet: <strong>{currentSheet || 'Default'}</strong></span>
+                      <span>•</span>
+                      <span style={{ color: '#34d399', fontWeight: 600 }}>
+                        {parsedRows.length} rows loaded
+                      </span>
+                    </div>
+                  </div>
+                </div>
+
+                <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
+                  <button
+                    type="button"
+                    onClick={() => fileInputRef.current?.click()}
+                    className="btn btn-outline btn-xs"
+                    style={{ display: 'flex', alignItems: 'center', gap: '0.35rem', fontSize: '0.75rem' }}
+                  >
+                    <RefreshCw size={12} /> Replace File
+                  </button>
+                  <button
+                    type="button"
+                    onClick={handleClearFile}
+                    className="btn btn-ghost btn-xs"
+                    style={{ color: '#f87171', display: 'flex', alignItems: 'center', gap: '0.35rem', fontSize: '0.75rem' }}
+                    title="Remove file"
+                  >
+                    <Trash2 size={12} /> Remove
+                  </button>
+                </div>
               </div>
             )}
           </div>
 
-          {/* Import Summary Results if available */}
+          {/* Worksheet Switcher Pills (if Multi-sheet) */}
+          {availableSheets.length > 1 && (
+            <div
+              style={{
+                backgroundColor: 'var(--bg-surface-raised)',
+                border: '1px solid var(--border-default)',
+                borderRadius: '8px',
+                padding: '0.65rem 1rem',
+                display: 'flex',
+                alignItems: 'center',
+                gap: '0.75rem',
+                flexWrap: 'wrap',
+              }}
+            >
+              <span style={{ fontSize: '0.78rem', fontWeight: 700, color: 'var(--text-primary)' }}>
+                Worksheet Selector:
+              </span>
+              <div style={{ display: 'flex', gap: '0.4rem', flexWrap: 'wrap' }}>
+                {availableSheets.map((s) => {
+                  const isCurrent = currentSheet === s;
+                  return (
+                    <button
+                      key={s}
+                      type="button"
+                      onClick={() => handleSelectSheet(s)}
+                      className="btn btn-xs"
+                      style={{
+                        backgroundColor: isCurrent ? 'rgba(56, 189, 248, 0.18)' : 'rgba(255, 255, 255, 0.04)',
+                        color: isCurrent ? '#38bdf8' : 'var(--text-muted)',
+                        border: isCurrent ? '1px solid #38bdf8' : '1px solid var(--border-default)',
+                        fontWeight: isCurrent ? 700 : 500,
+                        borderRadius: '6px',
+                        cursor: 'pointer',
+                        padding: '0.25rem 0.65rem',
+                        fontSize: '0.74rem',
+                      }}
+                    >
+                      {s}
+                    </button>
+                  );
+                })}
+              </div>
+              <span style={{ fontSize: '0.74rem', color: 'var(--text-faint)', marginLeft: 'auto' }}>
+                Selected: <strong>{currentSheet}</strong> ({parsedRows.length} records)
+              </span>
+            </div>
+          )}
+
+          {/* Import Results Card if completed */}
           {importSummary && (
             <div
               style={{
-                backgroundColor: 'rgba(16, 185, 129, 0.1)',
-                border: '1px solid rgba(16, 185, 129, 0.3)',
+                backgroundColor: importSummary.errors > 0 && !importSummary.inserted ? 'rgba(239, 68, 68, 0.08)' : 'rgba(16, 185, 129, 0.08)',
+                border: `1px solid ${importSummary.errors > 0 && !importSummary.inserted ? 'rgba(239, 68, 68, 0.3)' : 'rgba(16, 185, 129, 0.3)'}`,
                 borderRadius: '10px',
-                padding: '1rem 1.25rem',
+                padding: '1.25rem',
+                display: 'flex',
+                flexDirection: 'column',
+                gap: '0.75rem',
               }}
             >
-              <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', color: '#34d399', fontWeight: 700, marginBottom: '0.5rem' }}>
-                <CheckCircle2 size={18} /> Ingestion Summary
+              <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', color: importSummary.errors > 0 && !importSummary.inserted ? '#f87171' : '#34d399', fontWeight: 700, fontSize: '0.95rem' }}>
+                {importSummary.errors > 0 && !importSummary.inserted ? <AlertCircle size={20} /> : <CheckCircle2 size={20} />}
+                <span>
+                  {importSummary.errors > 0 && !importSummary.inserted
+                    ? 'Ingestion Encountered Issues'
+                    : `Bulk ${mode === 'assets' ? 'Hardware Inward' : 'User Enrollment'} Completed Successfully!`}
+                </span>
               </div>
-              <div style={{ display: 'flex', gap: '1.5rem', fontSize: '0.82rem', color: 'var(--text-primary)' }}>
-                <span>Total Processed: <strong>{importSummary.total}</strong></span>
-                <span>Created: <strong style={{ color: '#34d399' }}>{importSummary.inserted}</strong></span>
-                <span>Updated: <strong style={{ color: '#38bdf8' }}>{importSummary.updated}</strong></span>
+              <div style={{ display: 'flex', gap: '1.5rem', fontSize: '0.84rem', color: 'var(--text-primary)', flexWrap: 'wrap' }}>
+                <span>Total Processed: <strong>{importSummary.total || parsedRows.length}</strong></span>
+                <span>Created: <strong style={{ color: '#34d399' }}>{importSummary.inserted || 0}</strong></span>
+                <span>Updated: <strong style={{ color: '#38bdf8' }}>{importSummary.updated || 0}</strong></span>
+                {importSummary.skipped > 0 && (
+                  <span>Skipped: <strong style={{ color: '#fbbf24' }}>{importSummary.skipped}</strong></span>
+                )}
                 {importSummary.errors > 0 && (
                   <span>Errors: <strong style={{ color: '#f87171' }}>{importSummary.errors}</strong></span>
                 )}
               </div>
+
+              {importSummary.errorDetails && importSummary.errorDetails.length > 0 && (
+                <div style={{ marginTop: '0.5rem', backgroundColor: 'rgba(0,0,0,0.2)', padding: '0.75rem', borderRadius: '6px', maxHeight: '140px', overflowY: 'auto' }}>
+                  <div style={{ fontSize: '0.75rem', fontWeight: 700, color: '#f87171', marginBottom: '0.35rem' }}>
+                    Specific Row Errors:
+                  </div>
+                  {importSummary.errorDetails.map((errStr, idx) => (
+                    <div key={idx} style={{ fontSize: '0.72rem', color: 'var(--text-secondary)', fontFamily: 'monospace', padding: '0.15rem 0' }}>
+                      • {errStr}
+                    </div>
+                  ))}
+                </div>
+              )}
+
+              <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '0.5rem', marginTop: '0.5rem' }}>
+                <button
+                  type="button"
+                  onClick={handleClearFile}
+                  className="btn btn-outline btn-xs"
+                >
+                  Import Another File
+                </button>
+                <button
+                  type="button"
+                  onClick={onClose}
+                  className="btn btn-primary btn-xs"
+                >
+                  Done & View Inventory
+                </button>
+              </div>
             </div>
           )}
 
-          {/* Preview Section */}
-          {parsedRows.length > 0 && (
-            <div>
-              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '0.65rem' }}>
-                <div style={{ fontSize: '0.88rem', fontWeight: 700, color: 'var(--text-primary)', display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
-                  <Layers size={16} color="#38bdf8" />
-                  Spreadsheet Preview (First {Math.min(5, parsedRows.length)} of {parsedRows.length} rows)
+          {/* Pre-Flight Health Analytics & Column Mapping Cards */}
+          {!importSummary && parsedRows.length > 0 && (
+            <div style={{ display: 'flex', flexDirection: 'column', gap: '0.85rem' }}>
+              {/* Analytics Pills Bar */}
+              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: '0.75rem' }}>
+                <div style={{ padding: '0.75rem 1rem', borderRadius: '8px', backgroundColor: 'var(--bg-surface-raised)', border: '1px solid var(--border-default)' }}>
+                  <div style={{ fontSize: '0.72rem', color: 'var(--text-muted)' }}>Total Records</div>
+                  <div style={{ fontSize: '1.25rem', fontWeight: 800, color: 'var(--text-primary)' }}>
+                    {preflightStats.total}
+                  </div>
                 </div>
-                <label style={{ display: 'flex', alignItems: 'center', gap: '0.45rem', fontSize: '0.78rem', color: 'var(--text-muted)', cursor: 'pointer' }}>
-                  <input
-                    type="checkbox"
-                    checked={overwrite}
-                    onChange={(e) => setOverwrite(e.target.checked)}
-                    style={{ accentColor: '#38bdf8' }}
-                  />
-                  <span>Overwrite existing records if Serial Number / Tag matches</span>
-                </label>
+
+                <div style={{ padding: '0.75rem 1rem', borderRadius: '8px', backgroundColor: 'rgba(16, 185, 129, 0.08)', border: '1px solid rgba(16, 185, 129, 0.25)' }}>
+                  <div style={{ fontSize: '0.72rem', color: '#34d399' }}>Ready for Ingestion</div>
+                  <div style={{ fontSize: '1.25rem', fontWeight: 800, color: '#34d399' }}>
+                    {preflightStats.ready}
+                  </div>
+                </div>
+
+                <div style={{ padding: '0.75rem 1rem', borderRadius: '8px', backgroundColor: 'rgba(56, 189, 248, 0.08)', border: '1px solid rgba(56, 189, 248, 0.25)' }}>
+                  <div style={{ fontSize: '0.72rem', color: '#38bdf8' }}>Column Mapping</div>
+                  <div style={{ fontSize: '1.25rem', fontWeight: 800, color: '#38bdf8', display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
+                    <span>{columnAnalysis.ratio} matched</span>
+                    <button
+                      type="button"
+                      onClick={() => setShowMappingDrawer(!showMappingDrawer)}
+                      className="btn btn-ghost btn-xs"
+                      style={{ fontSize: '0.7rem', padding: '0.15rem 0.4rem', color: '#38bdf8' }}
+                    >
+                      {showMappingDrawer ? 'Hide' : 'Inspect'}
+                    </button>
+                  </div>
+                </div>
+
+                <div style={{ padding: '0.75rem 1rem', borderRadius: '8px', backgroundColor: 'rgba(245, 158, 11, 0.08)', border: '1px solid rgba(245, 158, 11, 0.25)' }}>
+                  <div style={{ fontSize: '0.72rem', color: '#fbbf24' }}>
+                    {mode === 'assets' ? 'Unassigned / In Stock' : 'Notices / Suffixes'}
+                  </div>
+                  <div style={{ fontSize: '1.25rem', fontWeight: 800, color: '#fbbf24' }}>
+                    {mode === 'assets' ? preflightStats.unassigned : preflightStats.notices}
+                  </div>
+                </div>
               </div>
 
-              <div style={{ overflowX: 'auto', border: '1px solid var(--border-color)', borderRadius: '8px', backgroundColor: 'rgba(0,0,0,0.2)' }}>
+              {/* Column Mapping Drawer (Detailed Inspection) */}
+              {showMappingDrawer && (
+                <div
+                  style={{
+                    backgroundColor: 'rgba(0,0,0,0.25)',
+                    border: '1px solid var(--border-subtle)',
+                    borderRadius: '8px',
+                    padding: '0.85rem 1rem',
+                  }}
+                >
+                  <div style={{ fontSize: '0.78rem', fontWeight: 700, color: 'var(--text-primary)', marginBottom: '0.5rem' }}>
+                    🔍 Detected Column Mappings:
+                  </div>
+                  <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.4rem' }}>
+                    {columnAnalysis.matched.map((m, idx) => (
+                      <span
+                        key={idx}
+                        style={{
+                          fontSize: '0.72rem',
+                          padding: '0.2rem 0.5rem',
+                          borderRadius: '4px',
+                          backgroundColor: 'rgba(16, 185, 129, 0.15)',
+                          color: '#34d399',
+                          border: '1px solid rgba(16, 185, 129, 0.25)',
+                        }}
+                      >
+                        ✓ {m.label} $\leftarrow$ "{m.foundColumn}"
+                      </span>
+                    ))}
+                    {columnAnalysis.missing.map((m, idx) => (
+                      <span
+                        key={idx}
+                        style={{
+                          fontSize: '0.72rem',
+                          padding: '0.2rem 0.5rem',
+                          borderRadius: '4px',
+                          backgroundColor: 'rgba(148, 163, 184, 0.1)',
+                          color: 'var(--text-muted)',
+                          border: '1px solid var(--border-default)',
+                        }}
+                      >
+                        ○ {m.label} (auto-fallback)
+                      </span>
+                    ))}
+                  </div>
+                </div>
+              )}
+
+              {/* Preview Table Header & Search Controls */}
+              <div
+                style={{
+                  display: 'flex',
+                  justifyContent: 'space-between',
+                  alignItems: 'center',
+                  flexWrap: 'wrap',
+                  gap: '0.75rem',
+                  marginTop: '0.25rem',
+                }}
+              >
+                <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
+                  <Layers size={16} color="var(--primary)" />
+                  <span style={{ fontSize: '0.88rem', fontWeight: 700, color: 'var(--text-primary)' }}>
+                    Spreadsheet Preview ({filteredRows.length} of {parsedRows.length} records)
+                  </span>
+                </div>
+
+                <div style={{ display: 'flex', alignItems: 'center', gap: '0.6rem', flexWrap: 'wrap' }}>
+                  {/* Search Filter */}
+                  <div style={{ position: 'relative', width: '200px' }}>
+                    <Search size={14} style={{ position: 'absolute', left: '8px', top: '50%', transform: 'translateY(-50%)', color: 'var(--text-muted)' }} />
+                    <input
+                      type="text"
+                      placeholder="Filter records..."
+                      value={searchQuery}
+                      onChange={(e) => {
+                        setSearchQuery(e.target.value);
+                        setCurrentPage(1);
+                      }}
+                      style={{
+                        width: '100%',
+                        padding: '0.35rem 0.65rem 0.35rem 1.75rem',
+                        fontSize: '0.75rem',
+                        borderRadius: '6px',
+                        border: '1px solid var(--border-default)',
+                        backgroundColor: 'var(--bg-surface-raised)',
+                        color: 'var(--text-primary)',
+                      }}
+                    />
+                  </div>
+
+                  {/* Filter Pills */}
+                  <div style={{ display: 'flex', gap: '0.3rem' }}>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setFilterType('all');
+                        setCurrentPage(1);
+                      }}
+                      className="btn btn-xs"
+                      style={{
+                        padding: '0.3rem 0.55rem',
+                        fontSize: '0.72rem',
+                        borderRadius: '5px',
+                        backgroundColor: filterType === 'all' ? 'var(--primary)' : 'rgba(255,255,255,0.04)',
+                        color: filterType === 'all' ? '#000' : 'var(--text-muted)',
+                        fontWeight: filterType === 'all' ? 700 : 500,
+                        border: 'none',
+                        cursor: 'pointer',
+                      }}
+                    >
+                      All
+                    </button>
+                    {mode === 'assets' ? (
+                      <>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setFilterType('assigned');
+                            setCurrentPage(1);
+                          }}
+                          className="btn btn-xs"
+                          style={{
+                            padding: '0.3rem 0.55rem',
+                            fontSize: '0.72rem',
+                            borderRadius: '5px',
+                            backgroundColor: filterType === 'assigned' ? 'var(--primary)' : 'rgba(255,255,255,0.04)',
+                            color: filterType === 'assigned' ? '#000' : 'var(--text-muted)',
+                            fontWeight: filterType === 'assigned' ? 700 : 500,
+                            border: 'none',
+                            cursor: 'pointer',
+                          }}
+                        >
+                          Assigned
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setFilterType('unassigned');
+                            setCurrentPage(1);
+                          }}
+                          className="btn btn-xs"
+                          style={{
+                            padding: '0.3rem 0.55rem',
+                            fontSize: '0.72rem',
+                            borderRadius: '5px',
+                            backgroundColor: filterType === 'unassigned' ? 'var(--primary)' : 'rgba(255,255,255,0.04)',
+                            color: filterType === 'unassigned' ? '#000' : 'var(--text-muted)',
+                            fontWeight: filterType === 'unassigned' ? 700 : 500,
+                            border: 'none',
+                            cursor: 'pointer',
+                          }}
+                        >
+                          In Stock
+                        </button>
+                      </>
+                    ) : (
+                      <>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setFilterType('active');
+                            setCurrentPage(1);
+                          }}
+                          className="btn btn-xs"
+                          style={{
+                            padding: '0.3rem 0.55rem',
+                            fontSize: '0.72rem',
+                            borderRadius: '5px',
+                            backgroundColor: filterType === 'active' ? 'var(--primary)' : 'rgba(255,255,255,0.04)',
+                            color: filterType === 'active' ? '#000' : 'var(--text-muted)',
+                            fontWeight: filterType === 'active' ? 700 : 500,
+                            border: 'none',
+                            cursor: 'pointer',
+                          }}
+                        >
+                          Active
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setFilterType('exited');
+                            setCurrentPage(1);
+                          }}
+                          className="btn btn-xs"
+                          style={{
+                            padding: '0.3rem 0.55rem',
+                            fontSize: '0.72rem',
+                            borderRadius: '5px',
+                            backgroundColor: filterType === 'exited' ? 'var(--primary)' : 'rgba(255,255,255,0.04)',
+                            color: filterType === 'exited' ? '#000' : 'var(--text-muted)',
+                            fontWeight: filterType === 'exited' ? 700 : 500,
+                            border: 'none',
+                            cursor: 'pointer',
+                          }}
+                        >
+                          Exited
+                        </button>
+                      </>
+                    )}
+                  </div>
+
+                  {/* Overwrite Checkbox */}
+                  <label
+                    style={{
+                      display: 'flex',
+                      alignItems: 'center',
+                      gap: '0.4rem',
+                      fontSize: '0.75rem',
+                      color: 'var(--text-secondary)',
+                      cursor: 'pointer',
+                      marginLeft: '0.5rem',
+                    }}
+                  >
+                    <input
+                      type="checkbox"
+                      checked={overwrite}
+                      onChange={(e) => setOverwrite(e.target.checked)}
+                      style={{ accentColor: '#38bdf8', cursor: 'pointer' }}
+                    />
+                    <span>Update if matching ID exists</span>
+                  </label>
+                </div>
+              </div>
+
+              {/* Data Preview Table */}
+              <div
+                style={{
+                  overflowX: 'auto',
+                  border: '1px solid var(--border-default)',
+                  borderRadius: '8px',
+                  backgroundColor: 'rgba(0,0,0,0.2)',
+                  maxHeight: '300px',
+                }}
+              >
                 <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '0.75rem' }}>
                   <thead>
-                    <tr style={{ backgroundColor: 'rgba(255, 255, 255, 0.04)', textAlign: 'left' }}>
-                      <th style={{ padding: '0.6rem 0.75rem', borderBottom: '1px solid var(--border-color)', color: '#38bdf8' }}>S/N</th>
-                      <th style={{ padding: '0.6rem 0.75rem', borderBottom: '1px solid var(--border-color)', color: '#38bdf8' }}>Asset Tag</th>
-                      <th style={{ padding: '0.6rem 0.75rem', borderBottom: '1px solid var(--border-color)', color: '#38bdf8' }}>Custodian</th>
-                      <th style={{ padding: '0.6rem 0.75rem', borderBottom: '1px solid var(--border-color)', color: '#38bdf8' }}>Department</th>
-                      <th style={{ padding: '0.6rem 0.75rem', borderBottom: '1px solid var(--border-color)', color: '#38bdf8' }}>System</th>
-                      <th style={{ padding: '0.6rem 0.75rem', borderBottom: '1px solid var(--border-color)', color: '#38bdf8' }}>Serial No</th>
-                      <th style={{ padding: '0.6rem 0.75rem', borderBottom: '1px solid var(--border-color)', color: '#38bdf8' }}>IP Address</th>
-                      <th style={{ padding: '0.6rem 0.75rem', borderBottom: '1px solid var(--border-color)', color: '#38bdf8' }}>Windows OS</th>
-                      <th style={{ padding: '0.6rem 0.75rem', borderBottom: '1px solid var(--border-color)', color: '#38bdf8' }}>RAM / HDD</th>
+                    <tr style={{ backgroundColor: 'var(--bg-surface-raised)', textAlign: 'left', position: 'sticky', top: 0, zIndex: 1 }}>
+                      {mode === 'assets' ? (
+                        <>
+                          <th style={{ padding: '0.6rem 0.75rem', borderBottom: '1px solid var(--border-default)', color: '#38bdf8' }}>#</th>
+                          <th style={{ padding: '0.6rem 0.75rem', borderBottom: '1px solid var(--border-default)', color: '#38bdf8' }}>Plant</th>
+                          <th style={{ padding: '0.6rem 0.75rem', borderBottom: '1px solid var(--border-default)', color: '#38bdf8' }}>Asset Tag</th>
+                          <th style={{ padding: '0.6rem 0.75rem', borderBottom: '1px solid var(--border-default)', color: '#38bdf8' }}>Device Type</th>
+                          <th style={{ padding: '0.6rem 0.75rem', borderBottom: '1px solid var(--border-default)', color: '#38bdf8' }}>Make / Model</th>
+                          <th style={{ padding: '0.6rem 0.75rem', borderBottom: '1px solid var(--border-default)', color: '#38bdf8' }}>Serial No</th>
+                          <th style={{ padding: '0.6rem 0.75rem', borderBottom: '1px solid var(--border-default)', color: '#38bdf8' }}>Custodian</th>
+                          <th style={{ padding: '0.6rem 0.75rem', borderBottom: '1px solid var(--border-default)', color: '#38bdf8' }}>Department</th>
+                          <th style={{ padding: '0.6rem 0.75rem', borderBottom: '1px solid var(--border-default)', color: '#38bdf8' }}>Status</th>
+                        </>
+                      ) : (
+                        <>
+                          <th style={{ padding: '0.6rem 0.75rem', borderBottom: '1px solid var(--border-default)', color: '#34d399' }}>#</th>
+                          <th style={{ padding: '0.6rem 0.75rem', borderBottom: '1px solid var(--border-default)', color: '#34d399' }}>Emp ID</th>
+                          <th style={{ padding: '0.6rem 0.75rem', borderBottom: '1px solid var(--border-default)', color: '#34d399' }}>Full Name</th>
+                          <th style={{ padding: '0.6rem 0.75rem', borderBottom: '1px solid var(--border-default)', color: '#34d399' }}>Corporate Email</th>
+                          <th style={{ padding: '0.6rem 0.75rem', borderBottom: '1px solid var(--border-default)', color: '#34d399' }}>Department</th>
+                          <th style={{ padding: '0.6rem 0.75rem', borderBottom: '1px solid var(--border-default)', color: '#34d399' }}>Plant</th>
+                          <th style={{ padding: '0.6rem 0.75rem', borderBottom: '1px solid var(--border-default)', color: '#34d399' }}>SAP ID</th>
+                          <th style={{ padding: '0.6rem 0.75rem', borderBottom: '1px solid var(--border-default)', color: '#34d399' }}>Phone</th>
+                          <th style={{ padding: '0.6rem 0.75rem', borderBottom: '1px solid var(--border-default)', color: '#34d399' }}>Status</th>
+                        </>
+                      )}
                     </tr>
                   </thead>
                   <tbody>
-                    {parsedRows.slice(0, 5).map((r, idx) => {
-                      const sn = r['S/N'] || r['sn'] || idx + 1;
-                      const tag = r['Assest No.'] || r['Asset No.'] || r['assetNo'] || 'N/A';
-                      const custodian = r['User Name'] || r['userName'] || 'Unassigned';
-                      const dept = r['Department'] || r['department'] || 'IT';
-                      const system = `${r['System Brand'] || r['make'] || ''} ${r['Model No.'] || r['model'] || ''}`.trim() || 'System';
-                      const sr = r['Serial Number'] || r['sr'] || 'N/A';
-                      const ip = r['IP Address'] || r['ipAddress'] || 'N/A';
-                      const os = r['Windows'] || r['osVersion'] || 'Windows';
-                      const specs = `${r['RAM'] || ''} / ${r['HDD'] || ''}`.trim() || 'Standard';
+                    {paginatedRows.length === 0 ? (
+                      <tr>
+                        <td colSpan={9} style={{ padding: '1.5rem', textAlign: 'center', color: 'var(--text-muted)' }}>
+                          No records match your filter criteria.
+                        </td>
+                      </tr>
+                    ) : (
+                      paginatedRows.map((r, idx) => {
+                        const globalIndex = (currentPage - 1) * PAGE_SIZE + idx + 1;
 
-                      return (
-                        <tr key={idx} style={{ borderBottom: '1px solid rgba(255, 255, 255, 0.05)' }}>
-                          <td style={{ padding: '0.55rem 0.75rem', fontWeight: 600 }}>{sn}</td>
-                          <td style={{ padding: '0.55rem 0.75rem', color: '#38bdf8', fontFamily: 'monospace' }}>{tag}</td>
-                          <td style={{ padding: '0.55rem 0.75rem' }}>{custodian}</td>
-                          <td style={{ padding: '0.55rem 0.75rem' }}>{dept}</td>
-                          <td style={{ padding: '0.55rem 0.75rem' }}>{system}</td>
-                          <td style={{ padding: '0.55rem 0.75rem', fontFamily: 'monospace', color: '#fbbf24' }}>{sr}</td>
-                          <td style={{ padding: '0.55rem 0.75rem', fontFamily: 'monospace' }}>{ip}</td>
-                          <td style={{ padding: '0.55rem 0.75rem' }}>{os}</td>
-                          <td style={{ padding: '0.55rem 0.75rem', color: 'var(--text-muted)' }}>{specs}</td>
-                        </tr>
-                      );
-                    })}
+                        if (mode === 'assets') {
+                          const plant = getRowCell(r, 'plant', 'location', 'site') || 'Vitromed';
+                          const devType = getRowCell(r, 'systemtype', 'devicetype', 'category', 'type') || 'Laptop';
+                          const dept = getRowCell(r, 'department', 'dept', 'division') || 'IT';
+                          const rawTag = getRowCell(r, 'assestno', 'assetno', 'tag', 'barcode');
+                          const tag = rawTag && !['n/a', 'na', 'none', '-'].includes(rawTag.toLowerCase())
+                            ? rawTag
+                            : formatDepartmentAssetTag(devType, dept, globalIndex);
+                          const make = getRowCell(r, 'systembrand', 'brand', 'make') || 'Standard';
+                          const model = getRowCell(r, 'modelno', 'model') || 'Standard';
+                          const sr = getRowCell(r, 'serialnumber', 'serialno', 'srno', 'sr', 'serial') || 'Auto-generated';
+                          const custodian = getRowCell(r, 'username', 'custodian', 'employeename', 'assignedto', 'user') || 'Unassigned';
+                          const statusVal = getRowCell(r, 'userstatus', 'status') || (custodian !== 'Unassigned' ? 'Active' : 'Available');
+
+                          return (
+                            <tr key={idx} style={{ borderBottom: '1px solid rgba(255, 255, 255, 0.05)' }}>
+                              <td style={{ padding: '0.55rem 0.75rem', fontWeight: 600, color: 'var(--text-faint)' }}>{globalIndex}</td>
+                              <td style={{ padding: '0.55rem 0.75rem' }}>{plant}</td>
+                              <td style={{ padding: '0.55rem 0.75rem', color: '#38bdf8', fontFamily: 'monospace', fontWeight: 600 }}>{tag}</td>
+                              <td style={{ padding: '0.55rem 0.75rem' }}>{devType}</td>
+                              <td style={{ padding: '0.55rem 0.75rem' }}>{make} {model}</td>
+                              <td style={{ padding: '0.55rem 0.75rem', fontFamily: 'monospace', color: '#fbbf24' }}>{sr}</td>
+                              <td style={{ padding: '0.55rem 0.75rem', fontWeight: 600 }}>{custodian}</td>
+                              <td style={{ padding: '0.55rem 0.75rem' }}>{dept}</td>
+                              <td style={{ padding: '0.55rem 0.75rem' }}>
+                                <span
+                                  style={{
+                                    padding: '0.12rem 0.45rem',
+                                    borderRadius: '4px',
+                                    fontSize: '0.72rem',
+                                    fontWeight: 700,
+                                    backgroundColor: statusVal.toLowerCase().includes('assign') || statusVal.toLowerCase().includes('active')
+                                      ? 'rgba(56, 189, 248, 0.15)'
+                                      : 'rgba(16, 185, 129, 0.15)',
+                                    color: statusVal.toLowerCase().includes('assign') || statusVal.toLowerCase().includes('active')
+                                      ? '#38bdf8'
+                                      : '#34d399',
+                                  }}
+                                >
+                                  {statusVal}
+                                </span>
+                              </td>
+                            </tr>
+                          );
+                        } else {
+                          // Employee Row
+                          const empId = getRowCell(r, 'employeeid', 'empid', 'empcode') || `VIT-${1000 + globalIndex}`;
+                          const name = getRowCell(r, 'fullname', 'name', 'employeename') || 'Unnamed';
+                          const formatContact = (val) => {
+                            if (!val) return '-';
+                            const s = val.trim();
+                            if (['-', '--', 'null', 'none', 'nil'].includes(s.toLowerCase())) return '-';
+                            return /^n\/?a$/i.test(s) ? 'N/A' : s;
+                          };
+                          const email = formatContact(getRowCell(r, 'emailaddress', 'email', 'mail'));
+                          const dept = getRowCell(r, 'department', 'dept', 'division') || 'General';
+                          const plant = getRowCell(r, 'plantlocation', 'plant', 'location') || 'Vitromed';
+                          const sapId = getRowCell(r, 'sapid', 'sap') || 'N/A';
+                          const phone = formatContact(getRowCell(r, 'phone', 'mobile', 'mobno', 'contact'));
+                          const status = getRowCell(r, 'status', 'state') || 'Active';
+                          const isExited = status.toLowerCase().includes('left') || status.toLowerCase().includes('exit');
+
+                          return (
+                            <tr key={idx} style={{ borderBottom: '1px solid rgba(255, 255, 255, 0.05)' }}>
+                              <td style={{ padding: '0.55rem 0.75rem', fontWeight: 600, color: 'var(--text-faint)' }}>{globalIndex}</td>
+                              <td style={{ padding: '0.55rem 0.75rem', color: '#34d399', fontFamily: 'monospace', fontWeight: 600 }}>{empId}</td>
+                              <td style={{ padding: '0.55rem 0.75rem', fontWeight: 600 }}>{name}</td>
+                              <td style={{ padding: '0.55rem 0.75rem', color: 'var(--text-secondary)' }}>{email}</td>
+                              <td style={{ padding: '0.55rem 0.75rem' }}>{dept}</td>
+                              <td style={{ padding: '0.55rem 0.75rem' }}>{plant}</td>
+                              <td style={{ padding: '0.55rem 0.75rem', fontFamily: 'monospace' }}>{sapId}</td>
+                              <td style={{ padding: '0.55rem 0.75rem' }}>{phone}</td>
+                              <td style={{ padding: '0.55rem 0.75rem' }}>
+                                <span
+                                  style={{
+                                    padding: '0.12rem 0.45rem',
+                                    borderRadius: '4px',
+                                    fontSize: '0.72rem',
+                                    fontWeight: 700,
+                                    backgroundColor: isExited ? 'rgba(239, 68, 68, 0.15)' : 'rgba(16, 185, 129, 0.15)',
+                                    color: isExited ? '#f87171' : '#34d399',
+                                  }}
+                                >
+                                  {isExited ? 'Exited' : 'Active'}
+                                </span>
+                              </td>
+                            </tr>
+                          );
+                        }
+                      })
+                    )}
                   </tbody>
                 </table>
               </div>
+
+              {/* Pagination Controls */}
+              {totalPages > 1 && (
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', fontSize: '0.75rem', color: 'var(--text-muted)' }}>
+                  <div>
+                    Page <strong>{currentPage}</strong> of <strong>{totalPages}</strong> ({filteredRows.length} total filtered items)
+                  </div>
+                  <div style={{ display: 'flex', gap: '0.35rem', alignItems: 'center' }}>
+                    <button
+                      type="button"
+                      disabled={currentPage <= 1}
+                      onClick={() => setCurrentPage((p) => Math.max(1, p - 1))}
+                      className="btn btn-xs btn-outline"
+                      style={{ padding: '0.2rem 0.5rem', display: 'flex', alignItems: 'center', gap: '0.2rem' }}
+                    >
+                      <ChevronLeft size={12} /> Prev
+                    </button>
+                    <button
+                      type="button"
+                      disabled={currentPage >= totalPages}
+                      onClick={() => setCurrentPage((p) => Math.min(totalPages, p + 1))}
+                      className="btn btn-xs btn-outline"
+                      style={{ padding: '0.2rem 0.5rem', display: 'flex', alignItems: 'center', gap: '0.2rem' }}
+                    >
+                      Next <ChevronRight size={12} />
+                    </button>
+                  </div>
+                </div>
+              )}
             </div>
           )}
         </div>
 
-        {/* Footer */}
+        {/* Modal Footer */}
         <div
-          className="modal-footer"
           style={{
             padding: '1rem 1.5rem',
-            borderTop: '1px solid var(--border-color)',
+            borderTop: '1px solid var(--border-default)',
+            backgroundColor: 'var(--bg-surface-raised)',
             display: 'flex',
             justifyContent: 'space-between',
             alignItems: 'center',
+            flexWrap: 'wrap',
+            gap: '0.75rem',
           }}
         >
           <div style={{ fontSize: '0.78rem', color: 'var(--text-muted)' }}>
-            {parsedRows.length > 0 ? `${parsedRows.length} rows ready` : 'Select a spreadsheet to begin'}
+            {parsedRows.length > 0 ? (
+              <span style={{ color: 'var(--text-primary)' }}>
+                <strong>{parsedRows.length}</strong> {mode === 'assets' ? 'hardware assets' : 'workforce users'} ready for ingestion
+              </span>
+            ) : (
+              'Drop or browse an Excel file (.xlsx, .xls) or CSV to ingest'
+            )}
           </div>
-          <div style={{ display: 'flex', gap: '0.75rem' }}>
-            <button type="button" onClick={onClose} className="btn btn-secondary" style={{ cursor: 'pointer' }}>
+
+          <div style={{ display: 'flex', gap: '0.75rem', alignItems: 'center' }}>
+            <button
+              type="button"
+              onClick={onClose}
+              className="btn btn-secondary btn-sm"
+              disabled={isImporting}
+            >
               Close
             </button>
+
+            {mode === 'assets' && (
+              <button
+                type="button"
+                onClick={handleQuickSeedSample}
+                disabled={isImporting}
+                className="btn btn-outline btn-sm"
+                title="Seed 1 sample test hardware record"
+                style={{ fontSize: '0.8rem' }}
+              >
+                <Sparkles size={13} color="#d97706" /> Ingest Sample Demo
+              </button>
+            )}
+
             <button
               type="button"
               disabled={parsedRows.length === 0 || isImporting}
               onClick={handleConfirmImport}
-              className="btn btn-primary"
+              className="btn btn-primary btn-sm"
               style={{
                 display: 'flex',
                 alignItems: 'center',
                 gap: '0.5rem',
-                opacity: parsedRows.length === 0 || isImporting ? 0.6 : 1,
-                cursor: parsedRows.length === 0 || isImporting ? 'not-allowed' : 'pointer',
+                minWidth: '160px',
+                justifyContent: 'center',
               }}
             >
               {isImporting ? (
                 <>
-                  <RefreshCw size={15} className="spin" /> Importing...
+                  <RefreshCw size={14} className="spin" />
+                  <span>Ingesting Fleet...</span>
                 </>
               ) : (
                 <>
-                  <Database size={15} /> Import {parsedRows.length > 0 ? `${parsedRows.length} Assets` : ''}
+                  <Database size={14} />
+                  <span>
+                    Inward {parsedRows.length > 0 ? `${parsedRows.length} ${mode === 'assets' ? 'Assets' : 'Users'}` : 'Data'}
+                  </span>
                 </>
               )}
             </button>

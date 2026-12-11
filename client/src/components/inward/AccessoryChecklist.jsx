@@ -1,5 +1,11 @@
 import React from 'react';
-import { Monitor, Keyboard, Headphones, Cable, Zap, Layers, Check, X } from 'lucide-react';
+import {
+  Monitor,
+  Keyboard,
+  Cable,
+  Zap,
+  Layers,
+} from 'lucide-react';
 
 const STANDARD_ACCESSORIES = [
   { key: 'monitor', label: 'Monitor', icon: Monitor, defaultDesc: 'Display Screen' },

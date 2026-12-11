@@ -2,20 +2,9 @@ import React, { useState } from 'react';
 import {
   X,
   ArrowRightLeft,
-  CheckCircle2,
-  XCircle,
   Printer,
-  Calendar,
   Clock,
   Laptop,
-  User,
-  Building2,
-  MapPin,
-  Tag,
-  ShieldCheck,
-  Send,
-  AlertCircle,
-  FileText,
 } from 'lucide-react';
 import { api } from '../../services/api';
 import { useToast } from '../common/Toast';

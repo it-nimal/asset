@@ -1,10 +1,8 @@
 import React, { useState } from 'react';
 import {
-  FileText,
   Download,
   Printer,
   CheckCircle2,
-  ShieldCheck,
   Package,
 } from 'lucide-react';
 import { useToast } from '../common/Toast';

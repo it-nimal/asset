@@ -1,4 +1,4 @@
-import mongoose from 'mongoose';
+import { createPrismaModel } from '../lib/prismaModel.js';
 
 export const SYSTEM_MODULES = [
   'Dashboard',
@@ -57,7 +57,7 @@ export const DEFAULT_ROLE_PERMISSIONS = {
     Invoices: ['VIEW', 'CREATE', 'UPDATE', 'DELETE', 'EXPORT'],
     Maintenance: ['VIEW', 'CREATE', 'UPDATE', 'DELETE', 'APPROVE', 'MANAGE'],
     'Software and Licenses': ['VIEW', 'CREATE', 'UPDATE', 'DELETE', 'EXPORT', 'MANAGE'],
-    'User Management': ['VIEW', 'CREATE', 'UPDATE'], // Handled at controller level: normal users only
+    'User Management': ['VIEW', 'CREATE', 'UPDATE'],
     'Audit Trail': ['VIEW'],
     Reports: ['VIEW', 'EXPORT'],
     'System Settings': ['VIEW'],
@@ -81,33 +81,18 @@ export const DEFAULT_ROLE_PERMISSIONS = {
     Maintenance: ['VIEW', 'CREATE'],
     'Software and Licenses': [],
     'User Management': [],
-    'Audit Trail': ['VIEW'], // Restricted to own user activity
+    'Audit Trail': ['VIEW'],
     Reports: [],
     'System Settings': [],
   },
 };
 
-const rolePermissionSchema = new mongoose.Schema(
-  {
-    role: {
-      type: String,
-      required: true,
-      unique: true,
-      enum: ['Super Admin', 'Admin', 'User'],
-      trim: true,
-    },
-    // Map of Module Name -> Array of Actions
-    permissions: {
-      type: Map,
-      of: [String],
-      required: true,
-    },
-    description: { type: String, trim: true },
-    updatedBy: { type: String, trim: true },
+export const RolePermission = createPrismaModel({
+  modelName: 'RolePermission',
+  delegateName: 'rolePermission',
+  defaults: {
+    permissions: {},
   },
-  { timestamps: true }
-);
+});
 
-export const RolePermission =
-  mongoose.models.RolePermission || mongoose.model('RolePermission', rolePermissionSchema);
 export default RolePermission;

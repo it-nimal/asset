@@ -4,21 +4,31 @@ import {
   Employee,
   Department,
   Location,
-  Vendor,
-  Software,
-  NetworkDevice,
   Maintenance,
-  AuditLog,
-  Notification,
-  PurchaseOrder,
-  Invoice,
-  MasterSetting,
-  Inward,
-  Transfer,
 } from '../models/Asset.js';
-import { isDBConnected } from '../config/db.js';
 import { recordAuditLog, calculateDiff, sanitizeData } from '../utils/auditService.js';
 import { normalizeRole } from '../middleware/auth.js';
+
+// Normalize optional email/phone without fabricating placeholder values:
+// blank/dash/null -> '', explicit N/A -> 'N/A', otherwise trimmed value.
+const normalizeOptionalContact = (val, { lowercase = false } = {}) => {
+  if (val === undefined || val === null) return '';
+  const s = String(val).trim();
+  const lower = s.toLowerCase();
+  if (!lower || ['-', '--', 'null', 'none', 'nil'].includes(lower)) return '';
+  if (['n/a', 'na', 'n\\a'].includes(lower)) return 'N/A';
+  return lowercase ? lower : s;
+};
+
+const extractOptionalField = (item, normalizedKeyNames, options) => {
+  const matchedKeys = Object.keys(item).filter((k) => {
+    const cleanK = k.toLowerCase().replace(/[^a-z0-9]/g, '');
+    return normalizedKeyNames.includes(cleanK);
+  });
+  const hasColumn = matchedKeys.length > 0;
+  const rawVal = matchedKeys.map((k) => item[k]).find((v) => v !== undefined && v !== null && String(v).trim() !== '');
+  return { hasColumn, value: normalizeOptionalContact(rawVal, options) };
+};
 
 // ==========================================
 // EMPLOYEECONTROLLER
@@ -47,11 +57,11 @@ export const getEmployees = async (req, res) => {
           newEmps.push({
             employeeId: a.empCode || `VIT-${idx++}`,
             name: u.charAt(0).toUpperCase() + u.slice(1),
-            email: a.mailId || `${u.toLowerCase().replace(/[^a-z0-9]/g, '')}@vitromed.com`,
+            email: normalizeOptionalContact(a.mailId, { lowercase: true }),
             department: a.department || 'General',
             location: a.plant || '22Godam',
             designation: `${a.department || 'Operations'} Staff`,
-            phone: `+91-98765${String(idx).padStart(5, '0').slice(-5)}`,
+            phone: normalizeOptionalContact(a.officialNumber),
             status: 'Active',
           });
         }
@@ -81,13 +91,15 @@ export const getEmployeeById = async (req, res) => {
 
 export const createEmployee = async (req, res) => {
   try {
-    let { employeeId, name, email, department, location, designation, phone, status, actorName } = req.body;
+    let { employeeId, sapId, name, email, department, location, designation, phone, status, actorName } = req.body;
 
     if (!name?.trim()) {
       return res.status(400).json({ success: false, message: 'Employee name is required' });
     }
 
-    if (!employeeId?.trim()) {
+    // Normalize empty or dummy N/A employee IDs
+    const isBlankOrNA = !employeeId?.trim() || ['n/a', 'na', 'none', '-', 'null'].includes(employeeId.trim().toLowerCase());
+    if (isBlankOrNA) {
       const highestEmp = await Employee.findOne({ employeeId: /^VIT-\d+$/ }).sort({ employeeId: -1 });
       let nextNum = 1001;
       if (highestEmp && highestEmp.employeeId) {
@@ -102,22 +114,18 @@ export const createEmployee = async (req, res) => {
       return res.status(400).json({ success: false, message: `Employee ID "${employeeId}" is already assigned to ${existingId.name}` });
     }
 
-    if (!email?.trim()) {
-      email = `${name.trim().toLowerCase().replace(/[^a-z0-9]/g, '')}@vitromed.com`;
-    }
-    const existingEmail = await Employee.findOne({ email: email.trim().toLowerCase() });
-    if (existingEmail) {
-      return res.status(400).json({ success: false, message: `Email "${email}" is already registered` });
-    }
+    email = normalizeOptionalContact(email, { lowercase: true });
+    phone = normalizeOptionalContact(phone);
 
     const employee = await Employee.create({
       employeeId: employeeId.trim(),
+      sapId: sapId?.trim() || '',
       name: name.trim(),
-      email: email.trim().toLowerCase(),
+      email,
       department: department?.trim() || 'General',
       location: location?.trim() || '22Godam',
       designation: designation?.trim() || 'Associate',
-      phone: phone?.trim() || '',
+      phone,
       status: status || 'Active',
     });
 
@@ -154,11 +162,45 @@ export const bulkImportEmployees = async (req, res) => {
 
     const existingEmployees = await Employee.find({}, { employeeId: 1, email: 1, name: 1, department: 1, location: 1, designation: 1, phone: 1, status: 1 });
     const existingIdMap = new Map();
-    const existingEmailMap = new Map();
+    const existingNameMap = new Map();
+    const existingNameListMap = new Map();
+    const existingNameDeptMap = new Map();
+    const usedIds = new Set();
+
     existingEmployees.forEach((e) => {
-      if (e.employeeId) existingIdMap.set(e.employeeId.trim().toLowerCase(), e);
-      if (e.email) existingEmailMap.set(e.email.trim().toLowerCase(), e);
+      const idKey = (e.employeeId || '').trim().toLowerCase();
+      const nameKey = (e.name || '').trim().toLowerCase().replace(/\s+/g, ' ');
+      const deptKey = (e.department || '').trim().toLowerCase().replace(/\s+/g, ' ');
+
+      if (idKey) {
+        existingIdMap.set(idKey, e);
+        usedIds.add(idKey);
+      }
+      if (nameKey) {
+        existingNameMap.set(nameKey, e);
+        if (!existingNameListMap.has(nameKey)) existingNameListMap.set(nameKey, []);
+        existingNameListMap.get(nameKey).push(e);
+        if (deptKey) {
+          existingNameDeptMap.set(`${nameKey}|${deptKey}`, e);
+        }
+      }
     });
+
+    const isBlankOrNA = (val) => {
+      if (!val || typeof val !== 'string') return true;
+      const s = val.trim().toLowerCase();
+      return !s || ['n/a', 'na', 'n\\a', '-', '--', 'null', 'none', 'nil'].includes(s);
+    };
+
+    const normalizeStatus = (val) => {
+      if (!val || typeof val !== 'string') return 'Active';
+      const s = val.trim().toLowerCase();
+      if (s.includes('left') || s.includes('exit') || s.includes('inactive') || s.includes('terminated')) return 'Exited';
+      if (s.includes('resign')) return 'Resigned';
+      if (s.includes('leave')) return 'On Leave';
+      if (s.includes('notice')) return 'Notice Period';
+      return 'Active';
+    };
 
     const results = { created: [], updated: [], skipped: [], errors: [] };
     const toInsert = [];
@@ -166,43 +208,93 @@ export const bulkImportEmployees = async (req, res) => {
     for (let i = 0; i < rawEmployees.length; i++) {
       const item = rawEmployees[i];
       const rowNum = i + 1;
-      const name = (item.name || '').trim();
-      if (!name) {
+      const name = String(item.name || item['Full Name'] || item['Name'] || '').trim();
+      if (!name || isBlankOrNA(name)) {
         results.errors.push({ row: rowNum, message: 'Missing employee name' });
         continue;
       }
 
-      let employeeId = (item.employeeId || '').trim();
-      if (!employeeId) employeeId = `VIT-${nextNum++}`;
+      let rawId = String(item.employeeId || item['Employee id '] || item['Employee ID'] || item.empCode || '').trim();
+      let sapId = String(item.sapId || item['SAP ID'] || item['SAP User ID'] || item['SAP'] || '').trim();
+      if (isBlankOrNA(sapId)) sapId = '';
 
-      let email = (item.email || '').trim().toLowerCase();
-      if (!email) {
-        const cleanName = name.toLowerCase().replace(/[^a-z0-9]/g, '');
-        email = `${cleanName}@vitromed.com`;
+      const { hasColumn: hasEmailColumn, value: email } = extractOptionalField(
+        item,
+        ['email', 'emailaddress', 'emailid', 'corporateemail', 'mail', 'mailid', 'mailids'],
+        { lowercase: true }
+      );
+
+      const department = String(item.department || item['Department'] || '').trim() || 'General';
+      const location = String(item.location || item['Plant Location'] || item['Plant'] || item['Location'] || '').trim() || 'Vitromed';
+      const designation = String(item.designation || item['Designation'] || '').trim() || 'Staff Associate';
+      const { hasColumn: hasPhoneColumn, value: phone } = extractOptionalField(
+        item,
+        ['phone', 'phonenumber', 'mobile', 'mobileno', 'mobilenumber', 'mobno', 'mob', 'officialnumber', 'contact', 'contactno', 'contactnumber', 'cell']
+      );
+      const status = normalizeStatus(String(item.status || item[' Status'] || item['Status'] || ''));
+
+      const normName = name.toLowerCase().replace(/\s+/g, ' ');
+      const normDept = department.toLowerCase().replace(/\s+/g, ' ');
+      const normId = !isBlankOrNA(rawId) ? rawId.toLowerCase() : '';
+
+      // Match existing record:
+      // 1. If valid ID provided, match only if candidate in DB has the same name
+      let existingRecord = null;
+      if (normId && existingIdMap.has(normId)) {
+        const candidate = existingIdMap.get(normId);
+        const candName = (candidate.name || '').trim().toLowerCase().replace(/\s+/g, ' ');
+        if (candName === normName) {
+          existingRecord = candidate;
+        }
       }
 
-      const normId = employeeId.toLowerCase();
-      const normEmail = email.toLowerCase();
-      const idExists = existingIdMap.get(normId);
-      const emailExists = existingEmailMap.get(normEmail);
+      // 2. If not matched by ID, match by Name + Department or unique Name
+      if (!existingRecord) {
+        if (existingNameDeptMap.has(`${normName}|${normDept}`)) {
+          existingRecord = existingNameDeptMap.get(`${normName}|${normDept}`);
+        } else if (existingNameMap.has(normName)) {
+          const list = existingNameListMap.get(normName) || [];
+          if (list.length === 1) {
+            existingRecord = list[0];
+          }
+        }
+      }
 
-      if (idExists || emailExists) {
-        const existingRecord = idExists || emailExists;
+      if (existingRecord) {
         if (updateExisting) {
           try {
+            let updatedEmpId = existingRecord.employeeId;
+            if (normId && !isBlankOrNA(rawId)) {
+              const candidateId = rawId.toUpperCase();
+              const owner = existingIdMap.get(candidateId.toLowerCase());
+              const isAutoVit = /^VIT-\d+$/i.test(candidateId) && /^VIT-\d+$/i.test(existingRecord.employeeId || '');
+              const isOwnedByOther = owner && String(owner._id) !== String(existingRecord._id);
+              if (!isOwnedByOther && !isAutoVit) {
+                updatedEmpId = candidateId;
+              }
+            }
+
             const updated = await Employee.findByIdAndUpdate(
               existingRecord._id,
               {
+                employeeId: updatedEmpId,
+                empCode: updatedEmpId,
                 name,
-                department: item.department?.trim() || existingRecord.department || 'General',
-                location: item.location?.trim() || existingRecord.location || 'Vitromed',
-                designation: item.designation?.trim() || existingRecord.designation || 'Staff Associate',
-                phone: item.phone?.trim() || existingRecord.phone || '',
-                status: item.status?.trim() || existingRecord.status || 'Active',
+                sapId: sapId || existingRecord.sapId || '',
+                email: hasEmailColumn ? email : existingRecord.email,
+                department: department || existingRecord.department || 'General',
+                location: location || existingRecord.location || 'Vitromed',
+                plant: location || existingRecord.plant || 'Vitromed',
+                designation: designation || existingRecord.designation || 'Staff Associate',
+                phone: hasPhoneColumn ? phone : existingRecord.phone || '',
+                status,
               },
               { new: true }
             );
             results.updated.push(updated);
+            existingIdMap.set(updatedEmpId.toLowerCase(), updated);
+            existingNameMap.set(normName, updated);
+            existingNameDeptMap.set(`${normName}|${normDept}`, updated);
           } catch (updateErr) {
             results.errors.push({ row: rowNum, message: `Failed to update ${name}: ${updateErr.message}` });
           }
@@ -210,26 +302,51 @@ export const bulkImportEmployees = async (req, res) => {
           results.skipped.push({
             row: rowNum,
             name,
-            employeeId,
-            reason: idExists ? `Employee ID "${employeeId}" already exists` : `Email "${email}" already registered`,
+            employeeId: existingRecord.employeeId,
+            reason: `Employee "${name}" already exists with ID "${existingRecord.employeeId}"`,
           });
         }
         continue;
       }
 
+      // Record does not exist: create new employee with guaranteed unique ID
+      let finalId = '';
+      if (!isBlankOrNA(rawId)) {
+        const upperId = rawId.toUpperCase();
+        if (usedIds.has(upperId.toLowerCase())) {
+          let suffix = 2;
+          while (usedIds.has(`${upperId.toLowerCase()}-${suffix}`)) {
+            suffix++;
+          }
+          finalId = `${upperId}-${suffix}`;
+        } else {
+          finalId = upperId;
+        }
+      } else {
+        while (usedIds.has(`vit-${nextNum}`.toLowerCase())) {
+          nextNum++;
+        }
+        finalId = `VIT-${nextNum++}`;
+      }
+      usedIds.add(finalId.toLowerCase());
+
       const newDoc = {
-        employeeId,
+        employeeId: finalId,
+        empCode: finalId,
+        sapId,
         name,
         email,
-        department: item.department?.trim() || 'General',
-        location: item.location?.trim() || 'Vitromed',
-        designation: item.designation?.trim() || 'Staff Associate',
-        phone: item.phone?.trim() || '',
-        status: item.status?.trim() || 'Active',
+        department,
+        location,
+        plant: location,
+        designation,
+        phone,
+        status,
       };
 
-      existingIdMap.set(normId, newDoc);
-      existingEmailMap.set(normEmail, newDoc);
+      existingIdMap.set(finalId.toLowerCase(), newDoc);
+      existingNameMap.set(normName, newDoc);
+      existingNameDeptMap.set(`${normName}|${normDept}`, newDoc);
       toInsert.push(newDoc);
     }
 
@@ -263,28 +380,26 @@ export const updateEmployee = async (req, res) => {
       return res.status(404).json({ success: false, message: 'Employee record not found' });
     }
 
-    const { employeeId, name, email, department, location, designation, phone, status, actorName } = req.body;
+    const { employeeId, sapId, name, email, department, location, designation, phone, status, actorName } = req.body;
     const previousId = oldEmp.employeeId;
     const previousName = oldEmp.name;
 
     if (employeeId && employeeId.trim() !== oldEmp.employeeId) {
-      const existing = await Employee.findOne({ employeeId: employeeId.trim(), _id: { $ne: id } });
-      if (existing) {
-        return res.status(400).json({ success: false, message: `Employee ID "${employeeId}" is already assigned to ${existing.name}` });
+      const isNA = ['n/a', 'na', 'none', '-', 'null'].includes(employeeId.trim().toLowerCase());
+      if (!isNA) {
+        const existing = await Employee.findOne({ employeeId: employeeId.trim(), _id: { $ne: id } });
+        if (existing) {
+          return res.status(400).json({ success: false, message: `Employee ID "${employeeId}" is already assigned to ${existing.name}` });
+        }
       }
     }
 
-    if (email && email.trim().toLowerCase() !== oldEmp.email.toLowerCase()) {
-      const existingEmail = await Employee.findOne({ email: email.trim().toLowerCase(), _id: { $ne: id } });
-      if (existingEmail) {
-        return res.status(400).json({ success: false, message: `Email "${email}" is already registered to another staff member` });
-      }
-    }
-
+    // Allow shared group/department mailboxes across distinct staff members
     const updated = await Employee.findByIdAndUpdate(
       id,
       {
         employeeId: employeeId?.trim() || oldEmp.employeeId,
+        sapId: sapId !== undefined ? (sapId?.trim() || '') : (oldEmp.sapId || ''),
         name: name?.trim() || oldEmp.name,
         email: email ? email.trim().toLowerCase() : oldEmp.email,
         department: department?.trim() || oldEmp.department,
@@ -403,16 +518,17 @@ export const getEmployeeAssets = async (req, res) => {
       }
     }
 
-    const escapedName = emp.name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-    const escapedCode = emp.employeeId.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-    const escapedEmail = emp.email ? emp.email.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') : '';
+    const escapedName = emp.name ? emp.name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') : '';
+    const escapedCode = emp.employeeId ? emp.employeeId.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') : '';
 
     const orConditions = [
-      { empCode: { $regex: new RegExp(`^${escapedCode}$`, 'i') } },
-      { userName: { $regex: new RegExp(`^${escapedName}$`, 'i') } },
+      { assignedEmployeeId: emp._id },
     ];
-    if (escapedEmail) {
-      orConditions.push({ mailId: { $regex: new RegExp(escapedEmail, 'i') } });
+    if (escapedCode) {
+      orConditions.push({ assignedEmployeeId: null, empCode: { $regex: new RegExp(`^${escapedCode}$`, 'i') } });
+    }
+    if (escapedName) {
+      orConditions.push({ assignedEmployeeId: null, userName: { $regex: new RegExp(`^${escapedName}$`, 'i') } });
     }
 
     const assets = await Asset.find({

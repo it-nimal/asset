@@ -1,14 +1,12 @@
-﻿import mongoose from 'mongoose';
+﻿import { createPrismaModel } from '../lib/prismaModel.js';
 
-const departmentSchema = new mongoose.Schema(
-  {
-    name: { type: String, required: true, unique: true, trim: true },
-    code: { type: String, required: true, unique: true, trim: true },
-    manager: { type: String, default: 'Head of Department', trim: true },
-    location: { type: String, default: 'Vitromed', trim: true },
+export const Department = createPrismaModel({
+  modelName: 'Department',
+  delegateName: 'department',
+  defaults: {
+    manager: 'Head of Department',
+    location: 'Vitromed',
   },
-  { timestamps: true, autoIndex: false }
-);
+});
 
-export const Department = mongoose.models.Department || mongoose.model('Department', departmentSchema);
 export default Department;

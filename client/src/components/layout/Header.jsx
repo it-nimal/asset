@@ -1,21 +1,19 @@
 import React, { useState, useEffect, useRef, useMemo } from 'react';
 import {
   Search,
+  FileSpreadsheet,
   Bell,
   Plus,
   RefreshCw,
   Menu,
   X,
-  User,
   Users,
-  IdCard,
   Laptop,
   ArrowRight,
   Palette,
   Check,
   LogOut,
   ShieldAlert,
-  ExternalLink,
   Activity,
 } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
@@ -28,6 +26,7 @@ export default function Header({
   setGlobalSearch,
   onRefresh,
   onOpenAddAsset,
+  onOpenBulkInward,
   notifications = [],
   dbConnected = false,
   onToggleMobile,
@@ -743,6 +742,29 @@ export default function Header({
           />
           <span className="hide-on-mobile">{dbConnected ? 'Online' : 'Offline'}</span>
         </div>
+
+        {/* Bulk Inward / Excel Format CTA */}
+        {onOpenBulkInward && (
+          <button
+            type="button"
+            onClick={onOpenBulkInward}
+            className="btn btn-outline btn-sm hide-on-mobile"
+            style={{
+              height: '32px',
+              display: 'inline-flex',
+              alignItems: 'center',
+              gap: '0.4rem',
+              borderColor: 'rgba(56, 189, 248, 0.45)',
+              color: '#38bdf8',
+              backgroundColor: 'rgba(56, 189, 248, 0.08)',
+              fontWeight: 600,
+            }}
+            title="Bulk Inward Assets via Excel / CSV"
+          >
+            <FileSpreadsheet size={14} />
+            <span>Bulk Inward</span>
+          </button>
+        )}
 
         {/* Inward / New Asset CTA */}
         <button

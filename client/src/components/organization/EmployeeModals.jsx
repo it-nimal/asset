@@ -1,9 +1,16 @@
 ﻿import React, { useState } from 'react';
-import { IdCard, Users, Trash2, X, Sparkles, ShieldCheck, AlertCircle } from 'lucide-react';
+import {
+  IdCard,
+  Users,
+  Trash2,
+  X,
+  Sparkles,
+  AlertCircle,
+} from 'lucide-react';
 import { api } from '../../services/api';
 import { useToast } from '../common/Toast';
 import { useAuth } from '../../context/AuthContext';
-import { COMPANY_DEPARTMENTS } from '../../constants/organization';
+import { COMPANY_DEPARTMENTS, COMPANY_PLANTS } from '../../constants/organization';
 
 // ----------------- MODAL 1: ASSIGN / EDIT EMPLOYEE ID -----------------
 export function AssignEmployeeIdModal({ employee, departments = [], locations = [], onClose, onSuccess }) {
@@ -19,6 +26,7 @@ export function AssignEmployeeIdModal({ employee, departments = [], locations = 
     location: employee.location || 'Vitromed',
     designation: employee.designation || 'Staff',
     phone: employee.phone || '',
+    sapId: employee.sapId || '',
     status: employee.status || 'Active',
   });
 
@@ -95,14 +103,18 @@ export function AssignEmployeeIdModal({ employee, departments = [], locations = 
               </div>
             </div>
 
-            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0.75rem' }}>
+            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: '0.75rem' }}>
               <div className="form-group">
-                <label className="form-label">Email</label>
+                <label className="form-label">Official Email</label>
                 <input type="email" value={formData.email} onChange={(e) => setFormData({ ...formData, email: e.target.value })} className="form-control" />
               </div>
               <div className="form-group">
                 <label className="form-label">Phone</label>
                 <input type="text" value={formData.phone} onChange={(e) => setFormData({ ...formData, phone: e.target.value })} className="form-control" />
+              </div>
+              <div className="form-group">
+                <label className="form-label" style={{ color: '#8b5cf6', fontWeight: 600 }}>SAP User ID</label>
+                <input type="text" placeholder="e.g. SAP-5412" value={formData.sapId} onChange={(e) => setFormData({ ...formData, sapId: e.target.value })} className="form-control font-mono" />
               </div>
             </div>
 
@@ -116,7 +128,7 @@ export function AssignEmployeeIdModal({ employee, departments = [], locations = 
               <div className="form-group">
                 <label className="form-label">Location</label>
                 <select value={formData.location} onChange={(e) => setFormData({ ...formData, location: e.target.value })} className="form-select">
-                  <option value="Vitromed">Vitromed</option>
+                  {COMPANY_PLANTS.map((p) => <option key={p} value={p}>{p}</option>)}
                 </select>
               </div>
             </div>
@@ -166,6 +178,7 @@ export function AddEmployeeModal({ departments = [], locations = [], employees =
     location: 'Vitromed',
     designation: 'Staff Associate',
     phone: '',
+    sapId: '',
     status: 'Active',
   });
 
@@ -224,14 +237,18 @@ export function AddEmployeeModal({ departments = [], locations = [], employees =
               </div>
             </div>
 
-            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0.75rem' }}>
+            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: '0.75rem' }}>
               <div className="form-group">
-                <label className="form-label">Email</label>
+                <label className="form-label">Official Email</label>
                 <input type="email" value={formData.email} onChange={(e) => setFormData({ ...formData, email: e.target.value })} className="form-control" />
               </div>
               <div className="form-group">
                 <label className="form-label">Phone</label>
                 <input type="text" value={formData.phone} onChange={(e) => setFormData({ ...formData, phone: e.target.value })} className="form-control" />
+              </div>
+              <div className="form-group">
+                <label className="form-label" style={{ color: '#8b5cf6', fontWeight: 600 }}>SAP User ID</label>
+                <input type="text" placeholder="e.g. SAP-5412" value={formData.sapId} onChange={(e) => setFormData({ ...formData, sapId: e.target.value })} className="form-control font-mono" />
               </div>
             </div>
 
@@ -245,7 +262,7 @@ export function AddEmployeeModal({ departments = [], locations = [], employees =
               <div className="form-group">
                 <label className="form-label">Location</label>
                 <select value={formData.location} onChange={(e) => setFormData({ ...formData, location: e.target.value })} className="form-select">
-                  <option value="Vitromed">Vitromed</option>
+                  {COMPANY_PLANTS.map((p) => <option key={p} value={p}>{p}</option>)}
                 </select>
               </div>
             </div>

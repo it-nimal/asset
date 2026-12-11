@@ -13,10 +13,18 @@ import {
   ClipboardPaste,
   Check,
 } from 'lucide-react';
+import * as XLSX from 'xlsx';
 import { api } from '../../services/api';
 import { useToast } from '../common/Toast';
 import { useAuth } from '../../context/AuthContext';
-import { COMPANY_DEPARTMENTS } from '../../constants/organization';
+import { COMPANY_DEPARTMENTS, COMPANY_PLANTS } from '../../constants/organization';
+import { downloadEmployeeExcelTemplate, downloadEmployeeCSVTemplate } from '../../utils/excelTemplate';
+
+const normalizeOptionalContact = (val) => {
+  const s = String(val || '').trim();
+  if (!s || ['-', '--', 'null', 'none', 'nil'].includes(s.toLowerCase())) return '';
+  return /^n\/?a$/i.test(s) ? 'N/A' : s;
+};
 
 export default function BulkAddEmployeesModal({
   departments = [],
@@ -28,11 +36,18 @@ export default function BulkAddEmployeesModal({
   const { user } = useAuth();
   const toast = useToast();
   const fileInputRef = useRef(null);
+  const workbookRef = useRef(null);
 
-  // Tabs: 'csv' | 'paste' | 'grid'
-  const [activeTab, setActiveTab] = useState('csv');
+  // Tabs: 'file' (Excel / CSV) | 'paste' | 'grid'
+  const [activeTab, setActiveTab] = useState('file');
   const [loading, setLoading] = useState(false);
   const [updateExisting, setUpdateExisting] = useState(false);
+  const [dragActive, setDragActive] = useState(false);
+
+  // File Upload state
+  const [fileName, setFileName] = useState('');
+  const [availableSheets, setAvailableSheets] = useState([]);
+  const [currentSheet, setCurrentSheet] = useState('');
 
   // Raw paste text
   const [pasteText, setPasteText] = useState('');
@@ -40,6 +55,21 @@ export default function BulkAddEmployeesModal({
   // Parsed rows for pre-flight review
   const [parsedRows, setParsedRows] = useState([]);
   const [importResult, setImportResult] = useState(null);
+
+  // Department and Location options
+  const deptList = Array.from(
+    new Set([
+      ...COMPANY_DEPARTMENTS,
+      ...departments.map((d) => (typeof d === 'object' ? d.name : d)).filter(Boolean),
+    ])
+  );
+
+  const plantList = Array.from(
+    new Set([
+      ...COMPANY_PLANTS,
+      ...locations.map((l) => (typeof l === 'object' ? l.name : l)).filter(Boolean),
+    ])
+  );
 
   // Suggest next ID starting point
   const getNextSequentialId = (offset = 0) => {
@@ -56,10 +86,11 @@ export default function BulkAddEmployeesModal({
   // Initial rows for interactive grid
   const createEmptyRow = (offset = 0) => ({
     employeeId: getNextSequentialId(offset),
+    sapId: '',
     name: '',
     email: '',
-    department: departments[0]?.name || COMPANY_DEPARTMENTS[0] || 'IT',
-    location: 'Vitromed',
+    department: deptList[0] || 'IT',
+    location: plantList[0] || 'Vitromed',
     designation: 'Staff Associate',
     phone: '',
     status: 'Active',
@@ -73,131 +104,273 @@ export default function BulkAddEmployeesModal({
     createEmptyRow(4),
   ]);
 
-  // ----------------- CSV TEMPLATE DOWNLOAD -----------------
-  const downloadSampleTemplate = () => {
-    const headers = [
-      'Employee ID',
-      'Full Name',
-      'Email Address',
-      'Department',
-      'Plant Location',
-      'Designation',
-      'Phone',
-      'Status',
-    ];
-
-    const sampleRows = [
-      ['VIT-1051', 'Ramesh Kumar', 'ramesh.kumar@vitromed.com', 'IT', 'Vitromed', 'Network Specialist', '9876543210', 'Active'],
-      ['VIT-1052', 'Priya Sharma', 'priya.sharma@vitromed.com', 'Quality Control', 'Vitromed', 'QC Inspector', '9876543211', 'Active'],
-      ['VIT-1053', 'Amit Verma', 'amit.verma@vitromed.com', 'Production', 'Vitromed', 'Shift Supervisor', '9876543212', 'Active'],
-      ['VIT-1054', 'Sneha Patel', 'sneha.patel@vitromed.com', 'Human Resources', 'Vitromed', 'HR Officer', '9876543213', 'Active'],
-      ['VIT-1055', 'Rajesh Joshi', 'rajesh.joshi@vitromed.com', 'Accounts', 'Vitromed', 'Senior Accountant', '9876543214', 'Active'],
-    ];
-
-    const csvContent =
-      'data:text/csv;charset=utf-8,' +
-      [headers.join(','), ...sampleRows.map((r) => r.map((c) => `"${c}"`).join(','))].join('\n');
-
-    const encodedUri = encodeURI(csvContent);
-    const link = document.createElement('a');
-    link.setAttribute('href', encodedUri);
-    link.setAttribute('download', 'Vitromed_Bulk_Employees_Template.csv');
-    document.body.appendChild(link);
-    link.click();
-    document.body.removeChild(link);
-  };
-
-  // ----------------- CSV FILE PARSING -----------------
-  const handleFileUpload = (e) => {
-    const file = e.target.files?.[0];
-    if (!file) return;
-
-    const reader = new FileReader();
-    reader.onload = (evt) => {
-      const text = evt.target?.result;
-      if (typeof text === 'string') {
-        parseCSVText(text);
-      }
-    };
-    reader.readAsText(file);
-    e.target.value = '';
-  };
-
-  const parseCSVText = (csvString) => {
-    const lines = csvString
-      .split(/\r?\n/)
-      .map((l) => l.trim())
-      .filter(Boolean);
-
-    if (lines.length < 2) {
-      toast.error('The uploaded file does not contain enough data rows.');
-      return;
+  // ----------------- TEMPLATE DOWNLOAD HANDLERS -----------------
+  const handleDownloadExcelTemplate = (includeSamples = true) => {
+    try {
+      downloadEmployeeExcelTemplate({
+        filename: 'Vitromed_Bulk_Employees_Template.xlsx',
+        includeSamples,
+      });
+      toast.success(
+        includeSamples
+          ? 'Excel template downloaded with sample records and guide!'
+          : 'Clean blank Excel template downloaded!'
+      );
+    } catch (err) {
+      console.error('Error downloading Excel template:', err);
+      toast.error('Failed to generate Excel template: ' + err.message);
     }
+  };
 
-    const splitLine = (line) => {
-      const result = [];
-      let cur = '';
-      let inQuotes = false;
-      for (let i = 0; i < line.length; i++) {
-        const char = line[i];
-        if (char === '"') {
-          inQuotes = !inQuotes;
-        } else if ((char === ',' || char === '\t') && !inQuotes) {
-          result.push(cur.trim().replace(/^"|"$/g, ''));
-          cur = '';
-        } else {
-          cur += char;
+  const handleDownloadCSVTemplate = (includeSample = true) => {
+    try {
+      downloadEmployeeCSVTemplate({
+        filename: 'Vitromed_Bulk_Employees_Template.csv',
+        includeSample,
+      });
+      toast.success('CSV template downloaded!');
+    } catch (err) {
+      console.error('Error downloading CSV template:', err);
+      toast.error('Failed to generate CSV template: ' + err.message);
+    }
+  };
+
+  // ----------------- SMART COLUMN NORMALIZER -----------------
+  const normalizeEmployeeRows = (rawRows, existingParsedCount = 0) => {
+    if (!Array.isArray(rawRows) || rawRows.length === 0) return [];
+
+    const normalized = [];
+
+    rawRows.forEach((row, idx) => {
+      if (!row || typeof row !== 'object') return;
+
+      // Extract all keys and their lowercase equivalents
+      const keys = Object.keys(row);
+      if (keys.length === 0) return;
+
+      // Check if row has any non-empty value
+      const hasAnyValue = keys.some((k) => {
+        const val = row[k];
+        return val !== null && val !== undefined && String(val).trim().length > 0;
+      });
+      if (!hasAnyValue) return;
+
+      const getVal = (patterns) => {
+        for (const p of patterns) {
+          const matchKey = keys.find((k) => k.toLowerCase().replace(/[^a-z0-9]/g, '').includes(p));
+          if (matchKey && row[matchKey] !== undefined && row[matchKey] !== null) {
+            const v = String(row[matchKey]).trim();
+            if (v) return v;
+          }
+        }
+        return '';
+      };
+
+      // 1. Employee Name (Required)
+      let name = getVal(['fullname', 'name', 'employeename', 'staffname', 'empname', 'custodian', 'username']);
+      if (!name) {
+        // Fallback: check 2nd or 1st column if unlabelled
+        const firstCol = row[keys[0]] ? String(row[keys[0]]).trim() : '';
+        const secondCol = row[keys[1]] ? String(row[keys[1]]).trim() : '';
+        if (firstCol && isNaN(firstCol) && !firstCol.toLowerCase().startsWith('vit-') && !firstCol.toLowerCase().startsWith('bio-')) {
+          name = firstCol;
+        } else if (secondCol && isNaN(secondCol)) {
+          name = secondCol;
         }
       }
-      result.push(cur.trim().replace(/^"|"$/g, ''));
-      return result;
+
+      // If still no valid name, ignore this row (might be an empty or comment row)
+      if (!name) return;
+
+      // 2. Employee ID (Optional, auto-generated if missing)
+      let employeeId = getVal(['employeeid', 'empid', 'employeecode', 'empcode', 'badge', 'staffid']);
+      if (!employeeId) {
+        const firstCol = row[keys[0]] ? String(row[keys[0]]).trim() : '';
+        if (
+          firstCol &&
+          (firstCol.toLowerCase().startsWith('vit-') ||
+            firstCol.toLowerCase().startsWith('bio-') ||
+            /^\d{3,}$/.test(firstCol))
+        ) {
+          employeeId = firstCol;
+        }
+      }
+      const isBlankOrNA =
+        !employeeId || ['n/a', 'na', 'none', '-', 'null', 'nil'].includes(employeeId.toLowerCase());
+      if (isBlankOrNA) {
+        employeeId = getNextSequentialId(existingParsedCount + normalized.length);
+      }
+
+      // 3. SAP ID (Optional)
+      const sapId = getVal(['sapid', 'sapuserid', 'sapcustodian', 'sapcode', 'sap']);
+
+      // 4. Email Address (skip if blank, keep 'N/A' if explicitly N/A)
+      const email = normalizeOptionalContact(getVal(['email', 'mail', 'emailaddress', 'corporateemail', 'mailid', 'mailids']));
+
+      // 5. Department
+      let department = getVal(['dept', 'department', 'division', 'unit']);
+      if (!department) {
+        department = 'General';
+      }
+
+      // 6. Location / Plant
+      let location = getVal(['plant', 'loc', 'plantlocation', 'site', 'facility', 'branch']);
+      if (!location) {
+        location = 'Vitromed';
+      }
+
+      // 7. Designation / Role
+      let designation = getVal(['desig', 'designation', 'jobtitle', 'title', 'role', 'position']);
+      if (!designation) {
+        designation = 'Staff Associate';
+      }
+
+      // 8. Phone / Mobile (skip if blank, keep 'N/A' if explicitly N/A)
+      const phone = normalizeOptionalContact(
+        getVal(['phone', 'mobile', 'mobno', 'contact', 'cell', 'phonenumber', 'mobileno', 'officialnumber', 'contactnumber'])
+      );
+
+      // 9. Status
+      let rawStatus = getVal(['status', 'state', 'empstatus']) || '';
+      let status = 'Active';
+      const sLower = rawStatus.toLowerCase();
+      if (sLower.includes('left') || sLower.includes('exit') || sLower.includes('inactive') || sLower.includes('terminated')) {
+        status = 'Exited';
+      } else if (sLower.includes('resign')) {
+        status = 'Resigned';
+      } else if (sLower.includes('leave')) {
+        status = 'On Leave';
+      } else if (sLower.includes('notice')) {
+        status = 'Notice Period';
+      }
+
+      normalized.push({
+        employeeId,
+        sapId,
+        name,
+        email,
+        department,
+        location,
+        designation,
+        phone,
+        status,
+      });
+    });
+
+    return normalized;
+  };
+
+  // ----------------- SHEET DATA EXTRACTOR -----------------
+  const parseSheetData = (workbook, sheetName) => {
+    if (!workbook || !sheetName) return [];
+    const worksheet = workbook.Sheets[sheetName];
+    if (!worksheet) return [];
+    return XLSX.utils.sheet_to_json(worksheet, { defval: '' });
+  };
+
+  // ----------------- EXCEL & CSV FILE PROCESSOR -----------------
+  const processFile = (file) => {
+    if (!file) return;
+    setFileName(file.name);
+    setImportResult(null);
+
+    const reader = new FileReader();
+    reader.onload = (e) => {
+      try {
+        const data = new Uint8Array(e.target.result);
+        const workbook = XLSX.read(data, { type: 'array' });
+        workbookRef.current = workbook;
+
+        const sheets = workbook.SheetNames || [];
+        setAvailableSheets(sheets);
+
+        if (sheets.length === 0) {
+          toast.warning('The uploaded file contains no readable sheets.');
+          setParsedRows([]);
+          return;
+        }
+
+        // Intelligently select default sheet
+        let targetSheet = sheets[0];
+
+        // If template has multiple sheets, check if 'Employee_Upload_Template' has user rows
+        if (sheets.includes('Employee_Upload_Template')) {
+          const templateRows = parseSheetData(workbook, 'Employee_Upload_Template');
+          if (templateRows.length > 0) {
+            targetSheet = 'Employee_Upload_Template';
+          } else {
+            // Find another sheet with rows if template sheet was left blank
+            const populated = sheets.find((s) => {
+              if (s === 'Instructions_and_Guide') return false;
+              const rows = parseSheetData(workbook, s);
+              return rows.length > 0;
+            });
+            if (populated) targetSheet = populated;
+            else targetSheet = 'Employee_Upload_Template';
+          }
+        }
+
+        setCurrentSheet(targetSheet);
+        const rawJson = parseSheetData(workbook, targetSheet);
+        const normalized = normalizeEmployeeRows(rawJson);
+
+        setParsedRows(normalized);
+
+        if (normalized.length === 0) {
+          toast.info(
+            `Sheet "${targetSheet}" has no valid employee records. If your data is in another tab, choose it from the sheet selector below.`
+          );
+        } else {
+          toast.success(
+            `Loaded ${normalized.length} employees from sheet "${targetSheet}" in ${file.name}!`
+          );
+        }
+      } catch (err) {
+        console.error('File parsing error:', err);
+        toast.error(`Failed to parse Excel file: ${err.message}`);
+      }
     };
 
-    const header = splitLine(lines[0]).map((h) => h.toLowerCase());
-    const idIdx = header.findIndex((h) => h.includes('id') || h.includes('code'));
-    const nameIdx = header.findIndex((h) => h.includes('name'));
-    const emailIdx = header.findIndex((h) => h.includes('mail'));
-    const deptIdx = header.findIndex((h) => h.includes('dept') || h.includes('department'));
-    const locIdx = header.findIndex((h) => h.includes('loc') || h.includes('plant') || h.includes('facility'));
-    const desigIdx = header.findIndex((h) => h.includes('desig') || h.includes('role') || h.includes('title'));
-    const phoneIdx = header.findIndex((h) => h.includes('phone') || h.includes('mobile') || h.includes('contact'));
-    const statusIdx = header.findIndex((h) => h.includes('status'));
+    reader.readAsArrayBuffer(file);
+  };
 
-    const parsed = [];
-    for (let i = 1; i < lines.length; i++) {
-      const cols = splitLine(lines[i]);
-      if (cols.length === 0 || cols.every((c) => !c)) continue;
-
-      const name = nameIdx !== -1 ? cols[nameIdx] : cols[1] || cols[0];
-      if (!name) continue;
-
-      const employeeId = idIdx !== -1 ? cols[idIdx] : cols[0] && cols[0] !== name ? cols[0] : '';
-      const email = emailIdx !== -1 ? cols[emailIdx] : '';
-      const department = deptIdx !== -1 ? cols[deptIdx] : 'General';
-      const location = locIdx !== -1 ? cols[locIdx] : 'Vitromed';
-      const designation = desigIdx !== -1 ? cols[desigIdx] : 'Staff Associate';
-      const phone = phoneIdx !== -1 ? cols[phoneIdx] : '';
-      const status = statusIdx !== -1 ? cols[statusIdx] : 'Active';
-
-      parsed.push({
-        employeeId: employeeId || getNextSequentialId(parsed.length),
-        name,
-        email: email || `${name.toLowerCase().replace(/[^a-z0-9]/g, '')}@vitromed.com`,
-        department: department || 'General',
-        location: location || 'Vitromed',
-        designation: designation || 'Staff Associate',
-        phone: phone || '',
-        status: status || 'Active',
-      });
+  const handleSelectSheet = (sheetName) => {
+    setCurrentSheet(sheetName);
+    if (!workbookRef.current) return;
+    const rawJson = parseSheetData(workbookRef.current, sheetName);
+    const normalized = normalizeEmployeeRows(rawJson);
+    setParsedRows(normalized);
+    if (normalized.length === 0) {
+      toast.info(`Sheet "${sheetName}" contains 0 valid employee records.`);
+    } else {
+      toast.info(`Switched to "${sheetName}": ${normalized.length} employees loaded.`);
     }
+  };
 
-    if (parsed.length === 0) {
-      toast.error('No valid employee records found in CSV');
-      return;
+  const handleDrag = (e) => {
+    e.preventDefault();
+    e.stopPropagation();
+    if (e.type === 'dragenter' || e.type === 'dragover') {
+      setDragActive(true);
+    } else if (e.type === 'dragleave') {
+      setDragActive(false);
     }
+  };
 
-    setParsedRows(parsed);
-    toast.success(`Parsed ${parsed.length} employee records from CSV file!`);
+  const handleDrop = (e) => {
+    e.preventDefault();
+    e.stopPropagation();
+    setDragActive(false);
+    if (e.dataTransfer.files && e.dataTransfer.files[0]) {
+      processFile(e.dataTransfer.files[0]);
+    }
+  };
+
+  const handleFileChange = (e) => {
+    if (e.target.files && e.target.files[0]) {
+      processFile(e.target.files[0]);
+    }
+    e.target.value = '';
   };
 
   // ----------------- EXCEL / TEXTAREA PASTE PARSING -----------------
@@ -214,6 +387,28 @@ export default function BulkAddEmployeesModal({
 
     if (lines.length === 0) return;
 
+    const splitLine = (line) => {
+      if (line.includes('\t')) {
+        return line.split('\t').map((c) => c.trim().replace(/^"|"$/g, ''));
+      }
+      const result = [];
+      let cur = '';
+      let inQuotes = false;
+      for (let i = 0; i < line.length; i++) {
+        const char = line[i];
+        if (char === '"') {
+          inQuotes = !inQuotes;
+        } else if (char === ',' && !inQuotes) {
+          result.push(cur.trim().replace(/^"|"$/g, ''));
+          cur = '';
+        } else {
+          cur += char;
+        }
+      }
+      result.push(cur.trim().replace(/^"|"$/g, ''));
+      return result;
+    };
+
     const firstLineLower = lines[0].toLowerCase();
     const hasHeader =
       firstLineLower.includes('name') ||
@@ -221,65 +416,112 @@ export default function BulkAddEmployeesModal({
       firstLineLower.includes('department') ||
       firstLineLower.includes('email');
 
-    const startIndex = hasHeader ? 1 : 0;
+    let headers = [];
+    let startIndex = 0;
+
+    if (hasHeader) {
+      headers = splitLine(lines[0]).map((h) => h.toLowerCase());
+      startIndex = 1;
+    }
+
+    const idIdx = headers.findIndex((h) => (h.includes('id') && !h.includes('sap')) || h.includes('code'));
+    const sapIdx = headers.findIndex((h) => h.includes('sap'));
+    const nameIdx = headers.findIndex((h) => h.includes('name'));
+    const emailIdx = headers.findIndex((h) => h.includes('mail'));
+    const deptIdx = headers.findIndex((h) => h.includes('dept') || h.includes('department'));
+    const locIdx = headers.findIndex((h) => h.includes('loc') || h.includes('plant') || h.includes('facility'));
+    const desigIdx = headers.findIndex((h) => h.includes('desig') || h.includes('role') || h.includes('title'));
+    const phoneIdx = headers.findIndex((h) => h.includes('phone') || h.includes('mobile') || h.includes('contact'));
+    const statusIdx = headers.findIndex((h) => h.includes('status'));
+
     const parsed = [];
 
     for (let i = startIndex; i < lines.length; i++) {
-      const line = lines[i];
-      const cols = line.includes('\t')
-        ? line.split('\t').map((c) => c.trim().replace(/^"|"$/g, ''))
-        : line.split(',').map((c) => c.trim().replace(/^"|"$/g, ''));
-
+      const cols = splitLine(lines[i]);
       if (cols.length === 0 || cols.every((c) => !c)) continue;
 
       let employeeId = '';
+      let sapId = '';
       let name = '';
       let email = '';
       let department = 'General';
       let location = 'Vitromed';
       let designation = 'Staff Associate';
       let phone = '';
+      let status = 'Active';
 
-      if (cols.length === 1) {
-        name = cols[0];
-      } else if (cols.length === 2) {
-        if (cols[0].toLowerCase().startsWith('vit-') || /^\d+$/.test(cols[0])) {
-          employeeId = cols[0];
-          name = cols[1];
-        } else {
-          name = cols[0];
-          department = cols[1];
-        }
+      if (hasHeader) {
+        name = nameIdx !== -1 ? cols[nameIdx] : cols[1] || cols[0];
+        employeeId = idIdx !== -1 ? cols[idIdx] : '';
+        sapId = sapIdx !== -1 ? cols[sapIdx] : '';
+        email = emailIdx !== -1 ? cols[emailIdx] : '';
+        department = deptIdx !== -1 ? cols[deptIdx] : 'General';
+        location = locIdx !== -1 ? cols[locIdx] : 'Vitromed';
+        designation = desigIdx !== -1 ? cols[desigIdx] : 'Staff Associate';
+        phone = phoneIdx !== -1 ? cols[phoneIdx] : '';
+        status = statusIdx !== -1 ? cols[statusIdx] : 'Active';
       } else {
-        if (cols[0].toLowerCase().startsWith('vit-') || /^\d+$/.test(cols[0])) {
-          employeeId = cols[0];
-          name = cols[1];
-          email = cols[2] || '';
-          department = cols[3] || 'General';
-          location = cols[4] || 'Vitromed';
-          designation = cols[5] || 'Staff Associate';
-          phone = cols[6] || '';
-        } else {
+        // Fallback positional detection without header
+        if (cols.length === 1) {
           name = cols[0];
-          email = cols[1] || '';
-          department = cols[2] || 'General';
-          location = cols[3] || 'Vitromed';
-          designation = cols[4] || 'Staff Associate';
-          phone = cols[5] || '';
+        } else if (cols.length === 2) {
+          if (cols[0].toLowerCase().startsWith('vit-') || cols[0].toLowerCase().startsWith('bio-') || /^\d+$/.test(cols[0])) {
+            employeeId = cols[0];
+            name = cols[1];
+          } else {
+            name = cols[0];
+            department = cols[1];
+          }
+        } else {
+          // Check if first col is ID
+          if (cols[0].toLowerCase().startsWith('vit-') || cols[0].toLowerCase().startsWith('bio-') || /^\d+$/.test(cols[0])) {
+            employeeId = cols[0];
+            name = cols[1];
+            // Check if col 2 is SAP ID
+            if (cols[2] && cols[2].toUpperCase().startsWith('SAP')) {
+              sapId = cols[2];
+              email = cols[3] || '';
+              department = cols[4] || 'General';
+              location = cols[5] || 'Vitromed';
+              designation = cols[6] || 'Staff Associate';
+              phone = cols[7] || '';
+            } else {
+              email = cols[2] || '';
+              department = cols[3] || 'General';
+              location = cols[4] || 'Vitromed';
+              designation = cols[5] || 'Staff Associate';
+              phone = cols[6] || '';
+            }
+          } else {
+            name = cols[0];
+            email = cols[1] || '';
+            department = cols[2] || 'General';
+            location = cols[3] || 'Vitromed';
+            designation = cols[4] || 'Staff Associate';
+            phone = cols[5] || '';
+          }
         }
       }
 
       if (!name) continue;
 
+      if (!employeeId || ['n/a', 'na', 'none', '-'].includes(employeeId.toLowerCase())) {
+        employeeId = getNextSequentialId(parsed.length);
+      }
+
+      email = normalizeOptionalContact(email);
+      phone = normalizeOptionalContact(phone);
+
       parsed.push({
-        employeeId: employeeId || getNextSequentialId(parsed.length),
+        employeeId,
+        sapId: (sapId || '').trim(),
         name,
-        email: email || `${name.toLowerCase().replace(/[^a-z0-9]/g, '')}@vitromed.com`,
+        email,
         department: department || 'General',
         location: location || 'Vitromed',
         designation: designation || 'Staff Associate',
         phone: phone || '',
-        status: 'Active',
+        status: status || 'Active',
       });
     }
 
@@ -289,7 +531,7 @@ export default function BulkAddEmployeesModal({
     }
 
     setParsedRows(parsed);
-    toast.success(`Successfully parsed ${parsed.length} rows from clipboard!`);
+    toast.success(`Successfully parsed ${parsed.length} employee rows from clipboard!`);
   };
 
   // ----------------- SUBMIT BATCH IMPORT -----------------
@@ -317,6 +559,7 @@ export default function BulkAddEmployeesModal({
       toast.success(res.message || `Successfully imported ${rowsToImport.length} employees!`);
       if (onSuccess) onSuccess();
     } catch (err) {
+      console.error('Import error:', err);
       toast.error(err.message || 'Failed to complete bulk employee import');
     } finally {
       setLoading(false);
@@ -329,13 +572,16 @@ export default function BulkAddEmployeesModal({
         className="modal-content"
         onClick={(e) => e.stopPropagation()}
         style={{
-          maxWidth: '920px',
+          maxWidth: '960px',
           width: '95%',
-          maxHeight: '90vh',
+          maxHeight: '92vh',
           display: 'flex',
           flexDirection: 'column',
           padding: 0,
           overflow: 'hidden',
+          backgroundColor: 'var(--bg-surface)',
+          borderRadius: 'var(--radius-lg)',
+          boxShadow: '0 25px 50px -12px rgba(0, 0, 0, 0.45)',
         }}
       >
         {/* Modal Header */}
@@ -352,8 +598,8 @@ export default function BulkAddEmployeesModal({
           <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem' }}>
             <div
               style={{
-                width: '38px',
-                height: '38px',
+                width: '40px',
+                height: '40px',
                 borderRadius: 'var(--radius-md)',
                 backgroundColor: 'rgba(56, 189, 248, 0.15)',
                 color: '#38bdf8',
@@ -362,35 +608,43 @@ export default function BulkAddEmployeesModal({
                 justifyContent: 'center',
               }}
             >
-              <Users size={20} />
+              <Users size={22} />
             </div>
             <div>
               <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
-                <h3 style={{ fontSize: '1.15rem', fontWeight: 800, color: 'var(--text-primary)', margin: 0 }}>
+                <h3 style={{ fontSize: '1.2rem', fontWeight: 800, color: 'var(--text-primary)', margin: 0 }}>
                   Bulk Add & Import Workforce Users
                 </h3>
                 <span
                   style={{
                     fontSize: '0.7rem',
                     fontWeight: 700,
-                    padding: '0.12rem 0.5rem',
+                    padding: '0.12rem 0.55rem',
                     borderRadius: 'var(--radius-full)',
                     backgroundColor: 'rgba(99, 102, 241, 0.15)',
                     color: '#818cf8',
+                    letterSpacing: '0.03em',
                   }}
                 >
-                  Enterprise ITAM
+                  Excel & CSV
                 </span>
               </div>
               <p style={{ fontSize: '0.78rem', color: 'var(--text-muted)', margin: '2px 0 0' }}>
-                Enroll multiple staff members at once via CSV file, Excel copy-paste, or interactive batch table.
+                Enroll staff members in bulk via Excel spreadsheet (.xlsx / .xls), CSV file, copy-paste, or interactive grid.
               </p>
             </div>
           </div>
 
-          <button type="button" onClick={onClose} className="btn btn-ghost btn-icon btn-sm">
-            <X size={18} />
-          </button>
+          <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
+            <button
+              type="button"
+              onClick={onClose}
+              className="btn btn-ghost btn-icon btn-sm"
+              title="Close modal"
+            >
+              <X size={18} />
+            </button>
+          </div>
         </div>
 
         {/* Modal Body */}
@@ -408,25 +662,76 @@ export default function BulkAddEmployeesModal({
                   gap: '1rem',
                 }}
               >
-                <CheckCircle2 size={32} color="#10b981" />
+                <CheckCircle2 size={34} color="#10b981" />
                 <div>
-                  <h4 style={{ margin: 0, fontSize: '1.05rem', fontWeight: 700, color: '#34d399' }}>
-                    Bulk Import Completed Successfully!
+                  <h4 style={{ margin: 0, fontSize: '1.1rem', fontWeight: 700, color: '#34d399' }}>
+                    Bulk User Import Completed!
                   </h4>
-                  <p style={{ margin: '3px 0 0', fontSize: '0.82rem', color: 'var(--text-secondary)' }}>
-                    Processed records: <strong>{importResult.created?.length || 0}</strong> created,{' '}
-                    <strong>{importResult.updated?.length || 0}</strong> updated,{' '}
-                    <strong>{importResult.skipped?.length || 0}</strong> skipped.
+                  <p style={{ margin: '4px 0 0', fontSize: '0.84rem', color: 'var(--text-secondary)' }}>
+                    Processed records:{' '}
+                    <strong style={{ color: '#34d399' }}>{importResult.created?.length || 0}</strong> created,{' '}
+                    <strong style={{ color: '#60a5fa' }}>{importResult.updated?.length || 0}</strong> updated,{' '}
+                    <strong style={{ color: '#fbbf24' }}>{importResult.skipped?.length || 0}</strong> skipped
+                    {(importResult.errors?.length || 0) > 0 && (
+                      <>
+                        , <strong style={{ color: '#f87171' }}>{importResult.errors.length}</strong> errors
+                      </>
+                    )}
+                    .
                   </p>
                 </div>
               </div>
+
+              {importResult.errors?.length > 0 && (
+                <div className="card" style={{ padding: '1rem', borderColor: 'rgba(239, 68, 68, 0.35)' }}>
+                  <div style={{ fontSize: '0.82rem', fontWeight: 700, color: '#f87171', marginBottom: '0.5rem' }}>
+                    Errors ({importResult.errors.length})
+                  </div>
+                  <div
+                    style={{
+                      display: 'flex',
+                      flexDirection: 'column',
+                      gap: '0.35rem',
+                      maxHeight: '180px',
+                      overflowY: 'auto',
+                    }}
+                  >
+                    {importResult.errors.map((errItem, idx) => (
+                      <div
+                        key={idx}
+                        style={{
+                          fontSize: '0.75rem',
+                          padding: '0.4rem 0.6rem',
+                          borderRadius: 'var(--radius-xs)',
+                          backgroundColor: 'rgba(239, 68, 68, 0.06)',
+                          display: 'flex',
+                          justifyContent: 'space-between',
+                          gap: '0.75rem',
+                          border: '1px solid rgba(239, 68, 68, 0.2)',
+                        }}
+                      >
+                        <span style={{ fontWeight: 600 }}>Row {errItem.row}</span>
+                        <span style={{ color: '#fca5a5' }}>{errItem.message}</span>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
 
               {importResult.skipped?.length > 0 && (
                 <div className="card" style={{ padding: '1rem' }}>
                   <div style={{ fontSize: '0.82rem', fontWeight: 700, color: '#fbbf24', marginBottom: '0.5rem' }}>
                     Skipped Records ({importResult.skipped.length})
                   </div>
-                  <div style={{ display: 'flex', flexDirection: 'column', gap: '0.35rem', maxHeight: '180px', overflowY: 'auto' }}>
+                  <div
+                    style={{
+                      display: 'flex',
+                      flexDirection: 'column',
+                      gap: '0.35rem',
+                      maxHeight: '180px',
+                      overflowY: 'auto',
+                    }}
+                  >
                     {importResult.skipped.map((s, idx) => (
                       <div
                         key={idx}
@@ -440,7 +745,9 @@ export default function BulkAddEmployeesModal({
                           border: '1px solid var(--border-subtle)',
                         }}
                       >
-                        <span style={{ fontWeight: 600 }}>{s.name} ({s.employeeId})</span>
+                        <span style={{ fontWeight: 600 }}>
+                          {s.name} ({s.employeeId})
+                        </span>
                         <span style={{ color: 'var(--text-faint)' }}>{s.reason}</span>
                       </div>
                     ))}
@@ -455,6 +762,8 @@ export default function BulkAddEmployeesModal({
                     setImportResult(null);
                     setParsedRows([]);
                     setPasteText('');
+                    setFileName('');
+                    setAvailableSheets([]);
                   }}
                   className="btn btn-outline btn-sm"
                 >
@@ -478,31 +787,31 @@ export default function BulkAddEmployeesModal({
               >
                 <button
                   type="button"
-                  onClick={() => setActiveTab('csv')}
+                  onClick={() => setActiveTab('file')}
                   style={{
-                    padding: '0.65rem 1rem',
-                    fontSize: '0.84rem',
+                    padding: '0.65rem 1.1rem',
+                    fontSize: '0.86rem',
                     fontWeight: 700,
                     border: 'none',
-                    borderBottom: `2px solid ${activeTab === 'csv' ? 'var(--primary)' : 'transparent'}`,
+                    borderBottom: `2px solid ${activeTab === 'file' ? 'var(--primary)' : 'transparent'}`,
                     backgroundColor: 'transparent',
-                    color: activeTab === 'csv' ? 'var(--primary)' : 'var(--text-muted)',
+                    color: activeTab === 'file' ? 'var(--primary)' : 'var(--text-muted)',
                     cursor: 'pointer',
                     display: 'flex',
                     alignItems: 'center',
                     gap: '0.45rem',
                   }}
                 >
-                  <Upload size={15} />
-                  <span>1. Upload CSV File</span>
+                  <Upload size={16} />
+                  <span>1. Upload Excel / CSV File</span>
                 </button>
 
                 <button
                   type="button"
                   onClick={() => setActiveTab('paste')}
                   style={{
-                    padding: '0.65rem 1rem',
-                    fontSize: '0.84rem',
+                    padding: '0.65rem 1.1rem',
+                    fontSize: '0.86rem',
                     fontWeight: 700,
                     border: 'none',
                     borderBottom: `2px solid ${activeTab === 'paste' ? 'var(--primary)' : 'transparent'}`,
@@ -514,7 +823,7 @@ export default function BulkAddEmployeesModal({
                     gap: '0.45rem',
                   }}
                 >
-                  <ClipboardPaste size={15} />
+                  <ClipboardPaste size={16} />
                   <span>2. Copy & Paste from Excel</span>
                 </button>
 
@@ -522,8 +831,8 @@ export default function BulkAddEmployeesModal({
                   type="button"
                   onClick={() => setActiveTab('grid')}
                   style={{
-                    padding: '0.65rem 1rem',
-                    fontSize: '0.84rem',
+                    padding: '0.65rem 1.1rem',
+                    fontSize: '0.86rem',
                     fontWeight: 700,
                     border: 'none',
                     borderBottom: `2px solid ${activeTab === 'grid' ? 'var(--primary)' : 'transparent'}`,
@@ -535,98 +844,252 @@ export default function BulkAddEmployeesModal({
                     gap: '0.45rem',
                   }}
                 >
-                  <FileSpreadsheet size={15} />
+                  <FileSpreadsheet size={16} />
                   <span>3. Interactive Multi-Row Grid</span>
                 </button>
               </div>
 
-              {/* TAB 1: CSV FILE UPLOAD */}
-              {activeTab === 'csv' && (
+              {/* TAB 1: EXCEL / CSV FILE UPLOAD */}
+              {activeTab === 'file' && (
                 <div style={{ display: 'flex', flexDirection: 'column', gap: '1.25rem' }}>
+                  {/* Template Download Banner */}
                   <div
                     style={{
-                      border: '2px dashed var(--border-default)',
+                      display: 'flex',
+                      flexWrap: 'wrap',
+                      alignItems: 'center',
+                      justifyContent: 'space-between',
+                      padding: '0.85rem 1.15rem',
+                      borderRadius: 'var(--radius-md)',
+                      backgroundColor: 'rgba(56, 189, 248, 0.05)',
+                      border: '1px solid rgba(56, 189, 248, 0.2)',
+                      gap: '0.75rem',
+                    }}
+                  >
+                    <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem' }}>
+                      <div
+                        style={{
+                          width: '32px',
+                          height: '32px',
+                          borderRadius: 'var(--radius-sm)',
+                          backgroundColor: 'rgba(16, 185, 129, 0.15)',
+                          color: '#10b981',
+                          display: 'flex',
+                          alignItems: 'center',
+                          justifyContent: 'center',
+                        }}
+                      >
+                        <FileSpreadsheet size={18} />
+                      </div>
+                      <div>
+                        <div style={{ fontSize: '0.84rem', fontWeight: 700, color: 'var(--text-primary)' }}>
+                          Need the official Vitromed Employee template?
+                        </div>
+                        <div style={{ fontSize: '0.74rem', color: 'var(--text-muted)' }}>
+                          Includes Employee ID, Full Name, SAP ID, Email, Department, Plant, Designation, Phone, and Status.
+                        </div>
+                      </div>
+                    </div>
+
+                    <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
+                      <button
+                        type="button"
+                        onClick={() => handleDownloadExcelTemplate(true)}
+                        className="btn btn-outline btn-xs"
+                        style={{
+                          display: 'flex',
+                          alignItems: 'center',
+                          gap: '0.35rem',
+                          color: '#10b981',
+                          borderColor: 'rgba(16, 185, 129, 0.4)',
+                          backgroundColor: 'rgba(16, 185, 129, 0.08)',
+                          fontWeight: 600,
+                        }}
+                        title="Download standard Excel workbook template with sample rows and guidelines"
+                      >
+                        <Download size={13} />
+                        <span>Download Excel (.xlsx)</span>
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={() => handleDownloadCSVTemplate(true)}
+                        className="btn btn-ghost btn-xs"
+                        style={{
+                          display: 'flex',
+                          alignItems: 'center',
+                          gap: '0.35rem',
+                          color: 'var(--text-muted)',
+                          borderColor: 'var(--border-subtle)',
+                        }}
+                        title="Download CSV format template"
+                      >
+                        <Download size={13} />
+                        <span>Download CSV</span>
+                      </button>
+                    </div>
+                  </div>
+
+                  {/* Drag and Drop Zone / File Card */}
+                  <div
+                    style={{
+                      border: `2px dashed ${dragActive ? 'var(--primary)' : fileName ? 'rgba(16, 185, 129, 0.4)' : 'var(--border-default)'}`,
                       borderRadius: 'var(--radius-lg)',
-                      padding: '2rem 1.5rem',
+                      padding: fileName ? '1.25rem 1.5rem' : '2.25rem 1.5rem',
                       textAlign: 'center',
-                      backgroundColor: 'rgba(255, 255, 255, 0.01)',
-                      cursor: 'pointer',
-                      transition: 'border-color 0.2s ease',
+                      backgroundColor: dragActive
+                        ? 'rgba(56, 189, 248, 0.06)'
+                        : fileName
+                        ? 'rgba(16, 185, 129, 0.03)'
+                        : 'rgba(255, 255, 255, 0.01)',
+                      transition: 'all 0.2s ease',
                     }}
-                    onClick={() => fileInputRef.current?.click()}
-                    onDragOver={(e) => e.preventDefault()}
-                    onDrop={(e) => {
-                      e.preventDefault();
-                      const file = e.dataTransfer.files?.[0];
-                      if (file) {
-                        const reader = new FileReader();
-                        reader.onload = (evt) => parseCSVText(evt.target?.result || '');
-                        reader.readAsText(file);
-                      }
-                    }}
+                    onDragEnter={handleDrag}
+                    onDragLeave={handleDrag}
+                    onDragOver={handleDrag}
+                    onDrop={handleDrop}
                   >
                     <input
                       type="file"
                       ref={fileInputRef}
-                      accept=".csv, text/csv, text/plain"
+                      accept=".xlsx, .xls, .csv, .tsv, .txt, application/vnd.openxmlformats-officedocument.spreadsheetml.sheet, application/vnd.ms-excel, text/csv, text/plain"
                       style={{ display: 'none' }}
-                      onChange={handleFileUpload}
+                      onChange={handleFileChange}
                     />
-                    <div
-                      style={{
-                        width: '48px',
-                        height: '48px',
-                        borderRadius: 'var(--radius-full)',
-                        backgroundColor: 'rgba(56, 189, 248, 0.12)',
-                        color: '#38bdf8',
-                        display: 'flex',
-                        alignItems: 'center',
-                        justifyContent: 'center',
-                        margin: '0 auto 1rem',
-                      }}
-                    >
-                      <Upload size={22} />
-                    </div>
-                    <div style={{ fontSize: '0.95rem', fontWeight: 700, color: 'var(--text-primary)' }}>
-                      Click to browse or drag and drop your CSV file here
-                    </div>
-                    <div style={{ fontSize: '0.78rem', color: 'var(--text-muted)', marginTop: '0.35rem' }}>
-                      Supports standard CSV exports from HRMS, Excel, or Google Sheets (.csv)
-                    </div>
-                  </div>
 
-                  <div
-                    style={{
-                      display: 'flex',
-                      alignItems: 'center',
-                      justifyContent: 'space-between',
-                      padding: '0.75rem 1rem',
-                      borderRadius: 'var(--radius-md)',
-                      backgroundColor: 'var(--bg-surface-raised)',
-                      border: '1px solid var(--border-subtle)',
-                    }}
-                  >
-                    <div style={{ display: 'flex', alignItems: 'center', gap: '0.65rem' }}>
-                      <FileSpreadsheet size={18} color="#10b981" />
-                      <div>
-                        <div style={{ fontSize: '0.82rem', fontWeight: 600, color: 'var(--text-primary)' }}>
-                          Need the standard Vitromed column format?
+                    {!fileName ? (
+                      <div
+                        onClick={() => fileInputRef.current?.click()}
+                        style={{ cursor: 'pointer', display: 'flex', flexDirection: 'column', alignItems: 'center' }}
+                      >
+                        <div
+                          style={{
+                            width: '52px',
+                            height: '52px',
+                            borderRadius: 'var(--radius-full)',
+                            backgroundColor: 'rgba(56, 189, 248, 0.12)',
+                            color: '#38bdf8',
+                            display: 'flex',
+                            alignItems: 'center',
+                            justifyContent: 'center',
+                            margin: '0 auto 1rem',
+                          }}
+                        >
+                          <Upload size={24} />
                         </div>
-                        <div style={{ fontSize: '0.72rem', color: 'var(--text-muted)' }}>
-                          Download our ready-made CSV template pre-populated with example headers and entries.
+                        <div style={{ fontSize: '0.98rem', fontWeight: 700, color: 'var(--text-primary)' }}>
+                          Click to browse or drag and drop your Employee spreadsheet here
+                        </div>
+                        <div style={{ fontSize: '0.78rem', color: 'var(--text-muted)', marginTop: '0.4rem' }}>
+                          Supports <strong>.xlsx</strong>, <strong>.xls</strong>, and <strong>.csv</strong> files. Auto-detects columns and handles shared group mailboxes.
                         </div>
                       </div>
-                    </div>
-                    <button
-                      type="button"
-                      onClick={downloadSampleTemplate}
-                      className="btn btn-outline btn-xs"
-                      style={{ display: 'flex', alignItems: 'center', gap: '0.35rem', color: '#10b981', borderColor: 'rgba(16, 185, 129, 0.3)' }}
-                    >
-                      <Download size={13} />
-                      <span>Download Template</span>
-                    </button>
+                    ) : (
+                      <div
+                        style={{
+                          display: 'flex',
+                          alignItems: 'center',
+                          justifyContent: 'space-between',
+                          flexWrap: 'wrap',
+                          gap: '1rem',
+                        }}
+                      >
+                        <div style={{ display: 'flex', alignItems: 'center', gap: '1rem' }}>
+                          <div
+                            style={{
+                              width: '46px',
+                              height: '46px',
+                              borderRadius: '10px',
+                              backgroundColor: 'rgba(16, 185, 129, 0.15)',
+                              color: '#10b981',
+                              display: 'flex',
+                              alignItems: 'center',
+                              justifyContent: 'center',
+                            }}
+                          >
+                            <FileSpreadsheet size={24} />
+                          </div>
+                          <div style={{ textAlign: 'left' }}>
+                            <div style={{ fontSize: '0.95rem', fontWeight: 700, color: 'var(--text-primary)' }}>
+                              {fileName}
+                            </div>
+                            <div style={{ fontSize: '0.75rem', color: 'var(--text-muted)', marginTop: '0.2rem' }}>
+                              <span>Sheet: <strong>{currentSheet || 'Default'}</strong></span>
+                              <span> • </span>
+                              <span style={{ color: '#34d399', fontWeight: 600 }}>{parsedRows.length} employee rows parsed</span>
+                            </div>
+                          </div>
+                        </div>
+
+                        <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
+                          <button
+                            type="button"
+                            onClick={() => fileInputRef.current?.click()}
+                            className="btn btn-outline btn-xs"
+                            style={{ display: 'flex', alignItems: 'center', gap: '0.35rem' }}
+                          >
+                            <RefreshCw size={12} /> Replace File
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setFileName('');
+                              setParsedRows([]);
+                              setAvailableSheets([]);
+                              setCurrentSheet('');
+                              if (fileInputRef.current) fileInputRef.current.value = '';
+                            }}
+                            className="btn btn-ghost btn-xs"
+                            style={{ color: '#f87171', display: 'flex', alignItems: 'center', gap: '0.35rem' }}
+                          >
+                            <Trash2 size={12} /> Remove
+                          </button>
+                        </div>
+                      </div>
+                    )}
                   </div>
+
+                  {/* Multi-sheet Selector (if Excel has multiple sheets) */}
+                  {availableSheets.length > 1 && (
+                    <div
+                      style={{
+                        display: 'flex',
+                        alignItems: 'center',
+                        justifyContent: 'space-between',
+                        padding: '0.75rem 1rem',
+                        borderRadius: 'var(--radius-md)',
+                        backgroundColor: 'var(--bg-surface-raised)',
+                        border: '1px solid var(--border-subtle)',
+                      }}
+                    >
+                      <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
+                        <FileSpreadsheet size={16} color="#38bdf8" />
+                        <span style={{ fontSize: '0.8rem', fontWeight: 600, color: 'var(--text-primary)' }}>
+                          File has {availableSheets.length} sheets in {fileName}:
+                        </span>
+                      </div>
+                      <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
+                        <span style={{ fontSize: '0.75rem', color: 'var(--text-muted)' }}>Selected Sheet:</span>
+                        <select
+                          value={currentSheet}
+                          onChange={(e) => handleSelectSheet(e.target.value)}
+                          className="input-field"
+                          style={{
+                            height: '32px',
+                            fontSize: '0.78rem',
+                            fontWeight: 600,
+                            padding: '0.2rem 0.6rem',
+                          }}
+                        >
+                          {availableSheets.map((s) => (
+                            <option key={s} value={s}>
+                              {s}
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+                    </div>
+                  )}
                 </div>
               )}
 
@@ -634,21 +1097,24 @@ export default function BulkAddEmployeesModal({
               {activeTab === 'paste' && (
                 <div style={{ display: 'flex', flexDirection: 'column', gap: '1rem' }}>
                   <div>
-                    <label className="form-label" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                    <label
+                      className="form-label"
+                      style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}
+                    >
                       <span>Paste Table Rows Directly from Excel or Google Sheets:</span>
                       <button
                         type="button"
-                        onClick={downloadSampleTemplate}
+                        onClick={() => handleDownloadExcelTemplate(true)}
                         className="btn btn-ghost btn-xs"
                         style={{ fontSize: '0.72rem', color: '#38bdf8' }}
                       >
                         <Download size={12} />
-                        Download Template CSV
+                        Download Template
                       </button>
                     </label>
                     <textarea
-                      rows={7}
-                      placeholder="Paste copied columns here (Tab or Comma separated)...&#10;Example:&#10;VIT-1010&#9;Rohit Sharma&#9;rohit@vitromed.com&#9;IT&#9;Vitromed&#9;Engineer&#10;VIT-1011&#9;Anjali Mehta&#9;anjali@vitromed.com&#9;HR&#9;Vitromed&#9;Officer"
+                      rows={8}
+                      placeholder="Paste copied cells from Excel here (tab-separated)...&#10;Example:&#10;VIT-1051	Ramesh Kumar	SAP-IT-01	ramesh@vitromed.com	IT	Vitromed	Network Specialist	9876543210	Active&#10;VIT-1052	Priya Sharma	SAP-ACC-04	priya@vitromed.com	Accounts	Vitromed	Senior Accountant	9876543211	Active"
                       value={pasteText}
                       onChange={(e) => setPasteText(e.target.value)}
                       className="input-field"
@@ -716,23 +1182,42 @@ export default function BulkAddEmployeesModal({
                     </div>
                   </div>
 
-                  <div style={{ overflowX: 'auto', border: '1px solid var(--border-default)', borderRadius: 'var(--radius-md)' }}>
+                  <div
+                    style={{
+                      overflowX: 'auto',
+                      border: '1px solid var(--border-default)',
+                      borderRadius: 'var(--radius-md)',
+                      maxHeight: '380px',
+                    }}
+                  >
                     <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '0.78rem' }}>
                       <thead>
-                        <tr style={{ backgroundColor: 'var(--bg-surface-raised)', borderBottom: '1px solid var(--border-subtle)' }}>
-                          <th style={{ padding: '0.55rem 0.75rem', textAlign: 'left', width: '110px' }}>Emp ID</th>
-                          <th style={{ padding: '0.55rem 0.75rem', textAlign: 'left', width: '180px' }}>Full Name *</th>
-                          <th style={{ padding: '0.55rem 0.75rem', textAlign: 'left', width: '180px' }}>Email Address</th>
-                          <th style={{ padding: '0.55rem 0.75rem', textAlign: 'left', width: '140px' }}>Department</th>
-                          <th style={{ padding: '0.55rem 0.75rem', textAlign: 'left', width: '130px' }}>Plant</th>
-                          <th style={{ padding: '0.55rem 0.75rem', textAlign: 'left', width: '140px' }}>Designation</th>
-                          <th style={{ padding: '0.55rem 0.75rem', textAlign: 'center', width: '40px' }}></th>
+                        <tr
+                          style={{
+                            backgroundColor: 'var(--bg-surface-raised)',
+                            borderBottom: '1px solid var(--border-subtle)',
+                            position: 'sticky',
+                            top: 0,
+                            zIndex: 1,
+                          }}
+                        >
+                          <th style={{ padding: '0.55rem 0.65rem', textAlign: 'left', width: '100px' }}>Emp ID</th>
+                          <th style={{ padding: '0.55rem 0.65rem', textAlign: 'left', width: '90px' }}>SAP ID</th>
+                          <th style={{ padding: '0.55rem 0.65rem', textAlign: 'left', width: '160px' }}>
+                            Full Name *
+                          </th>
+                          <th style={{ padding: '0.55rem 0.65rem', textAlign: 'left', width: '160px' }}>Email Address</th>
+                          <th style={{ padding: '0.55rem 0.65rem', textAlign: 'left', width: '140px' }}>Department</th>
+                          <th style={{ padding: '0.55rem 0.65rem', textAlign: 'left', width: '110px' }}>Plant</th>
+                          <th style={{ padding: '0.55rem 0.65rem', textAlign: 'left', width: '130px' }}>Designation</th>
+                          <th style={{ padding: '0.55rem 0.65rem', textAlign: 'left', width: '100px' }}>Phone</th>
+                          <th style={{ padding: '0.55rem 0.65rem', textAlign: 'center', width: '40px' }}></th>
                         </tr>
                       </thead>
                       <tbody>
                         {gridRows.map((row, idx) => (
                           <tr key={idx} style={{ borderBottom: '1px solid var(--border-subtle)' }}>
-                            <td style={{ padding: '0.35rem 0.5rem' }}>
+                            <td style={{ padding: '0.35rem 0.45rem' }}>
                               <input
                                 type="text"
                                 value={row.employeeId}
@@ -745,7 +1230,21 @@ export default function BulkAddEmployeesModal({
                                 style={{ height: '30px', fontSize: '0.74rem', fontFamily: 'var(--font-mono)' }}
                               />
                             </td>
-                            <td style={{ padding: '0.35rem 0.5rem' }}>
+                            <td style={{ padding: '0.35rem 0.45rem' }}>
+                              <input
+                                type="text"
+                                placeholder="SAP ID"
+                                value={row.sapId}
+                                onChange={(e) => {
+                                  const updated = [...gridRows];
+                                  updated[idx].sapId = e.target.value;
+                                  setGridRows(updated);
+                                }}
+                                className="input-field"
+                                style={{ height: '30px', fontSize: '0.74rem', fontFamily: 'var(--font-mono)' }}
+                              />
+                            </td>
+                            <td style={{ padding: '0.35rem 0.45rem' }}>
                               <input
                                 type="text"
                                 placeholder="e.g. Ramesh Kumar"
@@ -753,16 +1252,13 @@ export default function BulkAddEmployeesModal({
                                 onChange={(e) => {
                                   const updated = [...gridRows];
                                   updated[idx].name = e.target.value;
-                                  if (!updated[idx].email && e.target.value) {
-                                    updated[idx].email = `${e.target.value.toLowerCase().replace(/[^a-z0-9]/g, '')}@vitromed.com`;
-                                  }
                                   setGridRows(updated);
                                 }}
                                 className="input-field"
                                 style={{ height: '30px', fontSize: '0.74rem', fontWeight: 600 }}
                               />
                             </td>
-                            <td style={{ padding: '0.35rem 0.5rem' }}>
+                            <td style={{ padding: '0.35rem 0.45rem' }}>
                               <input
                                 type="email"
                                 placeholder="user@vitromed.com"
@@ -776,7 +1272,7 @@ export default function BulkAddEmployeesModal({
                                 style={{ height: '30px', fontSize: '0.74rem' }}
                               />
                             </td>
-                            <td style={{ padding: '0.35rem 0.5rem' }}>
+                            <td style={{ padding: '0.35rem 0.45rem' }}>
                               <select
                                 value={row.department}
                                 onChange={(e) => {
@@ -787,14 +1283,14 @@ export default function BulkAddEmployeesModal({
                                 className="input-field"
                                 style={{ height: '30px', fontSize: '0.74rem' }}
                               >
-                                {COMPANY_DEPARTMENTS.map((d) => (
+                                {deptList.map((d) => (
                                   <option key={d} value={d}>
                                     {d}
                                   </option>
                                 ))}
                               </select>
                             </td>
-                            <td style={{ padding: '0.35rem 0.5rem' }}>
+                            <td style={{ padding: '0.35rem 0.45rem' }}>
                               <select
                                 value={row.location}
                                 onChange={(e) => {
@@ -805,17 +1301,14 @@ export default function BulkAddEmployeesModal({
                                 className="input-field"
                                 style={{ height: '30px', fontSize: '0.74rem' }}
                               >
-                                <option value="Vitromed">Vitromed</option>
-                                {locations
-                                  .filter((l) => l.name !== 'Vitromed')
-                                  .map((l) => (
-                                    <option key={l._id || l.name} value={l.name}>
-                                      {l.name}
-                                    </option>
-                                  ))}
+                                {plantList.map((p) => (
+                                  <option key={p} value={p}>
+                                    {p}
+                                  </option>
+                                ))}
                               </select>
                             </td>
-                            <td style={{ padding: '0.35rem 0.5rem' }}>
+                            <td style={{ padding: '0.35rem 0.45rem' }}>
                               <input
                                 type="text"
                                 value={row.designation}
@@ -828,7 +1321,21 @@ export default function BulkAddEmployeesModal({
                                 style={{ height: '30px', fontSize: '0.74rem' }}
                               />
                             </td>
-                            <td style={{ padding: '0.35rem 0.5rem', textAlign: 'center' }}>
+                            <td style={{ padding: '0.35rem 0.45rem' }}>
+                              <input
+                                type="text"
+                                placeholder="Phone"
+                                value={row.phone}
+                                onChange={(e) => {
+                                  const updated = [...gridRows];
+                                  updated[idx].phone = e.target.value;
+                                  setGridRows(updated);
+                                }}
+                                className="input-field"
+                                style={{ height: '30px', fontSize: '0.74rem' }}
+                              />
+                            </td>
+                            <td style={{ padding: '0.35rem 0.45rem', textAlign: 'center' }}>
                               <button
                                 type="button"
                                 onClick={() => {
@@ -836,6 +1343,7 @@ export default function BulkAddEmployeesModal({
                                 }}
                                 className="btn btn-ghost btn-icon btn-xs"
                                 style={{ color: 'var(--text-faint)' }}
+                                title="Remove row"
                               >
                                 <Trash2 size={13} />
                               </button>
@@ -848,7 +1356,7 @@ export default function BulkAddEmployeesModal({
                 </div>
               )}
 
-              {/* PRE-FLIGHT VERIFICATION TABLE (FOR CSV & PASTE MODES) */}
+              {/* PRE-FLIGHT VERIFICATION TABLE (FOR FILE & PASTE MODES) */}
               {activeTab !== 'grid' && parsedRows.length > 0 && (
                 <div style={{ marginTop: '1.5rem', display: 'flex', flexDirection: 'column', gap: '0.75rem' }}>
                   <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
@@ -871,7 +1379,7 @@ export default function BulkAddEmployeesModal({
 
                   <div
                     style={{
-                      maxHeight: '220px',
+                      maxHeight: '230px',
                       overflowY: 'auto',
                       border: '1px solid var(--border-default)',
                       borderRadius: 'var(--radius-md)',
@@ -879,21 +1387,47 @@ export default function BulkAddEmployeesModal({
                   >
                     <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '0.76rem' }}>
                       <thead>
-                        <tr style={{ backgroundColor: 'var(--bg-surface-raised)', borderBottom: '1px solid var(--border-subtle)' }}>
+                        <tr
+                          style={{
+                            backgroundColor: 'var(--bg-surface-raised)',
+                            borderBottom: '1px solid var(--border-subtle)',
+                            position: 'sticky',
+                            top: 0,
+                            zIndex: 1,
+                          }}
+                        >
                           <th style={{ padding: '0.5rem 0.75rem', textAlign: 'left' }}>Emp ID</th>
+                          <th style={{ padding: '0.5rem 0.75rem', textAlign: 'left' }}>SAP ID</th>
                           <th style={{ padding: '0.5rem 0.75rem', textAlign: 'left' }}>Full Name</th>
                           <th style={{ padding: '0.5rem 0.75rem', textAlign: 'left' }}>Email</th>
                           <th style={{ padding: '0.5rem 0.75rem', textAlign: 'left' }}>Department</th>
                           <th style={{ padding: '0.5rem 0.75rem', textAlign: 'left' }}>Plant</th>
                           <th style={{ padding: '0.5rem 0.75rem', textAlign: 'left' }}>Designation</th>
+                          <th style={{ padding: '0.5rem 0.75rem', textAlign: 'left' }}>Phone</th>
                           <th style={{ padding: '0.5rem 0.75rem', textAlign: 'center', width: '36px' }}></th>
                         </tr>
                       </thead>
                       <tbody>
                         {parsedRows.map((r, idx) => (
                           <tr key={idx} style={{ borderBottom: '1px solid var(--border-subtle)' }}>
-                            <td style={{ padding: '0.45rem 0.75rem', fontFamily: 'var(--font-mono)', color: '#38bdf8', fontWeight: 600 }}>
+                            <td
+                              style={{
+                                padding: '0.45rem 0.75rem',
+                                fontFamily: 'var(--font-mono)',
+                                color: '#38bdf8',
+                                fontWeight: 600,
+                              }}
+                            >
                               {r.employeeId}
+                            </td>
+                            <td
+                              style={{
+                                padding: '0.45rem 0.75rem',
+                                fontFamily: 'var(--font-mono)',
+                                color: r.sapId ? '#fbbf24' : 'var(--text-faint)',
+                              }}
+                            >
+                              {r.sapId || '—'}
                             </td>
                             <td style={{ padding: '0.45rem 0.75rem', fontWeight: 700, color: 'var(--text-primary)' }}>
                               {r.name}
@@ -902,7 +1436,13 @@ export default function BulkAddEmployeesModal({
                               {r.email}
                             </td>
                             <td style={{ padding: '0.45rem 0.75rem' }}>
-                              <span style={{ padding: '0.1rem 0.4rem', borderRadius: 'var(--radius-xs)', backgroundColor: 'rgba(255, 255, 255, 0.05)' }}>
+                              <span
+                                style={{
+                                  padding: '0.1rem 0.4rem',
+                                  borderRadius: 'var(--radius-xs)',
+                                  backgroundColor: 'rgba(255, 255, 255, 0.05)',
+                                }}
+                              >
                                 {r.department}
                               </span>
                             </td>
@@ -912,12 +1452,16 @@ export default function BulkAddEmployeesModal({
                             <td style={{ padding: '0.45rem 0.75rem', color: 'var(--text-muted)' }}>
                               {r.designation}
                             </td>
+                            <td style={{ padding: '0.45rem 0.75rem', color: 'var(--text-muted)' }}>
+                              {r.phone || '—'}
+                            </td>
                             <td style={{ padding: '0.45rem 0.75rem', textAlign: 'center' }}>
                               <button
                                 type="button"
                                 onClick={() => setParsedRows(parsedRows.filter((_, i) => i !== idx))}
                                 className="btn btn-ghost btn-icon btn-xs"
                                 style={{ color: 'var(--text-faint)' }}
+                                title="Remove row"
                               >
                                 <X size={13} />
                               </button>
@@ -944,7 +1488,17 @@ export default function BulkAddEmployeesModal({
                 }}
               >
                 <div>
-                  <label style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', cursor: 'pointer', fontSize: '0.8rem', fontWeight: 600, color: 'var(--text-primary)' }}>
+                  <label
+                    style={{
+                      display: 'flex',
+                      alignItems: 'center',
+                      gap: '0.5rem',
+                      cursor: 'pointer',
+                      fontSize: '0.8rem',
+                      fontWeight: 600,
+                      color: 'var(--text-primary)',
+                    }}
+                  >
                     <input
                       type="checkbox"
                       checked={updateExisting}
@@ -954,7 +1508,7 @@ export default function BulkAddEmployeesModal({
                     <span>Update existing employee records if Employee ID or Email already exists</span>
                   </label>
                   <p style={{ fontSize: '0.72rem', color: 'var(--text-muted)', margin: '2px 0 0 1.5rem' }}>
-                    If unchecked, duplicate IDs will be safely skipped to protect existing custody records.
+                    If unchecked, existing records will be skipped to prevent unintended overwrites.
                   </p>
                 </div>
               </div>
@@ -1006,12 +1560,12 @@ export default function BulkAddEmployeesModal({
                     ? gridRows.filter((r) => r.name.trim().length > 0).length === 0
                     : parsedRows.length === 0)
                 }
-                style={{ minWidth: '150px' }}
+                style={{ minWidth: '160px' }}
               >
                 {loading ? (
                   <div style={{ display: 'flex', alignItems: 'center', gap: '0.4rem' }}>
                     <RefreshCw size={14} className="spin" />
-                    <span>Importing...</span>
+                    <span>Importing Users...</span>
                   </div>
                 ) : (
                   <div style={{ display: 'flex', alignItems: 'center', gap: '0.4rem' }}>

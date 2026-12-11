@@ -1,11 +1,8 @@
 import React, { useState, useEffect } from 'react';
 import {
   ShieldCheck,
-  Shield,
   X,
   Save,
-  Check,
-  RotateCcw,
   Info,
 } from 'lucide-react';
 import { api } from '../../services/api';

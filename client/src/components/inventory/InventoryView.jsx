@@ -11,14 +11,11 @@ import {
   Trash2,
   Search,
   X,
-  Filter,
   Download,
   Plus,
   ArrowRightLeft,
   Undo2,
   Eye,
-  SlidersHorizontal,
-  RefreshCw,
 } from 'lucide-react';
 import { useToast } from '../common/Toast';
 

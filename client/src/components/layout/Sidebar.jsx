@@ -8,7 +8,6 @@ import {
   Radio,
   Tablet,
   FolderTree,
-  PlusCircle,
   UserCheck,
   ArrowRightLeft,
   Undo2,
@@ -23,11 +22,11 @@ import {
   FileText,
   Activity,
   X,
-  Sparkles,
   Boxes,
   Receipt,
   Settings,
-  Upload,
+  Video,
+  Zap,
 } from 'lucide-react';
 import logo from '../photos/VitromedLogo.png';
 import { useAuth } from '../../context/AuthContext';
@@ -39,10 +38,18 @@ export default function Sidebar({
   countsByCategory,
   employeesCount,
   onCloseMobile,
+  onOpenBulkInward,
 }) {
   const { user, isSuperAdmin, isAdmin, isUserOnly, canManageUsers, canViewAuditLogs } = useAuth();
 
   const handleSelect = (id) => {
+    if (id === 'assets-bulk') {
+      if (onOpenBulkInward) {
+        onOpenBulkInward();
+        if (onCloseMobile) onCloseMobile();
+        return;
+      }
+    }
     setActivePage(id);
     if (onCloseMobile) onCloseMobile();
   };
@@ -65,7 +72,6 @@ export default function Sidebar({
             { id: 'dashboard', label: 'User Operations Dashboard', icon: LayoutDashboard },
             { id: 'org-employees', label: 'All Users & Workstations', icon: Users, count: employeesCount || stats?.totalEmployees },
             { id: 'employee-self-service', label: 'My Assigned Assets (Staff)', icon: Laptop },
-            { id: 'users-bulk', label: 'Bulk Import Users', icon: Upload },
             { id: 'asset-assign', label: 'Allocate Workstation Bundle', icon: UserCheck, isAction: true },
             { id: 'asset-transfer', label: 'User-to-User Transfer', icon: ArrowRightLeft },
             { id: 'asset-return', label: 'Offboarding & Return', icon: Undo2 },
@@ -82,9 +88,11 @@ export default function Sidebar({
             { id: 'assets-desktops', label: 'Desktops', icon: Monitor, count: (countsByCategory?.Desktop || 0) + (countsByCategory?.['All in One Desktop'] || 0) },
             { id: 'assets-servers', label: 'Servers', icon: Server, count: countsByCategory?.Server },
             { id: 'assets-monitors', label: 'Monitors', icon: Monitor, count: countsByCategory?.Monitor },
-            { id: 'assets-network', label: 'Network', icon: Radio, count: countsByCategory?.['Network Switch'] },
+            { id: 'assets-network', label: 'Network', icon: Radio, count: (countsByCategory?.['Network'] || countsByCategory?.['Network Switch'] || 0) },
+            { id: 'assets-cctv', label: 'CCTV & Surveillance', icon: Video, count: countsByCategory?.['CCTV'] || 0 },
             { id: 'assets-printers', label: 'Printers', icon: Printer, count: countsByCategory?.Printer },
-            { id: 'assets-tablets', label: 'Mobiles / Tablets', icon: Tablet, count: countsByCategory?.Tablet },
+            { id: 'assets-tablets', label: 'Mobiles / Tablets', icon: Tablet, count: countsByCategory?.MobileTotal ?? countsByCategory?.Tablet },
+            { id: 'assets-power', label: 'Power & Infrastructure', icon: Zap, count: countsByCategory?.PowerTotal || 0 },
             { id: 'asset-maintenance', label: 'Repairs & Maintenance', icon: Wrench, count: stats?.maintenance, badgeColor: '#fbbf24' },
             { id: 'asset-warranty', label: 'OEM Warranty Monitor', icon: ShieldCheck, count: stats?.warrantyExpiringSoon, badgeColor: '#f87171' },
           ],

@@ -8,11 +8,11 @@ import {
   AlertTriangle,
   CheckCircle2,
   Clock,
-  Laptop,
   ShieldCheck,
   ArrowLeftRight,
   Eye,
   X,
+  Paperclip,
 } from 'lucide-react';
 import MaintenanceStatusBadge from './MaintenanceStatusBadge';
 import MaintenanceForm from './MaintenanceForm';
@@ -20,6 +20,7 @@ import MaintenanceQCModal from './MaintenanceQCModal';
 import MaintenanceReturnModal from './MaintenanceReturnModal';
 import MaintenanceDetailsModal from './MaintenanceDetailsModal';
 import { api } from '../../services/api';
+import { openAttachmentDocument } from '../../utils/format';
 
 export default function MaintenanceRegister() {
   const [tickets, setTickets] = useState([]);
@@ -731,11 +732,67 @@ export default function MaintenanceRegister() {
                     </td>
 
                     <td style={{ padding: '0.85rem 1rem' }}>
-                      <div style={{ fontSize: '0.8rem', color: 'var(--text-primary)' }}>
+                      <div style={{ fontSize: '0.8rem', color: 'var(--text-primary)', fontWeight: 600 }}>
                         {t.vendor || t.serviceVendor || 'Internal IT'}
                       </div>
+                      
+                      {/* PO Badge or Attachment Link */}
+                      {(t.isOutsideRepair || t.poNumber || t.poAttachment) && (
+                        <div style={{ display: 'flex', alignItems: 'center', gap: '0.35rem', marginTop: '0.2rem', flexWrap: 'wrap' }}>
+                          {t.poNumber && (
+                            <span
+                              style={{
+                                fontSize: '0.68rem',
+                                fontFamily: 'var(--font-mono)',
+                                padding: '0.05rem 0.35rem',
+                                borderRadius: 'var(--radius-sm)',
+                                backgroundColor: 'rgba(245, 158, 11, 0.12)',
+                                color: '#f59e0b',
+                                border: '1px solid rgba(245, 158, 11, 0.3)',
+                                fontWeight: 700,
+                              }}
+                              title={`PO: ${t.poNumber}`}
+                            >
+                              PO: {t.poNumber}
+                            </span>
+                          )}
+
+                          {t.poAttachment?.fileUrl && (
+                            <button
+                              type="button"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                openAttachmentDocument(t.poAttachment);
+                              }}
+                              className="btn btn-ghost btn-xs"
+                              style={{
+                                padding: '0.05rem 0.35rem',
+                                fontSize: '0.68rem',
+                                height: 'auto',
+                                color: '#0284c7',
+                                display: 'inline-flex',
+                                alignItems: 'center',
+                                gap: '0.2rem',
+                                fontWeight: 700,
+                                textDecoration: 'none',
+                              }}
+                              title={`View Attached PO (${t.poAttachment.fileName})`}
+                            >
+                              <Paperclip size={11} />
+                              <span>PO File</span>
+                            </button>
+                          )}
+
+                          {(t.isOutsideRepair || t.repairType === 'Vendor Repair') && !t.poAttachment?.fileUrl && !t.poNumber && (
+                            <span style={{ fontSize: '0.68rem', color: '#ef4444', fontWeight: 700 }}>
+                              PO Missing
+                            </span>
+                          )}
+                        </div>
+                      )}
+
                       {(t.repairCost > 0 || t.cost > 0) && (
-                        <div style={{ fontSize: '0.75rem', color: '#0d9488', fontWeight: 700 }}>
+                        <div style={{ fontSize: '0.75rem', color: '#0d9488', fontWeight: 700, marginTop: '0.15rem' }}>
                           ₹{t.repairCost || t.cost}
                         </div>
                       )}

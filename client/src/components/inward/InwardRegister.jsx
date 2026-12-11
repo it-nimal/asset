@@ -1,20 +1,16 @@
 import React, { useState, useEffect, useMemo } from 'react';
 import {
   Truck,
+  Upload,
   Plus,
   Search,
-  Filter,
   CheckCircle2,
-  AlertTriangle,
   Clock,
   Boxes,
   Eye,
   Edit3,
   Trash2,
   Download,
-  Calendar,
-  Layers,
-  ArrowRight,
   X,
 } from 'lucide-react';
 import { INWARD_CATEGORIES } from '../../config/assetSpecificationConfig';
@@ -22,11 +18,15 @@ import InwardForm from './InwardForm';
 import InwardDetailModal from './InwardDetailModal';
 import { api } from '../../services/api';
 import { useToast } from '../common/Toast';
+import { downloadInwardExcelTemplate } from '../../utils/excelTemplate';
+import BulkImportExportModal from '../assets/BulkImportExportModal';
 
 export default function InwardRegister({
   vendors = [],
   onViewAsset,
   onInwardCreated,
+  onAssetCreated,
+  onRefresh,
 }) {
   const toast = useToast();
   const [inwards, setInwards] = useState([]);
@@ -40,6 +40,7 @@ export default function InwardRegister({
   const [showInwardForm, setShowInwardForm] = useState(false);
   const [editingInward, setEditingInward] = useState(null);
   const [selectedInwardForDetail, setSelectedInwardForDetail] = useState(null);
+  const [showBulkModal, setShowBulkModal] = useState(false);
 
   // Load Inward Records
   const loadInwards = async () => {
@@ -142,25 +143,65 @@ export default function InwardRegister({
           </p>
         </div>
 
-        <button
-          type="button"
-          onClick={() => {
-            setEditingInward(null);
-            setShowInwardForm(true);
-          }}
-          className="btn btn-primary btn-sm"
-          style={{
-            display: 'flex',
-            alignItems: 'center',
-            gap: '0.45rem',
-            padding: '0.5rem 1rem',
-            fontWeight: 700,
-            boxShadow: '0 4px 12px rgba(2, 132, 199, 0.3)',
-          }}
-        >
-          <Plus size={16} />
-          <span>+ Record Inward Entry</span>
-        </button>
+        <div style={{ display: 'flex', gap: '0.6rem', alignItems: 'center', flexWrap: 'wrap' }}>
+          <button
+            type="button"
+            onClick={() => {
+              downloadInwardExcelTemplate({ filename: 'Inward_Assets_Upload_Template.xlsx', includeSamples: true });
+              toast.success('Inward Excel Template downloaded successfully!');
+            }}
+            className="btn btn-outline btn-sm"
+            style={{
+              display: 'flex',
+              alignItems: 'center',
+              gap: '0.45rem',
+              fontWeight: 600,
+              borderColor: 'rgba(56, 189, 248, 0.45)',
+              color: '#38bdf8',
+              backgroundColor: 'rgba(56, 189, 248, 0.08)',
+            }}
+            title="Download standard 38-column inward spreadsheet template"
+          >
+            <Download size={15} />
+            <span>Download Excel Format</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setShowBulkModal(true)}
+            className="btn btn-secondary btn-sm"
+            style={{
+              display: 'flex',
+              alignItems: 'center',
+              gap: '0.45rem',
+              fontWeight: 700,
+            }}
+            title="Upload completed Excel spreadsheet to inward assets"
+          >
+            <Upload size={15} color="#38bdf8" />
+            <span>Bulk Inward (Excel)</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => {
+              setEditingInward(null);
+              setShowInwardForm(true);
+            }}
+            className="btn btn-primary btn-sm"
+            style={{
+              display: 'flex',
+              alignItems: 'center',
+              gap: '0.45rem',
+              padding: '0.5rem 1rem',
+              fontWeight: 700,
+              boxShadow: '0 4px 12px rgba(2, 132, 199, 0.3)',
+            }}
+          >
+            <Plus size={16} />
+            <span>+ Record Inward Entry</span>
+          </button>
+        </div>
       </div>
 
       {/* KPI Stat Cards */}
@@ -513,6 +554,17 @@ export default function InwardRegister({
           }}
         />
       )}
+      {/* Bulk Import / Excel Inward Modal */}
+      <BulkImportExportModal
+        isOpen={showBulkModal}
+        onClose={() => setShowBulkModal(false)}
+        onImportSuccess={() => {
+          loadInwards();
+          if (onInwardCreated) onInwardCreated();
+          if (onAssetCreated) onAssetCreated();
+          if (onRefresh) onRefresh();
+        }}
+      />
     </div>
   );
 }

@@ -1,6 +1,5 @@
 import express from 'express';
 import {
-  // Asset controllers
   getAssets,
   getAssetById,
   getAvailableAssets,
@@ -19,8 +18,6 @@ import {
   exportAssetsCSV,
   seedSampleMasterRow,
   getWarrantySummary,
-  
-  // Employee controllers
   getEmployees,
   getEmployeeById,
   createEmployee,
@@ -30,43 +27,31 @@ import {
   getEmployeeAssets,
   getEmployeeHistory,
   employeeExit,
-  
-  // Department controllers
   getDepartments,
   getDepartmentById,
   createDepartment,
   updateDepartment,
   deleteDepartment,
-  
-  // Location controllers
   getLocations,
   getLocationById,
   createLocation,
   updateLocation,
   deleteLocation,
-  
-  // Vendor controllers
   getVendors,
   getVendorById,
   createVendor,
   updateVendor,
   deleteVendor,
-  
-  // Software controllers
   getSoftware,
   getSoftwareById,
   createSoftware,
   updateSoftware,
   deleteSoftware,
-  
-  // Network device controllers
   getNetworkDevices,
   getNetworkDeviceById,
   createNetworkDevice,
   updateNetworkDevice,
   deleteNetworkDevice,
-  
-  // Maintenance controllers
   getMaintenance,
   getMaintenanceById,
   createMaintenance,
@@ -78,11 +63,8 @@ import {
   cancelMaintenance,
   reportAssetIssue,
   getAssetMaintenanceHistory,
-  getEmployeeMaintenanceHistory,
   resolveMaintenance,
   deleteMaintenance,
-  
-  // Inward controllers
   getInwards,
   getInwardById,
   createInward,
@@ -90,8 +72,6 @@ import {
   verifyInward,
   createAssetsFromInward,
   deleteInward,
-
-  // Transfer controllers
   getTransfers,
   getTransferById,
   createTransfer,
@@ -101,27 +81,27 @@ import {
   cancelTransfer,
   getAssetTransfers,
   getEmployeeTransfers,
-  
-  // Purchase Order controllers
   getPurchaseOrders,
   getPurchaseOrderById,
   createPurchaseOrder,
   updatePurchaseOrder,
   deletePurchaseOrder,
-  
-  // Invoice controllers
   getInvoices,
   getInvoiceById,
   createInvoice,
   updateInvoice,
   deleteInvoice,
-  
-  // User & Auth controllers
   loginUser,
   logoutUser,
   getMe,
   changePassword,
   resetUserPassword,
+  requestPasswordResetOtp,
+  verifyPasswordResetOtp,
+  resetPasswordWithOtp,
+  getSmtpSettings,
+  updateSmtpSettings,
+  testSmtpSettings,
   getUserActivityStats,
   getRolePermissionMatrix,
   updateRolePermissionMatrix,
@@ -132,25 +112,17 @@ import {
   createUser,
   updateUser,
   deleteUser,
-  
-  // Audit Log controllers
   getAuditLogs,
   createAuditLog,
   clearAuditLogs,
-  
-  // Notification controllers
   getNotifications,
   createNotification,
   markNotificationRead,
   markAllNotificationsRead,
   deleteNotification,
   clearNotifications,
-  
-  // Settings controllers
   getMasterSettings,
   updateMasterSettings,
-  
-  // System controllers
   clearAllData,
   seedDemoData,
   feedUserData,
@@ -175,12 +147,19 @@ router.get('/warranty/summary', authenticateToken, getWarrantySummary);
 router.route('/settings/master-data')
   .get(authenticateToken, getMasterSettings)
   .put(authenticateToken, requireSuperAdmin, updateMasterSettings);
+router.route('/settings/smtp')
+  .get(authenticateToken, requireSuperAdmin, getSmtpSettings)
+  .put(authenticateToken, requireSuperAdmin, updateSmtpSettings);
+router.post('/settings/smtp/test', authenticateToken, requireSuperAdmin, testSmtpSettings);
 router.post('/bulk-import', authenticateToken, requireAdmin, checkPermission('Asset Master', 'IMPORT'), bulkImportAssets);
 router.get('/export-master-csv', authenticateToken, requireAdmin, checkPermission('Asset Master', 'EXPORT'), exportAssetsCSV);
 router.post('/seed/sample-master-row', authenticateToken, requireSuperAdmin, seedSampleMasterRow);
 
 // ----------------- AUTHENTICATION & PROFILE -----------------
 router.post('/auth/login', loginUser);
+router.post('/auth/forgot-password', requestPasswordResetOtp);
+router.post('/auth/verify-otp', verifyPasswordResetOtp);
+router.post('/auth/reset-password-otp', resetPasswordWithOtp);
 router.post('/auth/logout', authenticateToken, logoutUser);
 router.get('/auth/me', authenticateToken, getMe);
 router.route('/auth/change-password')

@@ -1,0 +1,510 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+model Asset {
+  id                        String    @id @default(cuid())
+  sn                        Int?
+  plant                     String    @default("Vitromed")
+  assetNo                   String?
+  assignedEmployeeId        String?
+  departmentId              String?
+  locationId                String?
+  userStatus                String    @default("Active")
+  userName                  String    @default("Unassigned")
+  empCode                   String?
+  mailId                    String?
+  department                String    @default("IT")
+  officialNumber            String?
+  sapId                     String?
+  floorCabin                String    @default("Main Floor")
+  deviceType                String    @default("Laptop")
+  vncPassword               String?
+  make                      String
+  model                     String
+  sr                        String    @unique
+  processor                 String?
+  ramSize                   String?
+  storage                   String?
+  monitorDetails            String?
+  monitorSerialNo           String?
+  dataBackup                String?
+  accessories               String?
+  osVersion                 String?
+  windowsType               String?
+  windowsKey                String?
+  officeSoftware            String?
+  officeKey                 String?
+  mailSoftware              String?
+  loginUserName             String?
+  loginPassword             String?
+  antivirus                 String?
+  otherSoftware             String?
+  hostName                  String?
+  pcGroup                   String    @default("Workgroup")
+  escanPolicy               String?
+  macAddress                String?
+  ipAddress                 String?
+  indentNo                  String?
+  po                        String?
+  billNo                    String?
+  billCopyDate              String?
+  inwardNumber              String?
+  purchaseDate              DateTime? @default(now())
+  deliveryDate              DateTime? @default(now())
+  vendorName                String?
+  warrantyDetails           String    @default("3 Years On-Site")
+  invoiceImage              String?
+  category                  String    @default("computing")
+  specifications            Json      @default("{}")
+  peripheralsList           Json      @default("[]")
+  managementIp              String?
+  managementVlan            String?
+  status                    String    @default("Available")
+  workingCondition          String    @default("Good")
+  remarks                   String?
+  receiptAcknowledged       Boolean   @default(false)
+  receiptAcknowledgedAt     DateTime?
+  acknowledgementNotes      String    @default("")
+  purchasePrice             Float     @default(0)
+  currentValue              Float     @default(0)
+  warrantyStartDate         DateTime? @default(now())
+  warrantyEndDate           DateTime?
+  assignedDate              DateTime?
+  expectedReturnDate        DateTime?
+  maintenanceStartDate      DateTime? @default(now())
+  maintenanceEndDate        DateTime?
+  lastMaintenanceCost       Float     @default(0)
+  lastMaintenanceResolution String?
+  lastMaintenanceIsOutside  Boolean   @default(false)
+  lastMaintenancePoNumber   String    @default("")
+  lastMaintenancePoAttachment Json?
+  serviceVendor             String?
+  maintenanceNotes          String?
+  history                   Json      @default("[]")
+  extraFields               Json      @default("{}")
+  createdAt                 DateTime  @default(now())
+  updatedAt                 DateTime  @updatedAt
+
+  @@index([assetNo])
+  @@index([status])
+  @@index([category])
+  @@index([deviceType])
+  @@index([plant])
+  @@index([department])
+  @@index([userName])
+  @@index([empCode])
+  @@index([assignedEmployeeId])
+  @@index([warrantyEndDate])
+  @@map("assets")
+}
+
+model User {
+  id          String    @id @default(cuid())
+  name        String
+  username    String?
+  email       String    @unique
+  password    String
+  role        String    @default("User")
+  department  String    @default("IT")
+  employeeId  String?
+  avatar      String?
+  active      Boolean   @default(true)
+  lastLogin   DateTime?
+  lastLoginIp String?
+  loginCount  Int       @default(0)
+  permissions Json      @default("{}")
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+
+  @@index([username])
+  @@index([role])
+  @@index([active])
+  @@map("users")
+}
+
+model Department {
+  id        String   @id @default(cuid())
+  name      String   @unique
+  code      String   @unique
+  manager   String   @default("Head of Department")
+  location  String   @default("Vitromed")
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@map("departments")
+}
+
+model Location {
+  id        String   @id @default(cuid())
+  name      String
+  building  String   @default("Tower A")
+  floor     String   @default("1st Floor")
+  room      String   @default("Room 101")
+  address   String?
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([name])
+  @@map("locations")
+}
+
+model Employee {
+  id                   String    @id @default(cuid())
+  employeeId           String    @unique
+  empCode              String?
+  name                 String
+  email                String
+  phone                String?
+  sapId                String    @default("")
+  department           String
+  designation          String    @default("Associate")
+  plant                String    @default("Vitromed")
+  location             String    @default("Vitromed")
+  joiningDate          DateTime? @default(now())
+  status               String    @default("Active")
+  allocatedAssetsCount Int       @default(0)
+  createdAt            DateTime  @default(now())
+  updatedAt            DateTime  @updatedAt
+
+  @@index([department])
+  @@index([status])
+  @@index([name])
+  @@map("employees")
+}
+
+model Vendor {
+  id            String   @id @default(cuid())
+  name          String   @unique
+  contactPerson String?
+  email         String?
+  phone         String?
+  address       String?
+  category      String   @default("Hardware & IT Equipment")
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  @@map("vendors")
+}
+
+model Software {
+  id           String    @id @default(cuid())
+  softwareName String
+  version      String    @default("1.0")
+  vendor       String    @default("Microsoft")
+  licenseType  String    @default("Subscription / Cloud")
+  licenseKey   String?
+  licenseCount Int       @default(10)
+  usedLicenses Int       @default(0)
+  purchaseDate DateTime? @default(now())
+  expiryDate   DateTime?
+  cost         Float     @default(0)
+  notes        String?
+  createdAt    DateTime  @default(now())
+  updatedAt    DateTime  @updatedAt
+
+  @@index([softwareName])
+  @@index([vendor])
+  @@map("softwares")
+}
+
+model NetworkDevice {
+  id              String   @id @default(cuid())
+  hostname        String
+  deviceType      String   @default("Switch")
+  ipAddress       String
+  managementIp    String?
+  macAddress      String?
+  serialNumber    String?  @unique
+  vendor          String   @default("Cisco")
+  model           String   @default("Catalyst 2960")
+  firmwareVersion String   @default("v15.2")
+  location        String   @default("Vitromed HQ - Server Room")
+  rack            String   @default("Rack-01")
+  uPosition       String   @default("U12")
+  status          String   @default("Online")
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  @@index([hostname])
+  @@index([ipAddress])
+  @@map("network_devices")
+}
+
+model Maintenance {
+  id                 String    @id @default(cuid())
+  maintenanceId      String    @unique
+  ticketId           String?
+  assetId            String
+  assetTag           String?
+  assetCategory      String?
+  assetMake          String?
+  assetModel         String?
+  assetSerial        String?
+  employeeId         String?
+  employeeName       String?
+  empCode            String?
+  department         String?
+  reportedBy         String    @default("IT Staff")
+  reportedDate       DateTime  @default(now())
+  issueCategory      String    @default("Hardware")
+  issueDescription   String
+  issue              String?
+  priority           String    @default("Medium")
+  status             String    @default("Reported")
+  diagnosis          String    @default("")
+  rootCause          String    @default("")
+  recommendedAction  String    @default("")
+  diagnosedBy        String    @default("")
+  diagnosisDate      DateTime?
+  repairType         String    @default("")
+  isOutsideRepair    Boolean   @default(false)
+  poNumber           String    @default("")
+  poAttachment       Json?
+  vendor             String    @default("")
+  serviceVendor      String    @default("")
+  warrantyStatus     String    @default("")
+  sentDate           DateTime?
+  expectedReturnDate DateTime?
+  completedDate      DateTime?
+  partsReplaced      String    @default("")
+  serviceNotes       String    @default("")
+  repairCost         Float     @default(0)
+  cost               Float     @default(0)
+  qcResult           String    @default("")
+  qcNotes            String    @default("")
+  qcBy               String    @default("")
+  qcDate             DateTime?
+  finalDisposition   String    @default("")
+  returnedDate       DateTime?
+  attachments        Json      @default("[]")
+  technician         String    @default("IT Support")
+  resolution         String    @default("")
+  history            Json      @default("[]")
+  createdBy          String    @default("IT Admin")
+  updatedBy          String    @default("IT Admin")
+  createdAt          DateTime  @default(now())
+  updatedAt          DateTime  @updatedAt
+
+  @@index([assetId])
+  @@index([status])
+  @@index([employeeId])
+  @@index([poNumber])
+  @@map("maintenances")
+}
+
+model Inward {
+  id                  String    @id @default(cuid())
+  inwardNumber        String    @unique
+  receivedDate        DateTime  @default(now())
+  inwardDate          DateTime  @default(now())
+  vendor              String
+  invoiceNumber       String    @default("")
+  purchaseOrderNumber String    @default("")
+  poNumber            String    @default("")
+  invoiceDate         DateTime?
+  receivedAt          String    @default("Vitromed")
+  category            String    @default("Computers & Laptops")
+  deviceType          String    @default("Laptop")
+  quantity            Int       @default(1)
+  manufacturer        String    @default("")
+  model               String    @default("")
+  specifications      Json      @default("{}")
+  accessories         Json      @default("{}")
+  attachments         Json      @default("[]")
+  documents           Json      @default("[]")
+  notes               String    @default("")
+  remarks             String    @default("")
+  status              String    @default("Received")
+  verificationDetails Json      @default("{}")
+  createdAssets       Json      @default("[]")
+  items               Json      @default("[]")
+  createdBy           String    @default("IT Admin")
+  createdAt           DateTime  @default(now())
+  updatedAt           DateTime  @updatedAt
+
+  @@index([status])
+  @@index([vendor])
+  @@map("inwards")
+}
+
+model Transfer {
+  id                     String    @id @default(cuid())
+  transferId             String    @unique
+  assetId                String
+  assetTag               String?
+  assetCategory          String?
+  assetMake              String?
+  assetModel             String?
+  assetSerial            String?
+  fromEmployeeId         String?
+  fromEmployeeName       String?
+  fromEmpCode            String?
+  fromDepartment         String?
+  fromLocation           String?
+  fromDesignation        String?
+  fromEmail              String?
+  toEmployeeId           String
+  toEmployeeName         String
+  toEmpCode              String?
+  toDepartment           String?
+  toLocation             String?
+  toDesignation          String?
+  toEmail                String?
+  transferDate           DateTime  @default(now())
+  reason                 String    @default("Employee Transfer")
+  destinationLocation    String    @default("")
+  remarks                String    @default("")
+  assetCondition         String    @default("Good")
+  accessoriesTransferred Boolean   @default(true)
+  accessoryNotes         String    @default("")
+  status                 String    @default("Pending")
+  approvedBy             String    @default("")
+  approvedDate           DateTime?
+  handedOverBy           String    @default("")
+  handoverDate           DateTime?
+  acknowledgedBy         String    @default("")
+  acknowledgementDate    DateTime?
+  acknowledgementNotes   String    @default("")
+  cancelledBy            String    @default("")
+  cancelledDate          DateTime?
+  cancellationReason     String    @default("")
+  history                Json      @default("[]")
+  createdBy              String    @default("IT Admin")
+  updatedBy              String    @default("IT Admin")
+  createdAt              DateTime  @default(now())
+  updatedAt              DateTime  @updatedAt
+
+  @@index([assetId])
+  @@index([status])
+  @@index([fromEmployeeId])
+  @@index([toEmployeeId])
+  @@map("transfers")
+}
+
+model AuditLog {
+  id               String   @id @default(cuid())
+  auditId          String?  @unique
+  userId           String?
+  username         String
+  userFullName     String?
+  userRole         String   @default("Admin")
+  role             String?
+  action           String
+  module           String
+  apiEndpoint      String?
+  httpMethod       String?
+  recordId         String?
+  recordIdentifier String?
+  description      String?
+  details          String?
+  oldValues        Json?
+  newValues        Json?
+  changedFields    Json     @default("[]")
+  ipAddress        String   @default("127.0.0.1")
+  userAgent        String?
+  timestamp        DateTime @default(now())
+  status           String   @default("SUCCESS")
+  errorDetails     String?
+  correlationId    String?
+  user             String?
+  assetTag         String?
+  createdAt        DateTime @default(now())
+  updatedAt        DateTime @updatedAt
+
+  @@index([timestamp(sort: Desc)])
+  @@index([createdAt(sort: Desc)])
+  @@index([module, action])
+  @@index([username])
+  @@index([userId])
+  @@index([userRole])
+  @@index([recordIdentifier])
+  @@index([recordId])
+  @@index([status])
+  @@index([ipAddress])
+  @@index([correlationId])
+  @@map("audit_logs")
+}
+
+model Notification {
+  id        String   @id @default(cuid())
+  title     String
+  message   String
+  type      String   @default("alert")
+  read      Boolean  @default(false)
+  link      String?
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([read, createdAt(sort: Desc)])
+  @@map("notifications")
+}
+
+model PurchaseOrder {
+  id                   String    @id @default(cuid())
+  poNumber             String    @unique
+  vendorName           String
+  orderDate            DateTime  @default(now())
+  expectedDeliveryDate DateTime?
+  status               String    @default("Ordered")
+  totalAmount          Float     @default(0)
+  currency             String    @default("INR")
+  items                Json      @default("[]")
+  notes                String?
+  createdAt            DateTime  @default(now())
+  updatedAt            DateTime  @updatedAt
+
+  @@index([status])
+  @@map("purchase_orders")
+}
+
+model Invoice {
+  id            String   @id @default(cuid())
+  invoiceNumber String   @unique
+  poNumber      String?
+  vendorName    String
+  invoiceDate   DateTime @default(now())
+  amount        Float    @default(0)
+  taxAmount     Float    @default(0)
+  paymentStatus String   @default("Paid")
+  attachmentUrl String?
+  notes         String?
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  @@index([poNumber])
+  @@map("invoices")
+}
+
+model MasterSetting {
+  id          String   @id @default(cuid())
+  key         String   @unique
+  categories  Json     @default("[]")
+  plants      Json     @default("[]")
+  departments Json     @default("[]")
+  locations   Json     @default("[]")
+  vendors     Json     @default("[]")
+  statuses    Json     @default("[]")
+  roles       Json     @default("[]")
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  @@map("master_settings")
+}
+
+model RolePermission {
+  id          String   @id @default(cuid())
+  role        String   @unique
+  permissions Json     @default("{}")
+  description String?
+  updatedBy   String?
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  @@map("role_permissions")
+}

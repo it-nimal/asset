@@ -7,28 +7,17 @@ import {
   Wrench,
   ShieldCheck,
   FileText,
-  Clock,
-  Calendar,
   Cpu,
-  HardDrive,
   CheckCircle2,
-  AlertTriangle,
   Layers,
-  MapPin,
-  Building2,
-  ExternalLink,
   UserCheck,
   ArrowRightLeft,
   Undo2,
   Edit3,
   Trash2,
   Printer,
-  FileSpreadsheet,
   Key,
-  Shield,
   Wifi,
-  Monitor,
-  Database,
   Mail,
   Phone,
   Tag,
@@ -37,13 +26,13 @@ import {
   ZoomIn,
   ZoomOut,
   RotateCw,
-  Maximize2,
   Receipt,
   Image as ImageIcon,
   Check,
   Eye,
   EyeOff,
-  QrCode,
+  Barcode,
+  Paperclip,
 } from 'lucide-react';
 import { STATUS_COLORS } from './AssetTable';
 import { useToast } from '../common/Toast';
@@ -56,6 +45,9 @@ import {
   hasSoftwareLicensing,
   hasMachineCredentials,
 } from '../../constants/specifications';
+import { openAttachmentDocument } from '../../utils/format';
+import { renderPdfToImageDataUrl, printBillDirectly } from '../../utils/pdfRender';
+import JsBarcode from 'jsbarcode';
 
 export default function AssetDetailsModal({
   asset,
@@ -80,7 +72,10 @@ export default function AssetDetailsModal({
   const [zoomLevel, setZoomLevel] = useState(1);
   const [rotation, setRotation] = useState(0);
   const [uploadingBill, setUploadingBill] = useState(false);
+  const [pdfPreviewImage, setPdfPreviewImage] = useState(null);
+  const [renderingPdf, setRenderingPdf] = useState(false);
   const billFileInputRef = useRef(null);
+  const docBarcodeRef = useRef(null);
 
   useEffect(() => {
     setCurrentAsset(asset);
@@ -132,6 +127,51 @@ export default function AssetDetailsModal({
   }, [currentAsset?.invoiceImage]);
 
   const isPdfDocument = currentAsset?.invoiceImage?.startsWith('data:application/pdf');
+
+  // Automatically render PDF to high-resolution image whenever a PDF invoice is loaded
+  useEffect(() => {
+    let isMounted = true;
+    if (currentAsset?.invoiceImage?.startsWith('data:application/pdf')) {
+      setRenderingPdf(true);
+      renderPdfToImageDataUrl(currentAsset.invoiceImage, 2)
+        .then((renderedImg) => {
+          if (isMounted) {
+            setPdfPreviewImage(renderedImg);
+            setRenderingPdf(false);
+          }
+        })
+        .catch((err) => {
+          console.warn('PDF background rasterization notice:', err);
+          if (isMounted) setRenderingPdf(false);
+        });
+    } else {
+      setPdfPreviewImage(null);
+      setRenderingPdf(false);
+    }
+    return () => {
+      isMounted = false;
+    };
+  }, [currentAsset?.invoiceImage]);
+
+  // Render 1D Barcode for official printed document
+  useEffect(() => {
+    if (docBarcodeRef.current && (currentAsset?.assetNo || currentAsset?.sr)) {
+      try {
+        const val = String(currentAsset.assetNo || currentAsset.sr).trim();
+        JsBarcode(docBarcodeRef.current, val, {
+          format: 'CODE128',
+          width: 1.25,
+          height: 20,
+          displayValue: false,
+          margin: 0,
+          lineColor: '#0f172a',
+          background: 'transparent',
+        });
+      } catch (err) {
+        console.warn('Doc barcode render error:', err);
+      }
+    }
+  }, [currentAsset?.assetNo, currentAsset?.sr]);
 
   const handleBillUpload = (e) => {
     const file = e.target.files?.[0];
@@ -229,11 +269,28 @@ export default function AssetDetailsModal({
 
   const st = STATUS_COLORS[asset.status] || STATUS_COLORS.Available;
 
-  const handlePrint = () => {
+  const handlePrint = async () => {
+    // If bill annexure is included and is a PDF that hasn't finished rasterizing, wait for rasterization
+    if (includeBillInPrint && currentAsset?.invoiceImage?.startsWith('data:application/pdf') && !pdfPreviewImage) {
+      try {
+        toast.info('Preparing invoice annexure image for print...');
+        const rendered = await renderPdfToImageDataUrl(currentAsset.invoiceImage, 2);
+        if (rendered) {
+          setPdfPreviewImage(rendered);
+          setTimeout(() => {
+            window.print();
+          }, 450);
+          return;
+        }
+      } catch (err) {
+        console.warn('PDF pre-print rasterization fallback:', err);
+      }
+    }
     window.print();
   };
 
   const isNetwork = isNetworkDevice(currentAsset?.deviceType, currentAsset);
+  const isComputing = isComputingDevice(currentAsset?.deviceType, currentAsset);
   const showNetworkSection = isNetwork || Boolean(currentAsset?.ipAddress || currentAsset?.hostName || currentAsset?.macAddress || currentAsset?.antivirus);
   const showSoftware = hasSoftwareLicensing(currentAsset?.deviceType, currentAsset);
   const showCredentials = hasMachineCredentials(currentAsset?.deviceType, currentAsset);
@@ -375,10 +432,13 @@ export default function AssetDetailsModal({
           .print-page-bill {
             page-break-before: always !important;
             break-before: page !important;
-            min-height: 96vh !important;
-            display: flex !important;
-            flex-direction: column !important;
-            justify-content: space-between !important;
+            page-break-inside: avoid !important;
+            break-inside: avoid !important;
+            display: block !important;
+            width: 100% !important;
+            margin: 0 !important;
+            padding: 0 !important;
+            box-sizing: border-box !important;
           }
 
           /* Executive Brand Header */
@@ -686,20 +746,19 @@ export default function AssetDetailsModal({
             border-radius: 4px !important;
             padding: 3px 8px !important;
             font-size: 7pt !important;
-            margin-bottom: 6px !important;
+            margin-bottom: 5px !important;
           }
 
           .bill-fullsize-container {
-            flex: 1 !important;
-            display: flex !important;
-            flex-direction: column !important;
-            align-items: center !important;
-            justify-content: center !important;
+            display: block !important;
+            width: 100% !important;
+            text-align: center !important;
             border: 1px solid #cbd5e1 !important;
-            border-radius: 6px !important;
-            padding: 4mm !important;
+            border-radius: 5px !important;
+            padding: 3mm !important;
             margin: 2mm 0 !important;
             background: #ffffff !important;
+            box-sizing: border-box !important;
           }
 
           .bill-fullsize-image {
@@ -709,23 +768,63 @@ export default function AssetDetailsModal({
             height: auto !important;
             object-fit: contain !important;
             display: block !important;
-            border-radius: 4px !important;
+            margin: 0 auto !important;
+            border-radius: 3px !important;
           }
 
           .bill-caption {
-            font-size: 7.2pt !important;
+            font-size: 7pt !important;
             color: #64748b !important;
-            margin-top: 6px !important;
+            margin-top: 4px !important;
             text-align: center !important;
             font-weight: 600 !important;
           }
 
-          .bill-pdf-notice {
-            padding: 35px !important;
-            text-align: center !important;
-            border: 1px dashed #64748b !important;
+          .bill-voucher-fallback {
+            padding: 16px 20px !important;
+            text-align: left !important;
+            border: 1.5px solid #0284c7 !important;
             border-radius: 6px !important;
             background: #f8fafc !important;
+            margin: 12px auto !important;
+            max-width: 95% !important;
+            box-sizing: border-box !important;
+          }
+
+          .bill-voucher-badge {
+            font-size: 7.5pt !important;
+            font-weight: 800 !important;
+            color: #0284c7 !important;
+            letter-spacing: 0.05em !important;
+            margin-bottom: 4px !important;
+          }
+
+          .bill-voucher-title {
+            font-size: 12pt !important;
+            font-weight: 800 !important;
+            color: #0f172a !important;
+            margin-bottom: 10px !important;
+          }
+
+          .bill-voucher-grid {
+            display: grid !important;
+            grid-template-columns: 1fr 1fr !important;
+            gap: 6px 14px !important;
+            font-size: 8pt !important;
+            color: #334155 !important;
+            margin-bottom: 10px !important;
+          }
+
+          .bill-voucher-grid span {
+            color: #64748b !important;
+            font-weight: 600 !important;
+          }
+
+          .bill-voucher-note {
+            font-size: 7pt !important;
+            color: #64748b !important;
+            border-top: 1px dashed #cbd5e1 !important;
+            padding-top: 6px !important;
           }
 
           * {
@@ -911,10 +1010,10 @@ export default function AssetDetailsModal({
                 fontSize: '0.78rem',
                 fontWeight: 600,
               }}
-              title="Print physical QR code sticker for hardware tagging"
+              title="Print physical 1D barcode sticker for hardware tagging"
             >
-              <QrCode size={14} />
-              <span>Print QR Tag</span>
+              <Barcode size={14} />
+              <span>Print Barcode Tag</span>
             </button>
 
             <button
@@ -935,6 +1034,28 @@ export default function AssetDetailsModal({
               <Printer size={14} />
               <span>{includeBillInPrint && currentAsset?.invoiceImage ? 'Print (2 Pages)' : 'Print Asset Sheet (1 Page)'}</span>
             </button>
+
+            {currentAsset?.invoiceImage && (
+              <button
+                type="button"
+                onClick={() => printBillDirectly(currentAsset.invoiceImage, currentAsset)}
+                className="btn btn-outline btn-sm no-print"
+                style={{
+                  display: 'flex',
+                  alignItems: 'center',
+                  gap: '0.4rem',
+                  color: '#0284c7',
+                  borderColor: 'rgba(2, 132, 199, 0.4)',
+                  backgroundColor: 'rgba(2, 132, 199, 0.08)',
+                  fontSize: '0.78rem',
+                  fontWeight: 600,
+                }}
+                title={isPdfDocument ? 'Directly print original vendor PDF invoice' : 'Print purchase bill copy scan'}
+              >
+                <FileText size={14} />
+                <span>Print Bill Copy</span>
+              </button>
+            )}
 
             <button
               type="button"
@@ -1141,7 +1262,7 @@ export default function AssetDetailsModal({
                 <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', marginBottom: '0.85rem' }}>
                   <User size={16} color="#38bdf8" />
                   <h3 style={{ fontSize: '0.92rem', fontWeight: 700, color: 'var(--text-primary)', margin: 0 }}>
-                    1. Custodian & Allocation Details
+                    1. User Details
                   </h3>
                 </div>
                 <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(210px, 1fr))', gap: '0.85rem', fontSize: '0.8rem' }}>
@@ -1372,30 +1493,170 @@ export default function AssetDetailsModal({
                         </div>
                       </div>
                     </>
-                  ) : asset.category === 'power' ? (
+                  ) : (asset.category === 'power' || ['pdu', 'battery', 'ups', 'inverter', 'stabilizer', 'servo', 'biometric'].some(t => (asset.deviceType || '').toLowerCase().includes(t))) ? (
+                    (() => {
+                      const dt = (asset.deviceType || '').toLowerCase();
+                      if (dt.includes('pdu')) {
+                        return (
+                          <>
+                            <div style={{ gridColumn: '1 / -1' }}>
+                              <span style={{ color: 'var(--text-faint)', fontSize: '0.72rem' }}>PDU Type & Input Rating:</span>
+                              <div style={{ fontWeight: 700, color: 'var(--text-primary)', marginTop: '2px' }}>
+                                {asset.processor || 'PDU Power Distribution'}
+                              </div>
+                            </div>
+                            <div style={{ gridColumn: '1 / -1' }}>
+                              <span style={{ color: 'var(--text-faint)', fontSize: '0.72rem' }}>Sockets & Mounting Form Factor:</span>
+                              <div style={{ fontWeight: 700, color: '#38bdf8', marginTop: '2px' }}>
+                                {asset.storage || asset.specifications?.pduOutlets || 'Rackmount PDU'}
+                              </div>
+                            </div>
+                          </>
+                        );
+                      }
+                      if (dt.includes('battery') && !dt.includes('bank') && !dt.includes('rack')) {
+                        return (
+                          <>
+                            <div>
+                              <span style={{ color: 'var(--text-faint)', fontSize: '0.72rem' }}>Battery Ah & Voltage:</span>
+                              <div style={{ fontWeight: 700, color: 'var(--text-primary)', marginTop: '2px' }}>
+                                {asset.processor || 'N/A'}
+                              </div>
+                            </div>
+                            <div>
+                              <span style={{ color: 'var(--text-faint)', fontSize: '0.72rem' }}>Chemistry & Pack Setup:</span>
+                              <div style={{ fontWeight: 700, color: '#38bdf8', marginTop: '2px' }}>
+                                {asset.storage || 'N/A'}
+                              </div>
+                            </div>
+                          </>
+                        );
+                      }
+                      if (dt.includes('bank') || dt.includes('rack')) {
+                        return (
+                          <>
+                            <div>
+                              <span style={{ color: 'var(--text-faint)', fontSize: '0.72rem' }}>Rack Type & Slots:</span>
+                              <div style={{ fontWeight: 700, color: 'var(--text-primary)', marginTop: '2px' }}>
+                                {asset.processor || 'N/A'}
+                              </div>
+                            </div>
+                            <div>
+                              <span style={{ color: 'var(--text-faint)', fontSize: '0.72rem' }}>DC Bus Voltage & Protection:</span>
+                              <div style={{ fontWeight: 700, color: '#38bdf8', marginTop: '2px' }}>
+                                {asset.storage || 'N/A'}
+                              </div>
+                            </div>
+                          </>
+                        );
+                      }
+                      if (dt.includes('stabilizer') || dt.includes('servo')) {
+                        return (
+                          <>
+                            <div>
+                              <span style={{ color: 'var(--text-faint)', fontSize: '0.72rem' }}>Capacity & Phase:</span>
+                              <div style={{ fontWeight: 700, color: 'var(--text-primary)', marginTop: '2px' }}>
+                                {asset.processor || 'N/A'}
+                              </div>
+                            </div>
+                            <div>
+                              <span style={{ color: 'var(--text-faint)', fontSize: '0.72rem' }}>Voltage Range & Cooling:</span>
+                              <div style={{ fontWeight: 700, color: '#38bdf8', marginTop: '2px' }}>
+                                {asset.storage || 'N/A'}
+                              </div>
+                            </div>
+                          </>
+                        );
+                      }
+                      if (dt.includes('biometric')) {
+                        return (
+                          <>
+                            <div>
+                              <span style={{ color: 'var(--text-faint)', fontSize: '0.72rem' }}>Auth Modes & Network:</span>
+                              <div style={{ fontWeight: 700, color: 'var(--text-primary)', marginTop: '2px' }}>
+                                {asset.processor || 'N/A'}
+                              </div>
+                            </div>
+                            <div>
+                              <span style={{ color: 'var(--text-faint)', fontSize: '0.72rem' }}>Capacity & Access Control:</span>
+                              <div style={{ fontWeight: 700, color: '#38bdf8', marginTop: '2px' }}>
+                                {asset.storage || 'N/A'}
+                              </div>
+                            </div>
+                          </>
+                        );
+                      }
+                      if (dt.includes('adapter') || dt.includes('charger') || dt.includes('smps')) {
+                        return (
+                          <>
+                            <div style={{ gridColumn: '1 / -1' }}>
+                              <span style={{ color: 'var(--text-faint)', fontSize: '0.72rem' }}>Power Rating & Specifications:</span>
+                              <div style={{ fontWeight: 700, color: 'var(--text-primary)', marginTop: '2px' }}>
+                                {asset.processor || asset.specifications?.wattageRating || 'Power Adapter / Charger'}
+                              </div>
+                            </div>
+                            <div>
+                              <span style={{ color: 'var(--text-faint)', fontSize: '0.72rem' }}>Connector / Terminal:</span>
+                              <div style={{ fontWeight: 700, color: '#38bdf8', marginTop: '2px' }}>
+                                {asset.storage || asset.specifications?.connectorType || 'DC Jack / Standard Connector'}
+                              </div>
+                            </div>
+                            <div>
+                              <span style={{ color: 'var(--text-faint)', fontSize: '0.72rem' }}>Included Cables:</span>
+                              <div style={{ fontWeight: 700, color: '#34d399', marginTop: '2px' }}>
+                                {asset.accessories || 'Power Cable'}
+                              </div>
+                            </div>
+                          </>
+                        );
+                      }
+                      return (
+                        <>
+                          <div>
+                            <span style={{ color: 'var(--text-faint)', fontSize: '0.72rem' }}>UPS VA / Rating:</span>
+                            <div style={{ fontWeight: 700, color: 'var(--text-primary)', marginTop: '2px' }}>
+                              {asset.specifications?.upsCapacity || asset.processor || 'N/A'}
+                            </div>
+                          </div>
+                          <div>
+                            <span style={{ color: 'var(--text-faint)', fontSize: '0.72rem' }}>Battery Configuration:</span>
+                            <div style={{ fontWeight: 700, color: '#38bdf8', marginTop: '2px' }}>
+                              {asset.specifications?.batteryConfig || asset.storage || 'N/A'}
+                            </div>
+                          </div>
+                          <div>
+                            <span style={{ color: 'var(--text-faint)', fontSize: '0.72rem' }}>Estimated Backup Runtime:</span>
+                            <div style={{ fontWeight: 700, color: '#34d399', marginTop: '2px' }}>
+                              {asset.specifications?.backupRuntime || 'N/A'}
+                            </div>
+                          </div>
+                          <div>
+                            <span style={{ color: 'var(--text-faint)', fontSize: '0.72rem' }}>PDU Outlets:</span>
+                            <div style={{ fontWeight: 700, color: 'var(--text-primary)', marginTop: '2px' }}>
+                              {asset.specifications?.pduOutlets || 'N/A'}
+                            </div>
+                          </div>
+                        </>
+                      );
+                    })()
+                  ) : (asset.category === 'other' || asset.category === 'other hardware' || ['adapter', 'charger', 'converter', 'hub', 'dock', 'injector', 'projector', 'webcam', 'drive', 'storage'].some(t => (asset.deviceType || '').toLowerCase().includes(t))) ? (
                     <>
-                      <div>
-                        <span style={{ color: 'var(--text-faint)', fontSize: '0.72rem' }}>UPS VA / Rating:</span>
+                      <div style={{ gridColumn: '1 / -1' }}>
+                        <span style={{ color: 'var(--text-faint)', fontSize: '0.72rem' }}>Hardware Specifications & Key Features:</span>
                         <div style={{ fontWeight: 700, color: 'var(--text-primary)', marginTop: '2px' }}>
-                          {asset.specifications?.upsCapacity || asset.processor || 'N/A'}
+                          {asset.processor || asset.specifications?.deviceSpecs || 'Custom Peripheral / Hardware'}
                         </div>
                       </div>
                       <div>
-                        <span style={{ color: 'var(--text-faint)', fontSize: '0.72rem' }}>Battery Configuration:</span>
+                        <span style={{ color: 'var(--text-faint)', fontSize: '0.72rem' }}>Connectivity & Interfaces:</span>
                         <div style={{ fontWeight: 700, color: '#38bdf8', marginTop: '2px' }}>
-                          {asset.specifications?.batteryConfig || asset.storage || 'N/A'}
+                          {asset.storage || asset.specifications?.connectivityPorts || 'Standard I/O'}
                         </div>
                       </div>
                       <div>
-                        <span style={{ color: 'var(--text-faint)', fontSize: '0.72rem' }}>Estimated Backup Runtime:</span>
+                        <span style={{ color: 'var(--text-faint)', fontSize: '0.72rem' }}>Included Cables & Accessories:</span>
                         <div style={{ fontWeight: 700, color: '#34d399', marginTop: '2px' }}>
-                          {asset.specifications?.backupRuntime || 'N/A'}
-                        </div>
-                      </div>
-                      <div>
-                        <span style={{ color: 'var(--text-faint)', fontSize: '0.72rem' }}>PDU Outlets:</span>
-                        <div style={{ fontWeight: 700, color: 'var(--text-primary)', marginTop: '2px' }}>
-                          {asset.specifications?.pduOutlets || 'N/A'}
+                          {asset.accessories || 'Standard Accessories'}
                         </div>
                       </div>
                     </>
@@ -1517,7 +1778,7 @@ export default function AssetDetailsModal({
                       {renderCredential(asset.officeKey, 'officeKey')}
                     </div>
                     <div>
-                      <span style={{ color: 'var(--text-faint)', fontSize: '0.72rem' }}>26. SAP ID:</span>
+                      <span style={{ color: 'var(--text-faint)', fontSize: '0.72rem' }}>26. Custodian SAP ID:</span>
                       <div style={{ fontWeight: 600, color: 'var(--text-muted)', marginTop: '2px' }}>
                         {asset.sapId || 'N/A'}
                       </div>
@@ -1707,6 +1968,16 @@ export default function AssetDetailsModal({
                         <>
                           <button
                             type="button"
+                            onClick={() => printBillDirectly(currentAsset.invoiceImage, currentAsset)}
+                            className="btn btn-outline btn-xs"
+                            title="Directly Print Bill Document"
+                            style={{ display: 'inline-flex', alignItems: 'center', gap: '0.35rem', color: '#0284c7' }}
+                          >
+                            <Printer size={12} />
+                            <span>Print Bill</span>
+                          </button>
+                          <button
+                            type="button"
                             onClick={() => setLightboxOpen(true)}
                             className="btn btn-primary btn-xs"
                             style={{ display: 'inline-flex', alignItems: 'center', gap: '0.35rem' }}
@@ -1761,15 +2032,47 @@ export default function AssetDetailsModal({
                         title="Click to view full screen with zoom and rotate"
                       >
                         {isPdfDocument ? (
-                          <div style={{ padding: '2.5rem 1.5rem', textAlign: 'center' }}>
-                            <FileText size={44} color="var(--primary)" style={{ margin: '0 auto 0.5rem' }} />
-                            <div style={{ fontWeight: 700, fontSize: '0.88rem', color: 'var(--text-primary)' }}>
-                              PDF Invoice Document Attached
+                          pdfPreviewImage ? (
+                            <div style={{ position: 'relative', width: '100%', display: 'flex', justifyContent: 'center' }}>
+                              <img
+                                src={pdfPreviewImage}
+                                alt="PDF Invoice Scan"
+                                style={{
+                                  maxWidth: '100%',
+                                  maxHeight: '320px',
+                                  objectFit: 'contain',
+                                  borderRadius: 'var(--radius-sm)',
+                                  display: 'block',
+                                }}
+                              />
+                              <div
+                                style={{
+                                  position: 'absolute',
+                                  top: '8px',
+                                  left: '8px',
+                                  backgroundColor: 'rgba(2, 132, 199, 0.92)',
+                                  color: '#ffffff',
+                                  fontSize: '0.68rem',
+                                  fontWeight: 700,
+                                  padding: '0.2rem 0.55rem',
+                                  borderRadius: '4px',
+                                  letterSpacing: '0.04em',
+                                }}
+                              >
+                                PDF INVOICE • PAGE 1
+                              </div>
                             </div>
-                            <div style={{ fontSize: '0.74rem', color: 'var(--text-muted)', marginTop: '0.2rem' }}>
-                              Click to view PDF in full screen lightbox or download
+                          ) : (
+                            <div style={{ padding: '2.5rem 1.5rem', textAlign: 'center' }}>
+                              <FileText size={44} color="var(--primary)" style={{ margin: '0 auto 0.5rem' }} />
+                              <div style={{ fontWeight: 700, fontSize: '0.88rem', color: 'var(--text-primary)' }}>
+                                PDF Invoice Document Attached
+                              </div>
+                              <div style={{ fontSize: '0.74rem', color: 'var(--text-muted)', marginTop: '0.2rem' }}>
+                                Click to view PDF in full screen lightbox, print, or download
+                              </div>
                             </div>
-                          </div>
+                          )
                         ) : (
                           <>
                             <img
@@ -2005,6 +2308,18 @@ export default function AssetDetailsModal({
                         <Receipt size={16} color="var(--primary)" />
                         <h4 style={{ fontSize: '0.85rem', fontWeight: 700, margin: 0 }}>Official Bill & Invoice Copy</h4>
                       </div>
+                      {currentAsset.invoiceImage && (
+                        <button
+                          type="button"
+                          onClick={() => printBillDirectly(currentAsset.invoiceImage, currentAsset)}
+                          className="btn btn-outline btn-xs"
+                          style={{ display: 'inline-flex', alignItems: 'center', gap: '0.35rem', color: '#0284c7' }}
+                          title="Directly Print Bill Document"
+                        >
+                          <Printer size={12} />
+                          <span>Print Bill</span>
+                        </button>
+                      )}
                       <button
                         type="button"
                         onClick={() => billFileInputRef.current?.click()}
@@ -2033,11 +2348,36 @@ export default function AssetDetailsModal({
                         }}
                       >
                         {isPdfDocument ? (
-                          <div style={{ padding: '2rem', textAlign: 'center' }}>
-                            <FileText size={36} color="var(--primary)" style={{ margin: '0 auto 0.5rem' }} />
-                            <div style={{ fontWeight: 700, fontSize: '0.85rem' }}>PDF Invoice Document Attached</div>
-                            <div style={{ fontSize: '0.72rem', color: 'var(--text-muted)' }}>Click to view full screen</div>
-                          </div>
+                          pdfPreviewImage ? (
+                            <div style={{ position: 'relative', width: '100%', display: 'flex', justifyContent: 'center' }}>
+                              <img
+                                src={pdfPreviewImage}
+                                alt="PDF Invoice Scan"
+                                style={{ maxWidth: '100%', maxHeight: '260px', objectFit: 'contain' }}
+                              />
+                              <div
+                                style={{
+                                  position: 'absolute',
+                                  top: '6px',
+                                  left: '6px',
+                                  backgroundColor: 'rgba(2, 132, 199, 0.92)',
+                                  color: '#ffffff',
+                                  fontSize: '0.65rem',
+                                  fontWeight: 700,
+                                  padding: '0.15rem 0.45rem',
+                                  borderRadius: '3px',
+                                }}
+                              >
+                                PDF INVOICE • PAGE 1
+                              </div>
+                            </div>
+                          ) : (
+                            <div style={{ padding: '2rem', textAlign: 'center' }}>
+                              <FileText size={36} color="var(--primary)" style={{ margin: '0 auto 0.5rem' }} />
+                              <div style={{ fontWeight: 700, fontSize: '0.85rem' }}>PDF Invoice Document Attached</div>
+                              <div style={{ fontSize: '0.72rem', color: 'var(--text-muted)' }}>Click to view full screen, print, or download</div>
+                            </div>
+                          )
                         ) : (
                           <img
                             src={currentAsset.invoiceImage}
@@ -2063,6 +2403,54 @@ export default function AssetDetailsModal({
                       </div>
                     )}
                   </div>
+
+                  {/* Outside Maintenance & Service PO Record */}
+                  {(currentAsset.lastMaintenancePoNumber || currentAsset.lastMaintenancePoAttachment?.fileUrl || currentAsset.serviceVendor || currentAsset.lastMaintenanceCost > 0) && (
+                    <div className="card" style={{ padding: '1.25rem', border: '1px solid rgba(245, 158, 11, 0.35)', backgroundColor: 'rgba(245, 158, 11, 0.04)' }}>
+                      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '0.85rem' }}>
+                        <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
+                          <Wrench size={16} color="#f59e0b" />
+                          <h4 style={{ fontSize: '0.85rem', fontWeight: 700, margin: 0, color: 'var(--text-primary)' }}>
+                            Latest Outside Maintenance & Service PO
+                          </h4>
+                        </div>
+                        {currentAsset.lastMaintenancePoAttachment?.fileUrl && (
+                          <button
+                            type="button"
+                            onClick={() => openAttachmentDocument(currentAsset.lastMaintenancePoAttachment)}
+                            className="btn btn-outline btn-xs"
+                            style={{ borderColor: '#f59e0b', color: '#f59e0b', display: 'flex', alignItems: 'center', gap: '0.35rem' }}
+                          >
+                            <Paperclip size={12} />
+                            <span>View Attached PO</span>
+                          </button>
+                        )}
+                      </div>
+
+                      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: '0.75rem', fontSize: '0.8rem' }}>
+                        <div>
+                          <span style={{ color: 'var(--text-faint)', display: 'block', fontSize: '0.72rem' }}>Service Vendor:</span>
+                          <strong>{currentAsset.serviceVendor || 'External Partner'}</strong>
+                        </div>
+                        <div>
+                          <span style={{ color: 'var(--text-faint)', display: 'block', fontSize: '0.72rem' }}>PO Number:</span>
+                          <span style={{ fontFamily: 'var(--font-mono)', fontWeight: 700, color: '#f59e0b' }}>
+                            {currentAsset.lastMaintenancePoNumber || 'N/A'}
+                          </span>
+                        </div>
+                        <div>
+                          <span style={{ color: 'var(--text-faint)', display: 'block', fontSize: '0.72rem' }}>Repair Cost:</span>
+                          <strong style={{ color: '#0d9488' }}>₹{currentAsset.lastMaintenanceCost || 0}</strong>
+                        </div>
+                        <div>
+                          <span style={{ color: 'var(--text-faint)', display: 'block', fontSize: '0.72rem' }}>Resolution:</span>
+                          <span style={{ color: 'var(--text-secondary)' }}>
+                            {currentAsset.lastMaintenanceResolution || 'Repaired & verified'}
+                          </span>
+                        </div>
+                      </div>
+                    </div>
+                  )}
                 </div>
               )}
 
@@ -2285,6 +2673,9 @@ export default function AssetDetailsModal({
                   <span className="meta-lbl">STATUS:</span>
                   <span className="meta-val status-pill">{currentAsset.status || 'Active'}</span>
                 </div>
+                <div className="doc-meta-row" style={{ marginTop: '3px', justifyContent: 'center' }}>
+                  <svg ref={docBarcodeRef} style={{ maxHeight: '22px', maxWidth: '140px', display: 'block' }}></svg>
+                </div>
               </div>
             </div>
 
@@ -2408,21 +2799,37 @@ export default function AssetDetailsModal({
                     <div className="kv-item"><span className="kv-lbl">Model No:</span><span className="kv-val">{currentAsset.model || 'N/A'}</span></div>
                     <div className="kv-item"><span className="kv-lbl">Hardware Serial:</span><span className="kv-val font-mono font-bold">{currentAsset.sr || 'N/A'}</span></div>
                   </div>
-                  <div className="kv-row">
-                    <div className="kv-item full-width"><span className="kv-lbl">Processor / Specs:</span><span className="kv-val">{currentAsset.processor || 'N/A'}</span></div>
-                  </div>
-                  <div className="kv-row">
-                    <div className="kv-item"><span className="kv-lbl">RAM / Memory:</span><span className="kv-val font-bold">{currentAsset.ramSize || 'N/A'}</span></div>
-                    <div className="kv-item"><span className="kv-lbl">Storage / Specs:</span><span className="kv-val">{currentAsset.storage || 'N/A'}</span></div>
-                  </div>
-                  <div className="kv-row">
-                    <div className="kv-item"><span className="kv-lbl">Display:</span><span className="kv-val">{currentAsset.monitorDetails || 'N/A'}</span></div>
-                    <div className="kv-item"><span className="kv-lbl">Display S/N:</span><span className="kv-val font-mono">{currentAsset.monitorSerialNo || 'N/A'}</span></div>
-                  </div>
-                  <div className="kv-row">
-                    <div className="kv-item"><span className="kv-lbl">Data Backup:</span><span className="kv-val font-bold">{currentAsset.dataBackup || 'N/A'}</span></div>
-                    <div className="kv-item"><span className="kv-lbl">Accessories:</span><span className="kv-val">{currentAsset.accessories || 'N/A'}</span></div>
-                  </div>
+                  {isComputing ? (
+                    <>
+                      <div className="kv-row">
+                        <div className="kv-item full-width"><span className="kv-lbl">Processor / Specs:</span><span className="kv-val">{currentAsset.processor || 'N/A'}</span></div>
+                      </div>
+                      <div className="kv-row">
+                        <div className="kv-item"><span className="kv-lbl">RAM / Memory:</span><span className="kv-val font-bold">{currentAsset.ramSize || 'N/A'}</span></div>
+                        <div className="kv-item"><span className="kv-lbl">Storage / Specs:</span><span className="kv-val">{currentAsset.storage || 'N/A'}</span></div>
+                      </div>
+                      <div className="kv-row">
+                        <div className="kv-item"><span className="kv-lbl">Display:</span><span className="kv-val">{currentAsset.monitorDetails || 'N/A'}</span></div>
+                        <div className="kv-item"><span className="kv-lbl">Display S/N:</span><span className="kv-val font-mono">{currentAsset.monitorSerialNo || 'N/A'}</span></div>
+                      </div>
+                      <div className="kv-row">
+                        <div className="kv-item"><span className="kv-lbl">Data Backup:</span><span className="kv-val font-bold">{currentAsset.dataBackup || 'N/A'}</span></div>
+                        <div className="kv-item"><span className="kv-lbl">Accessories:</span><span className="kv-val">{currentAsset.accessories || 'N/A'}</span></div>
+                      </div>
+                    </>
+                  ) : (
+                    <>
+                      <div className="kv-row">
+                        <div className="kv-item full-width"><span className="kv-lbl">Hardware Parameters:</span><span className="kv-val font-bold">{currentAsset.processor || 'N/A'}</span></div>
+                      </div>
+                      <div className="kv-row">
+                        <div className="kv-item full-width"><span className="kv-lbl">Configuration / Specs:</span><span className="kv-val">{currentAsset.storage || 'N/A'}</span></div>
+                      </div>
+                      <div className="kv-row">
+                        <div className="kv-item full-width"><span className="kv-lbl">Accessories:</span><span className="kv-val">{currentAsset.accessories || 'N/A'}</span></div>
+                      </div>
+                    </>
+                  )}
                 </div>
               </div>
 
@@ -2443,7 +2850,7 @@ export default function AssetDetailsModal({
                     </div>
                     <div className="kv-row">
                       <div className="kv-item"><span className="kv-lbl">Office Suite:</span><span className="kv-val font-bold">{currentAsset.officeSoftware || 'N/A'}</span></div>
-                      <div className="kv-item"><span className="kv-lbl">SAP User ID:</span><span className="kv-val font-mono">{currentAsset.sapId || 'N/A'}</span></div>
+                      <div className="kv-item"><span className="kv-lbl">Custodian SAP ID:</span><span className="kv-val font-mono">{currentAsset.sapId || 'N/A'}</span></div>
                     </div>
                     <div className="kv-row">
                       <div className="kv-item full-width"><span className="kv-lbl">Office Key:</span><span className="kv-val font-mono font-bold">{currentAsset.officeKey || 'N/A'}</span></div>
@@ -2600,19 +3007,44 @@ export default function AssetDetailsModal({
               {/* Centered Bill Container */}
               <div className="bill-fullsize-container">
                 {isPdfDocument ? (
-                  <div className="bill-pdf-notice">
-                    <div style={{ fontWeight: 'bold', fontSize: '14px', color: '#0f172a' }}>PDF Invoice Document Attached</div>
-                    <div style={{ marginTop: '5px', fontSize: '11px', color: '#475569' }}>Reference: {currentAsset.billCopyDate || currentAsset.billNo || 'Purchase Invoice'}</div>
-                    <div style={{ fontSize: '9.5px', color: '#64748b', marginTop: '8px' }}>
-                      Note: Embedded PDF document is attached to this asset record and can be viewed or printed in the interactive system lightbox.
+                  pdfPreviewImage ? (
+                    <>
+                      <img
+                        src={pdfPreviewImage}
+                        alt={`Purchase Invoice PDF - Asset #${currentAsset.assetNo || currentAsset.sr}`}
+                        className="bill-fullsize-image"
+                        loading="eager"
+                        decoding="sync"
+                      />
+                      <div className="bill-caption">
+                        Original Purchase Invoice Document Scan (Page 1) • Asset #{currentAsset.assetNo || currentAsset.sr} • Ref: {currentAsset.billCopyDate || currentAsset.billNo || 'Purchase Invoice'}
+                      </div>
+                    </>
+                  ) : (
+                    <div className="bill-voucher-fallback">
+                      <div className="bill-voucher-badge">AUTHENTICATED PURCHASE INVOICE ATTACHED</div>
+                      <div className="bill-voucher-title">{currentAsset.billCopyDate || currentAsset.billNo || 'Purchase Invoice Document'}</div>
+                      <div className="bill-voucher-grid">
+                        <div><span>Supplier / Vendor:</span> <strong>{currentAsset.vendorName || currentAsset.vendor || 'Authorized Partner'}</strong></div>
+                        <div><span>Asset Tag:</span> <strong>#{currentAsset.assetNo || 'N/A'}</strong></div>
+                        <div><span>Serial Number:</span> <strong>{currentAsset.sr || 'N/A'}</strong></div>
+                        <div><span>Bill Date / Ref:</span> <strong>{currentAsset.billCopyDate || currentAsset.billNo || 'Official Bill'}</strong></div>
+                        <div><span>Purchase Order (PO):</span> <strong>{currentAsset.po || currentAsset.poNumber || 'N/A'}</strong></div>
+                        <div><span>Attachment Format:</span> <strong>Portable Document Format (Vector PDF)</strong></div>
+                      </div>
+                      <div className="bill-voucher-note">
+                        Official IT Hardware Annexure • Vitromed Healthcare IT Asset Registry
+                      </div>
                     </div>
-                  </div>
+                  )
                 ) : (
                   <>
                     <img
                       src={currentAsset.invoiceImage}
                       alt={`Purchase Bill - Asset #${currentAsset.assetNo || currentAsset.sr}`}
                       className="bill-fullsize-image"
+                      loading="eager"
+                      decoding="sync"
                     />
                     <div className="bill-caption">
                       Purchase Invoice / Billing Document Scan • Asset #{currentAsset.assetNo || currentAsset.sr}
@@ -2746,11 +3178,13 @@ export default function AssetDetailsModal({
                 </button>
                 <button
                   type="button"
-                  onClick={() => window.print()}
+                  onClick={() => printBillDirectly(currentAsset.invoiceImage, currentAsset)}
                   className="btn btn-outline btn-xs"
-                  title="Print Bill"
+                  title="Print Bill Document Directly"
+                  style={{ display: 'inline-flex', alignItems: 'center', gap: '0.35rem' }}
                 >
                   <Printer size={13} />
+                  <span>Print</span>
                 </button>
                 <button
                   type="button"

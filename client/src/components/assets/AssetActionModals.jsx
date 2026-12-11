@@ -4,13 +4,10 @@ import {
   UserCheck,
   ArrowRightLeft,
   Undo2,
-  AlertCircle,
   Laptop,
   Edit3,
   Wrench,
   CheckCircle2,
-  Plus,
-  Shield,
   Trash2,
   Cpu,
   User,
@@ -19,11 +16,15 @@ import {
   Receipt,
   Tag,
   FileText,
+  Upload,
+  ExternalLink,
 } from "lucide-react";
 import { api } from "../../services/api";
 import { useAuth } from "../../context/AuthContext";
 import { useToast } from "../common/Toast";
 import { COMPANY_DEPARTMENTS, COMPANY_PLANTS } from "../../constants/organization";
+import { openAttachmentDocument } from "../../utils/format";
+import { hasSoftwareLicensing, hasMachineCredentials } from "../../constants/specifications";
 
 // Modal Wrapper Component
 function ModalContainer({ title, icon: Icon, iconColor = "#38bdf8", onClose, children, maxWidth = "540px" }) {
@@ -370,6 +371,8 @@ export function EditAssetModal({ asset, employees = [], departments = [], locati
     // 5. Procurement, Billing & Warranty
     billNo: asset.billNo || "",
     billDate: asset.billDate ? (asset.billDate.includes('T') ? asset.billDate.split('T')[0] : asset.billDate) : "",
+    billCopyDate: asset.billCopyDate || "",
+    invoiceImage: asset.invoiceImage || "",
     warranty: asset.warranty || "",
     vendor: asset.vendor || "",
     poNumber: asset.poNumber || "",
@@ -418,8 +421,40 @@ export function EditAssetModal({ asset, employees = [], departments = [], locati
     }
   };
 
-  const depts = departments.length > 0 ? departments.map(d => d.name || d) : COMPANY_DEPARTMENTS;
-  const plants = locations.length > 0 ? locations.map(l => l.name || l) : COMPANY_PLANTS;
+  const depts = Array.from(new Set([...COMPANY_DEPARTMENTS, ...(departments || []).map(d => typeof d === 'object' ? d.name || d.deptName : d).filter(Boolean)]));
+  const plants = Array.from(new Set([...COMPANY_PLANTS, ...(locations || []).map(l => typeof l === 'object' ? l.name || l.plantName : l).filter(Boolean)]));
+
+  // Determine hardware category & relevant capabilities
+  const dt = (form.deviceType || '').toLowerCase();
+  const cat = (form.category || '').toLowerCase();
+
+  const isPdu = dt.includes('pdu');
+  const isBattery = dt.includes('battery') && !dt.includes('bank') && !dt.includes('rack');
+  const isBatteryRack = dt.includes('bank') || dt.includes('rack');
+  const isUps = (dt.includes('ups') || dt.includes('inverter')) && !isBattery && !isBatteryRack && !isPdu;
+  const isStabilizer = dt.includes('stabilizer') || dt.includes('servo');
+  const isBiometric = dt.includes('biometric');
+  const isAdapterOrPeripheral = dt.includes('adapter') || dt.includes('charger') || dt.includes('converter') || dt.includes('hub') || dt.includes('dock') || dt.includes('smps') || dt.includes('injector') || dt.includes('projector') || dt.includes('webcam') || dt.includes('drive') || dt.includes('storage') || cat === 'other' || cat === 'other hardware';
+  const isPower = (isPdu || isBattery || isBatteryRack || isUps || isStabilizer || isBiometric || cat === 'power' || cat === 'power & infrastructure') && !isAdapterOrPeripheral;
+
+  const isCctv = (dt.includes('cctv') || dt.includes('camera') || dt.includes('nvr') || dt.includes('dvr') || cat === 'cctv' || cat === 'cctv & surveillance') && !isAdapterOrPeripheral;
+  const isNetwork = ((dt.includes('switch') || dt.includes('router') || dt.includes('firewall') || dt.includes('access point') || cat === 'network') && !isCctv) && !isAdapterOrPeripheral;
+  const isPrinter = (dt.includes('printer') || dt.includes('scanner') || dt.includes('copier') || cat === 'printers' || cat === 'printers & imaging') && !isAdapterOrPeripheral;
+  const isDisplay = (dt.includes('monitor') || dt.includes('display') || dt.includes('tv') || dt.includes('screen') || cat === 'displays' || cat === 'monitors & displays') && !isAdapterOrPeripheral;
+  const isMobile = (dt.includes('phone') || dt.includes('mobile') || dt.includes('tablet') || dt.includes('keypad') || cat === 'mobile' || cat === 'mobile & handhelds') && !isAdapterOrPeripheral;
+  const isServer = dt.includes('server') || cat === 'servers' || cat === 'enterprise servers';
+  const isComputing = (dt.includes('laptop') || dt.includes('desktop') || dt.includes('workstation') || dt.includes('pc') || isServer || cat === 'computing' || cat === 'computers & laptops') && !isDisplay && !isPower && !isCctv && !isNetwork && !isPrinter && !isMobile && !isAdapterOrPeripheral;
+
+  const showSoftwareTab = isComputing || hasSoftwareLicensing(form.deviceType, form) || hasMachineCredentials(form.deviceType, form);
+  const showNetworkTab = isComputing || isNetwork || isCctv || isServer || Boolean(form.ipAddress || form.hostName || form.macAddress);
+
+  const visibleTabs = [
+    { id: "hardware", label: "1. Hardware & Specs", icon: Cpu, color: "#818cf8" },
+    { id: "custody", label: "2. Custody & Status", icon: User, color: "#34d399" },
+    ...(showNetworkTab ? [{ id: "network", label: "3. Network & Security", icon: Globe, color: "#38bdf8" }] : []),
+    ...(showSoftwareTab ? [{ id: "software", label: "4. OS, Software & Login", icon: Key, color: "#f59e0b" }] : []),
+    { id: "procurement", label: "Invoice & Warranty", icon: Receipt, color: "#fbbf24" },
+  ];
 
   return (
     <ModalContainer
@@ -441,13 +476,7 @@ export function EditAssetModal({ asset, employees = [], departments = [], locati
             overflowX: "auto",
           }}
         >
-          {[
-            { id: "hardware", label: "1. Hardware & Specs", icon: Cpu, color: "#818cf8" },
-            { id: "custody", label: "2. Custody & Status", icon: User, color: "#34d399" },
-            { id: "network", label: "3. Network & Security", icon: Globe, color: "#38bdf8" },
-            { id: "software", label: "4. OS, Software & Login", icon: Key, color: "#f59e0b" },
-            { id: "procurement", label: "5. Invoice & Warranty", icon: Receipt, color: "#fbbf24" },
-          ].map((tab) => {
+          {visibleTabs.map((tab) => {
             const Icon = tab.icon;
             const isActive = activeTab === tab.id;
             return (
@@ -513,7 +542,7 @@ export function EditAssetModal({ asset, employees = [], departments = [], locati
                   <input
                     type="text"
                     required
-                    placeholder="e.g. Dell / HP / Lenovo / Numeric"
+                    placeholder="e.g. Dell / HP / APC / ok power"
                     value={form.make}
                     onChange={(e) => handleChange("make", e.target.value)}
                     className="form-control"
@@ -524,7 +553,7 @@ export function EditAssetModal({ asset, employees = [], departments = [], locati
                   <input
                     type="text"
                     required
-                    placeholder="e.g. Latitude 3420 / OptiPlex 7090 / 600VA"
+                    placeholder="e.g. 16 amp pdu / Latitude 3420 / 600VA"
                     value={form.model}
                     onChange={(e) => handleChange("model", e.target.value)}
                     className="form-control"
@@ -537,7 +566,7 @@ export function EditAssetModal({ asset, employees = [], departments = [], locati
                   <label className="form-label">Device Type</label>
                   <input
                     type="text"
-                    placeholder="e.g. Laptop / Desktop PC / UPS / Server"
+                    placeholder="e.g. PDU / Power Distribution, UPS, Laptop"
                     value={form.deviceType}
                     onChange={(e) => handleChange("deviceType", e.target.value)}
                     className="form-control"
@@ -556,135 +585,653 @@ export function EditAssetModal({ asset, employees = [], departments = [], locati
                     <option value="Damaged / Scrap">Damaged / Scrap</option>
                   </select>
                 </div>
-                <div className="form-group">
-                  <label className="form-label">Data Backup Policy</label>
-                  <input
-                    type="text"
-                    placeholder="e.g. Daily / Weekly / None"
-                    value={form.dataBackup}
-                    onChange={(e) => handleChange("dataBackup", e.target.value)}
-                    className="form-control"
-                  />
-                </div>
+                {isComputing && (
+                  <div className="form-group">
+                    <label className="form-label">Data Backup Policy</label>
+                    <input
+                      type="text"
+                      placeholder="e.g. Daily / Weekly / None"
+                      value={form.dataBackup}
+                      onChange={(e) => handleChange("dataBackup", e.target.value)}
+                      className="form-control"
+                    />
+                  </div>
+                )}
               </div>
 
-              {/* Computing Specs */}
-              <div style={{ padding: "0.85rem", backgroundColor: "var(--bg-surface-raised, #f8fafc)", borderRadius: "8px", border: "1px solid var(--border-subtle, #e2e8f0)" }}>
-                <span style={{ fontSize: "0.75rem", fontWeight: 700, color: "#818cf8", display: "block", marginBottom: "0.6rem" }}>
-                  Processor, Memory & Storage Details
-                </span>
-                <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(180px, 1fr))", gap: "0.75rem" }}>
-                  <div className="form-group">
-                    <label className="form-label">Processor / CPU</label>
-                    <input
-                      type="text"
-                      placeholder="e.g. Intel Core i5-12400"
-                      value={form.processor}
-                      onChange={(e) => handleChange("processor", e.target.value)}
-                      className="form-control"
-                    />
-                  </div>
-                  <div className="form-group">
-                    <label className="form-label">Generation</label>
-                    <input
-                      type="text"
-                      placeholder="e.g. 12th Gen / Ryzen 5"
-                      value={form.generation}
-                      onChange={(e) => handleChange("generation", e.target.value)}
-                      className="form-control"
-                    />
-                  </div>
-                  <div className="form-group">
-                    <label className="form-label">RAM / Memory</label>
-                    <input
-                      type="text"
-                      placeholder="e.g. 16 GB DDR4"
-                      value={form.ramSize}
-                      onChange={(e) => handleChange("ramSize", e.target.value)}
-                      className="form-control"
-                    />
-                  </div>
-                  <div className="form-group">
-                    <label className="form-label">Storage / Drive</label>
-                    <input
-                      type="text"
-                      placeholder="e.g. 512 GB NVMe SSD"
-                      value={form.storage}
-                      onChange={(e) => handleChange("storage", e.target.value)}
-                      className="form-control"
-                    />
-                  </div>
-                </div>
-
-                <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(200px, 1fr))", gap: "0.75rem", marginTop: "0.6rem" }}>
-                  <div className="form-group">
-                    <label className="form-label">Display / Monitor Model</label>
-                    <input
-                      type="text"
-                      placeholder="e.g. Dell 24 Inch FHD"
-                      value={form.monitorDetails}
-                      onChange={(e) => handleChange("monitorDetails", e.target.value)}
-                      className="form-control"
-                    />
-                  </div>
-                  <div className="form-group">
-                    <label className="form-label">Display Serial No (S/N)</label>
-                    <input
-                      type="text"
-                      placeholder="Display S/N"
-                      value={form.monitorSerialNo}
-                      onChange={(e) => handleChange("monitorSerialNo", e.target.value)}
-                      className="form-control"
-                      style={{ fontFamily: "monospace" }}
-                    />
-                  </div>
-                  <div className="form-group">
-                    <label className="form-label">Accessories & Peripherals</label>
-                    <input
-                      type="text"
-                      placeholder="e.g. Mouse, Laptop Bag, Power Adapter"
-                      value={form.accessories}
-                      onChange={(e) => handleChange("accessories", e.target.value)}
-                      className="form-control"
-                    />
-                  </div>
-                </div>
-              </div>
-
-              {/* Power / Specialized Specs */}
-              {(form.deviceType.toLowerCase().includes('ups') || form.deviceType.toLowerCase().includes('inverter') || form.upsCapacity) && (
+              {/* 1. PDU SPECIFICATIONS */}
+              {isPdu && (
                 <div style={{ padding: "0.85rem", backgroundColor: "var(--bg-surface-raised, #f8fafc)", borderRadius: "8px", border: "1px solid var(--border-subtle, #e2e8f0)" }}>
                   <span style={{ fontSize: "0.75rem", fontWeight: 700, color: "#f87171", display: "block", marginBottom: "0.6rem" }}>
-                    UPS & Power Equipment Parameters
+                    PDU & Power Distribution Parameters
+                  </span>
+                  <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(240px, 1fr))", gap: "0.75rem" }}>
+                    <div className="form-group">
+                      <label className="form-label">PDU Type & Input Power Rating</label>
+                      <input
+                        type="text"
+                        placeholder="e.g. Basic PDU (Standard Distribution) • 16A Single Phase (230V)"
+                        value={form.processor}
+                        onChange={(e) => handleChange("processor", e.target.value)}
+                        className="form-control"
+                      />
+                    </div>
+                    <div className="form-group">
+                      <label className="form-label">Output Sockets & Mounting Form Factor</label>
+                      <input
+                        type="text"
+                        placeholder="e.g. 6 socket • 1U Horizontal Rackmount (19&quot; Server Rack)"
+                        value={form.storage}
+                        onChange={(e) => handleChange("storage", e.target.value)}
+                        className="form-control"
+                      />
+                    </div>
+                    <div className="form-group">
+                      <label className="form-label">PDU Sockets / Details</label>
+                      <input
+                        type="text"
+                        placeholder="e.g. 6x India 3-Pin / 8x IEC C13 Sockets"
+                        value={form.pduOutlets}
+                        onChange={(e) => handleChange("pduOutlets", e.target.value)}
+                        className="form-control"
+                      />
+                    </div>
+                    <div className="form-group">
+                      <label className="form-label">Included Accessories & Mounts</label>
+                      <input
+                        type="text"
+                        placeholder="e.g. 19-inch Rack Brackets, Cage Nuts, Power Cord"
+                        value={form.accessories}
+                        onChange={(e) => handleChange("accessories", e.target.value)}
+                        className="form-control"
+                      />
+                    </div>
+                  </div>
+                </div>
+              )}
+
+              {/* 2. STANDALONE BATTERY SPECIFICATIONS */}
+              {isBattery && (
+                <div style={{ padding: "0.85rem", backgroundColor: "var(--bg-surface-raised, #f8fafc)", borderRadius: "8px", border: "1px solid var(--border-subtle, #e2e8f0)" }}>
+                  <span style={{ fontSize: "0.75rem", fontWeight: 700, color: "#f87171", display: "block", marginBottom: "0.6rem" }}>
+                    Battery Capacity & Chemical Specifications
+                  </span>
+                  <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(240px, 1fr))", gap: "0.75rem" }}>
+                    <div className="form-group">
+                      <label className="form-label">Battery Capacity (Ah) & Voltage</label>
+                      <input
+                        type="text"
+                        placeholder="e.g. 150 Ah Tall Tubular • 12V DC"
+                        value={form.processor}
+                        onChange={(e) => handleChange("processor", e.target.value)}
+                        className="form-control"
+                      />
+                    </div>
+                    <div className="form-group">
+                      <label className="form-label">Battery Chemistry & Pack Setup</label>
+                      <input
+                        type="text"
+                        placeholder="e.g. Tall Tubular Lead-Acid (Single Unit)"
+                        value={form.storage}
+                        onChange={(e) => handleChange("storage", e.target.value)}
+                        className="form-control"
+                      />
+                    </div>
+                    <div className="form-group" style={{ gridColumn: '1 / -1' }}>
+                      <label className="form-label">Included Battery Accessories</label>
+                      <input
+                        type="text"
+                        placeholder="e.g. Connecting Leads, Petroleum Jelly, Float Indicators"
+                        value={form.accessories}
+                        onChange={(e) => handleChange("accessories", e.target.value)}
+                        className="form-control"
+                      />
+                    </div>
+                  </div>
+                </div>
+              )}
+
+              {/* 3. BATTERY BANK / RACK SPECIFICATIONS */}
+              {isBatteryRack && (
+                <div style={{ padding: "0.85rem", backgroundColor: "var(--bg-surface-raised, #f8fafc)", borderRadius: "8px", border: "1px solid var(--border-subtle, #e2e8f0)" }}>
+                  <span style={{ fontSize: "0.75rem", fontWeight: 700, color: "#f87171", display: "block", marginBottom: "0.6rem" }}>
+                    Battery Rack & DC Bus Specifications
+                  </span>
+                  <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(240px, 1fr))", gap: "0.75rem" }}>
+                    <div className="form-group">
+                      <label className="form-label">Enclosure Type & Holding Slots</label>
+                      <input
+                        type="text"
+                        placeholder="e.g. Open Metal Rack (2-Tier) • Holds 16 Batteries"
+                        value={form.processor}
+                        onChange={(e) => handleChange("processor", e.target.value)}
+                        className="form-control"
+                      />
+                    </div>
+                    <div className="form-group">
+                      <label className="form-label">DC Bus Voltage & Circuit Breaker</label>
+                      <input
+                        type="text"
+                        placeholder="e.g. 192V DC Bus • 100A DC MCCB Isolator"
+                        value={form.storage}
+                        onChange={(e) => handleChange("storage", e.target.value)}
+                        className="form-control"
+                      />
+                    </div>
+                    <div className="form-group" style={{ gridColumn: '1 / -1' }}>
+                      <label className="form-label">Included Hardware & Accessories</label>
+                      <input
+                        type="text"
+                        placeholder="e.g. Copper Busbars, DC Cable Leads, Castor Wheels"
+                        value={form.accessories}
+                        onChange={(e) => handleChange("accessories", e.target.value)}
+                        className="form-control"
+                      />
+                    </div>
+                  </div>
+                </div>
+              )}
+
+              {/* 4. UPS / INVERTER SPECIFICATIONS */}
+              {isUps && (
+                <div style={{ padding: "0.85rem", backgroundColor: "var(--bg-surface-raised, #f8fafc)", borderRadius: "8px", border: "1px solid var(--border-subtle, #e2e8f0)" }}>
+                  <span style={{ fontSize: "0.75rem", fontWeight: 700, color: "#f87171", display: "block", marginBottom: "0.6rem" }}>
+                    UPS & Inverter Power Parameters
+                  </span>
+                  <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(200px, 1fr))", gap: "0.75rem" }}>
+                    <div className="form-group">
+                      <label className="form-label">Capacity / Rating & Topology</label>
+                      <input
+                        type="text"
+                        placeholder="e.g. 1000 VA / 600W • Line-Interactive"
+                        value={form.processor || form.upsCapacity}
+                        onChange={(e) => {
+                          handleChange("processor", e.target.value);
+                          handleChange("upsCapacity", e.target.value);
+                        }}
+                        className="form-control"
+                      />
+                    </div>
+                    <div className="form-group">
+                      <label className="form-label">Battery Setup & Runtime</label>
+                      <input
+                        type="text"
+                        placeholder="e.g. Internal SMF • 15-20 Mins @ 70% load"
+                        value={form.storage || form.backupRuntime}
+                        onChange={(e) => {
+                          handleChange("storage", e.target.value);
+                          handleChange("backupRuntime", e.target.value);
+                        }}
+                        className="form-control"
+                      />
+                    </div>
+                    <div className="form-group">
+                      <label className="form-label">Output Sockets / Outlets</label>
+                      <input
+                        type="text"
+                        placeholder="e.g. 4x India 3-Pin + 2x IEC C13"
+                        value={form.pduOutlets}
+                        onChange={(e) => handleChange("pduOutlets", e.target.value)}
+                        className="form-control"
+                      />
+                    </div>
+                    <div className="form-group">
+                      <label className="form-label">Included Accessories</label>
+                      <input
+                        type="text"
+                        placeholder="e.g. Input Cable, Output Cords, Battery Link"
+                        value={form.accessories}
+                        onChange={(e) => handleChange("accessories", e.target.value)}
+                        className="form-control"
+                      />
+                    </div>
+                  </div>
+                </div>
+              )}
+
+              {/* 5. VOLTAGE STABILIZER / SERVO SPECIFICATIONS */}
+              {isStabilizer && (
+                <div style={{ padding: "0.85rem", backgroundColor: "var(--bg-surface-raised, #f8fafc)", borderRadius: "8px", border: "1px solid var(--border-subtle, #e2e8f0)" }}>
+                  <span style={{ fontSize: "0.75rem", fontWeight: 700, color: "#f87171", display: "block", marginBottom: "0.6rem" }}>
+                    Voltage Stabilizer & Servo Parameters
+                  </span>
+                  <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(240px, 1fr))", gap: "0.75rem" }}>
+                    <div className="form-group">
+                      <label className="form-label">Rating (kVA) & Phase Configuration</label>
+                      <input
+                        type="text"
+                        placeholder="e.g. 5 kVA • Single Phase (230V)"
+                        value={form.processor}
+                        onChange={(e) => handleChange("processor", e.target.value)}
+                        className="form-control"
+                      />
+                    </div>
+                    <div className="form-group">
+                      <label className="form-label">Input Voltage Range & Cooling</label>
+                      <input
+                        type="text"
+                        placeholder="e.g. 140V - 280V Wide Range • Air Cooled"
+                        value={form.storage}
+                        onChange={(e) => handleChange("storage", e.target.value)}
+                        className="form-control"
+                      />
+                    </div>
+                    <div className="form-group" style={{ gridColumn: '1 / -1' }}>
+                      <label className="form-label">Included Accessories & Mounts</label>
+                      <input
+                        type="text"
+                        placeholder="e.g. Terminal Blocks, Earthing Lead, Floor Stand"
+                        value={form.accessories}
+                        onChange={(e) => handleChange("accessories", e.target.value)}
+                        className="form-control"
+                      />
+                    </div>
+                  </div>
+                </div>
+              )}
+
+              {/* 6. BIOMETRIC ATTENDANCE SPECIFICATIONS */}
+              {isBiometric && (
+                <div style={{ padding: "0.85rem", backgroundColor: "var(--bg-surface-raised, #f8fafc)", borderRadius: "8px", border: "1px solid var(--border-subtle, #e2e8f0)" }}>
+                  <span style={{ fontSize: "0.75rem", fontWeight: 700, color: "#06b6d4", display: "block", marginBottom: "0.6rem" }}>
+                    Biometric Sensor & Access Control Specifications
+                  </span>
+                  <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(240px, 1fr))", gap: "0.75rem" }}>
+                    <div className="form-group">
+                      <label className="form-label">Authentication Modes & Connectivity</label>
+                      <input
+                        type="text"
+                        placeholder="e.g. Fingerprint + Face Recognition • TCP/IP LAN + Wi-Fi"
+                        value={form.processor}
+                        onChange={(e) => handleChange("processor", e.target.value)}
+                        className="form-control"
+                      />
+                    </div>
+                    <div className="form-group">
+                      <label className="form-label">User Capacity & Door Lock Relay</label>
+                      <input
+                        type="text"
+                        placeholder="e.g. 3,000 Fingerprints • EM Lock Relay Support"
+                        value={form.storage}
+                        onChange={(e) => handleChange("storage", e.target.value)}
+                        className="form-control"
+                      />
+                    </div>
+                    <div className="form-group" style={{ gridColumn: '1 / -1' }}>
+                      <label className="form-label">Included Accessories & Mounts</label>
+                      <input
+                        type="text"
+                        placeholder="e.g. 12V Power Adapter, Wall Bracket, RFID Sample Cards"
+                        value={form.accessories}
+                        onChange={(e) => handleChange("accessories", e.target.value)}
+                        className="form-control"
+                      />
+                    </div>
+                  </div>
+                </div>
+              )}
+
+              {/* 7. CCTV & SURVEILLANCE SPECIFICATIONS */}
+              {isCctv && (
+                <div style={{ padding: "0.85rem", backgroundColor: "var(--bg-surface-raised, #f8fafc)", borderRadius: "8px", border: "1px solid var(--border-subtle, #e2e8f0)" }}>
+                  <span style={{ fontSize: "0.75rem", fontWeight: 700, color: "#06b6d4", display: "block", marginBottom: "0.6rem" }}>
+                    CCTV & Surveillance Hardware Specifications
+                  </span>
+                  <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(240px, 1fr))", gap: "0.75rem" }}>
+                    <div className="form-group">
+                      <label className="form-label">Resolution / Channels / PoE Ports</label>
+                      <input
+                        type="text"
+                        placeholder="e.g. 4 MP (2K) Dome / 16 Channels NVR"
+                        value={form.processor}
+                        onChange={(e) => handleChange("processor", e.target.value)}
+                        className="form-control"
+                      />
+                    </div>
+                    <div className="form-group">
+                      <label className="form-label">Storage / Lens / Housing</label>
+                      <input
+                        type="text"
+                        placeholder="e.g. 2 SATA Bays (Up to 16TB) / PoE Powered"
+                        value={form.storage}
+                        onChange={(e) => handleChange("storage", e.target.value)}
+                        className="form-control"
+                      />
+                    </div>
+                    <div className="form-group" style={{ gridColumn: '1 / -1' }}>
+                      <label className="form-label">Included Mounts & Accessories</label>
+                      <input
+                        type="text"
+                        placeholder="e.g. 12V Power Adapter, Mounting Bracket, Screws"
+                        value={form.accessories}
+                        onChange={(e) => handleChange("accessories", e.target.value)}
+                        className="form-control"
+                      />
+                    </div>
+                  </div>
+                </div>
+              )}
+
+              {/* 8. NETWORK INFRASTRUCTURE SPECIFICATIONS */}
+              {isNetwork && (
+                <div style={{ padding: "0.85rem", backgroundColor: "var(--bg-surface-raised, #f8fafc)", borderRadius: "8px", border: "1px solid var(--border-subtle, #e2e8f0)" }}>
+                  <span style={{ fontSize: "0.75rem", fontWeight: 700, color: "#34d399", display: "block", marginBottom: "0.6rem" }}>
+                    Network Infrastructure Parameters
+                  </span>
+                  <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(240px, 1fr))", gap: "0.75rem" }}>
+                    <div className="form-group">
+                      <label className="form-label">Port & Uplink Configuration</label>
+                      <input
+                        type="text"
+                        placeholder="e.g. 24x 1GbE Ports + 4x 10G SFP+ Uplinks (370W PoE)"
+                        value={form.portConfig || form.storage}
+                        onChange={(e) => {
+                          handleChange("storage", e.target.value);
+                          handleChange("portConfig", e.target.value);
+                        }}
+                        className="form-control"
+                      />
+                    </div>
+                    <div className="form-group">
+                      <label className="form-label">Device Role / Architecture</label>
+                      <input
+                        type="text"
+                        placeholder="e.g. Managed Layer 2 Access Switch"
+                        value={form.networkRole || form.processor}
+                        onChange={(e) => {
+                          handleChange("processor", e.target.value);
+                          handleChange("networkRole", e.target.value);
+                        }}
+                        className="form-control"
+                      />
+                    </div>
+                    <div className="form-group">
+                      <label className="form-label">Firmware / Network OS</label>
+                      <input
+                        type="text"
+                        placeholder="e.g. Cisco IOS 15.2 / RouterOS v7"
+                        value={form.osVersion}
+                        onChange={(e) => handleChange("osVersion", e.target.value)}
+                        className="form-control"
+                      />
+                    </div>
+                    <div className="form-group">
+                      <label className="form-label">Rack Mount Kit & Accessories</label>
+                      <input
+                        type="text"
+                        placeholder="e.g. 19-inch Rack Brackets, Power Cable, Console Cable"
+                        value={form.accessories}
+                        onChange={(e) => handleChange("accessories", e.target.value)}
+                        className="form-control"
+                      />
+                    </div>
+                  </div>
+                </div>
+              )}
+
+              {/* 9. PRINTER & IMAGING SPECIFICATIONS */}
+              {isPrinter && (
+                <div style={{ padding: "0.85rem", backgroundColor: "var(--bg-surface-raised, #f8fafc)", borderRadius: "8px", border: "1px solid var(--border-subtle, #e2e8f0)" }}>
+                  <span style={{ fontSize: "0.75rem", fontWeight: 700, color: "#fbbf24", display: "block", marginBottom: "0.6rem" }}>
+                    Printer & Imaging Specifications
+                  </span>
+                  <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(240px, 1fr))", gap: "0.75rem" }}>
+                    <div className="form-group">
+                      <label className="form-label">Print Technology & Speed</label>
+                      <input
+                        type="text"
+                        placeholder="e.g. Monochrome Laser • 28 PPM"
+                        value={form.processor}
+                        onChange={(e) => handleChange("processor", e.target.value)}
+                        className="form-control"
+                      />
+                    </div>
+                    <div className="form-group">
+                      <label className="form-label">Connectivity & Features</label>
+                      <input
+                        type="text"
+                        placeholder="e.g. Network LAN + USB + Duplex Printing"
+                        value={form.storage}
+                        onChange={(e) => handleChange("storage", e.target.value)}
+                        className="form-control"
+                      />
+                    </div>
+                    <div className="form-group" style={{ gridColumn: '1 / -1' }}>
+                      <label className="form-label">Included Accessories & Cartridge</label>
+                      <input
+                        type="text"
+                        placeholder="e.g. Power Cord, USB Cable, Toner Cartridge"
+                        value={form.accessories}
+                        onChange={(e) => handleChange("accessories", e.target.value)}
+                        className="form-control"
+                      />
+                    </div>
+                  </div>
+                </div>
+              )}
+
+              {/* 10. MONITOR & DISPLAY SPECIFICATIONS */}
+              {isDisplay && (
+                <div style={{ padding: "0.85rem", backgroundColor: "var(--bg-surface-raised, #f8fafc)", borderRadius: "8px", border: "1px solid var(--border-subtle, #e2e8f0)" }}>
+                  <span style={{ fontSize: "0.75rem", fontWeight: 700, color: "#c084fc", display: "block", marginBottom: "0.6rem" }}>
+                    Display & Monitor Specifications
+                  </span>
+                  <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(240px, 1fr))", gap: "0.75rem" }}>
+                    <div className="form-group">
+                      <label className="form-label">Screen Size & Panel Type</label>
+                      <input
+                        type="text"
+                        placeholder="e.g. 24 Inch IPS FHD"
+                        value={form.processor}
+                        onChange={(e) => handleChange("processor", e.target.value)}
+                        className="form-control"
+                      />
+                    </div>
+                    <div className="form-group">
+                      <label className="form-label">Resolution & Video Ports</label>
+                      <input
+                        type="text"
+                        placeholder="e.g. 1920x1080 • HDMI, DisplayPort, VGA"
+                        value={form.storage}
+                        onChange={(e) => handleChange("storage", e.target.value)}
+                        className="form-control"
+                      />
+                    </div>
+                    <div className="form-group">
+                      <label className="form-label">Display Serial No (S/N)</label>
+                      <input
+                        type="text"
+                        placeholder="Display S/N"
+                        value={form.monitorSerialNo}
+                        onChange={(e) => handleChange("monitorSerialNo", e.target.value)}
+                        className="form-control"
+                        style={{ fontFamily: "monospace" }}
+                      />
+                    </div>
+                    <div className="form-group">
+                      <label className="form-label">Included Cables & Stand</label>
+                      <input
+                        type="text"
+                        placeholder="e.g. HDMI Cable, Power Adapter, Monitor Stand"
+                        value={form.accessories}
+                        onChange={(e) => handleChange("accessories", e.target.value)}
+                        className="form-control"
+                      />
+                    </div>
+                  </div>
+                </div>
+              )}
+
+              {/* 11. MOBILE & HANDHELD SPECIFICATIONS */}
+              {isMobile && (
+                <div style={{ padding: "0.85rem", backgroundColor: "var(--bg-surface-raised, #f8fafc)", borderRadius: "8px", border: "1px solid var(--border-subtle, #e2e8f0)" }}>
+                  <span style={{ fontSize: "0.75rem", fontWeight: 700, color: "#f472b6", display: "block", marginBottom: "0.6rem" }}>
+                    Mobile & Handheld Device Specifications
+                  </span>
+                  <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(240px, 1fr))", gap: "0.75rem" }}>
+                    <div className="form-group">
+                      <label className="form-label">Cellular & SIM Setup</label>
+                      <input
+                        type="text"
+                        placeholder="e.g. 4G VoLTE Dual SIM • Physical Keypad"
+                        value={form.processor}
+                        onChange={(e) => handleChange("processor", e.target.value)}
+                        className="form-control"
+                      />
+                    </div>
+                    <div className="form-group">
+                      <label className="form-label">Screen & Battery Capacity</label>
+                      <input
+                        type="text"
+                        placeholder="e.g. 2.4&quot; QVGA • 1200 mAh Battery"
+                        value={form.storage}
+                        onChange={(e) => handleChange("storage", e.target.value)}
+                        className="form-control"
+                      />
+                    </div>
+                    <div className="form-group">
+                      <label className="form-label">Operating System</label>
+                      <input
+                        type="text"
+                        placeholder="e.g. Feature OS / KaiOS / Android 14"
+                        value={form.osVersion}
+                        onChange={(e) => handleChange("osVersion", e.target.value)}
+                        className="form-control"
+                      />
+                    </div>
+                    <div className="form-group">
+                      <label className="form-label">Included Accessories</label>
+                      <input
+                        type="text"
+                        placeholder="e.g. Charger, USB Cable, Box"
+                        value={form.accessories}
+                        onChange={(e) => handleChange("accessories", e.target.value)}
+                        className="form-control"
+                      />
+                    </div>
+                  </div>
+                </div>
+              )}
+
+              {/* 12. ADAPTERS, CHARGERS & OTHER HARDWARE */}
+              {isAdapterOrPeripheral && (
+                <div style={{ padding: "0.85rem", backgroundColor: "var(--bg-surface-raised, #f8fafc)", borderRadius: "8px", border: "1px solid var(--border-subtle, #e2e8f0)" }}>
+                  <span style={{ fontSize: "0.75rem", fontWeight: 700, color: "#94a3b8", display: "block", marginBottom: "0.6rem" }}>
+                    Adapter, Charger & Hardware Specifications
+                  </span>
+                  <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(220px, 1fr))", gap: "0.75rem" }}>
+                    <div className="form-group" style={{ gridColumn: '1 / -1' }}>
+                      <label className="form-label">Hardware Specifications & Power/Signal Rating</label>
+                      <input
+                        type="text"
+                        placeholder="e.g. 65W USB-C PD 3.0 / 19.5V 3.33A / 1080p 60Hz Active Converter"
+                        value={form.processor}
+                        onChange={(e) => handleChange("processor", e.target.value)}
+                        className="form-control"
+                      />
+                    </div>
+                    <div className="form-group">
+                      <label className="form-label">Connectivity, Ports & Connector Type</label>
+                      <input
+                        type="text"
+                        placeholder="e.g. USB Type-C, 4.5mm Blue Pin, 7.4mm Barrel, DC Jack 5.5x2.1mm"
+                        value={form.storage}
+                        onChange={(e) => handleChange("storage", e.target.value)}
+                        className="form-control"
+                      />
+                    </div>
+                    <div className="form-group">
+                      <label className="form-label">Included Accessories & Cables</label>
+                      <input
+                        type="text"
+                        placeholder="e.g. 3-Pin AC Power Cord, Cloverleaf Cable, Carrying Pouch"
+                        value={form.accessories}
+                        onChange={(e) => handleChange("accessories", e.target.value)}
+                        className="form-control"
+                      />
+                    </div>
+                  </div>
+                </div>
+              )}
+
+              {/* 13. COMPUTING & SERVERS (DEFAULT/PC SPECIFICATIONS) */}
+              {(!isPower && !isCctv && !isNetwork && !isPrinter && !isDisplay && !isMobile && !isAdapterOrPeripheral) && (
+                <div style={{ padding: "0.85rem", backgroundColor: "var(--bg-surface-raised, #f8fafc)", borderRadius: "8px", border: "1px solid var(--border-subtle, #e2e8f0)" }}>
+                  <span style={{ fontSize: "0.75rem", fontWeight: 700, color: "#818cf8", display: "block", marginBottom: "0.6rem" }}>
+                    Processor, Memory & Storage Details
                   </span>
                   <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(180px, 1fr))", gap: "0.75rem" }}>
                     <div className="form-group">
-                      <label className="form-label">UPS Capacity / Rating</label>
+                      <label className="form-label">Processor / CPU</label>
                       <input
                         type="text"
-                        placeholder="e.g. 600VA / 10kVA"
-                        value={form.upsCapacity}
-                        onChange={(e) => handleChange("upsCapacity", e.target.value)}
+                        placeholder="e.g. Intel Core i5-12400"
+                        value={form.processor}
+                        onChange={(e) => handleChange("processor", e.target.value)}
                         className="form-control"
                       />
                     </div>
                     <div className="form-group">
-                      <label className="form-label">Backup Runtime</label>
+                      <label className="form-label">Generation</label>
                       <input
                         type="text"
-                        placeholder="e.g. 20-30 Mins"
-                        value={form.backupRuntime}
-                        onChange={(e) => handleChange("backupRuntime", e.target.value)}
+                        placeholder="e.g. 12th Gen / Ryzen 5"
+                        value={form.generation}
+                        onChange={(e) => handleChange("generation", e.target.value)}
                         className="form-control"
                       />
                     </div>
                     <div className="form-group">
-                      <label className="form-label">PDU Outlets</label>
+                      <label className="form-label">RAM / Memory</label>
                       <input
                         type="text"
-                        placeholder="e.g. 4x Sockets"
-                        value={form.pduOutlets}
-                        onChange={(e) => handleChange("pduOutlets", e.target.value)}
+                        placeholder="e.g. 16 GB DDR4"
+                        value={form.ramSize}
+                        onChange={(e) => handleChange("ramSize", e.target.value)}
+                        className="form-control"
+                      />
+                    </div>
+                    <div className="form-group">
+                      <label className="form-label">Storage / Drive</label>
+                      <input
+                        type="text"
+                        placeholder="e.g. 512 GB NVMe SSD"
+                        value={form.storage}
+                        onChange={(e) => handleChange("storage", e.target.value)}
+                        className="form-control"
+                      />
+                    </div>
+                  </div>
+
+                  <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(200px, 1fr))", gap: "0.75rem", marginTop: "0.6rem" }}>
+                    <div className="form-group">
+                      <label className="form-label">Display / Monitor Model</label>
+                      <input
+                        type="text"
+                        placeholder="e.g. Dell 24 Inch FHD"
+                        value={form.monitorDetails}
+                        onChange={(e) => handleChange("monitorDetails", e.target.value)}
+                        className="form-control"
+                      />
+                    </div>
+                    <div className="form-group">
+                      <label className="form-label">Display Serial No (S/N)</label>
+                      <input
+                        type="text"
+                        placeholder="Display S/N"
+                        value={form.monitorSerialNo}
+                        onChange={(e) => handleChange("monitorSerialNo", e.target.value)}
+                        className="form-control"
+                        style={{ fontFamily: "monospace" }}
+                      />
+                    </div>
+                    <div className="form-group">
+                      <label className="form-label">Accessories & Peripherals</label>
+                      <input
+                        type="text"
+                        placeholder="e.g. Mouse, Laptop Bag, Power Adapter"
+                        value={form.accessories}
+                        onChange={(e) => handleChange("accessories", e.target.value)}
                         className="form-control"
                       />
                     </div>
@@ -1108,6 +1655,58 @@ export function EditAssetModal({ asset, employees = [], departments = [], locati
                 </div>
               </div>
 
+              {/* Purchase Bill / Invoice Scan / PDF */}
+              <div className="form-group">
+                <label className="form-label" style={{ display: 'flex', justifyContent: 'space-between' }}>
+                  <span>Original Purchase Invoice / Bill Copy (PDF / Image)</span>
+                  {form.invoiceImage ? (
+                    <span style={{ fontSize: '0.74rem', color: '#10b981', fontWeight: 700 }}>✓ Attached</span>
+                  ) : (
+                    <span style={{ fontSize: '0.74rem', color: '#64748b' }}>Optional attachment</span>
+                  )}
+                </label>
+                <div style={{ display: 'flex', alignItems: 'center', gap: '0.65rem' }}>
+                  <input
+                    type="file"
+                    id="edit-asset-bill-upload"
+                    accept="image/*,application/pdf"
+                    style={{ display: 'none' }}
+                    onChange={(e) => {
+                      const f = e.target.files?.[0];
+                      if (!f) return;
+                      const reader = new FileReader();
+                      reader.onloadend = () => {
+                        setForm((prev) => ({
+                          ...prev,
+                          invoiceImage: reader.result,
+                          billCopyDate: prev.billDate || new Date().toISOString().split('T')[0],
+                        }));
+                      };
+                      reader.readAsDataURL(f);
+                    }}
+                  />
+                  <button
+                    type="button"
+                    onClick={() => document.getElementById('edit-asset-bill-upload')?.click()}
+                    className="btn btn-outline btn-sm"
+                    style={{ fontSize: '0.78rem', display: 'inline-flex', alignItems: 'center', gap: '0.35rem' }}
+                  >
+                    <Upload size={13} />
+                    <span>{form.invoiceImage ? 'Change Attached Bill' : 'Upload Bill (Image / PDF)'}</span>
+                  </button>
+                  {form.invoiceImage && (
+                    <button
+                      type="button"
+                      onClick={() => setForm((prev) => ({ ...prev, invoiceImage: '' }))}
+                      className="btn btn-ghost btn-sm"
+                      style={{ color: '#ef4444', fontSize: '0.78rem' }}
+                    >
+                      Remove Attached Bill
+                    </button>
+                  )}
+                </div>
+              </div>
+
               <div className="form-group">
                 <label className="form-label">General Asset Remarks & Audit Notes</label>
                 <textarea
@@ -1203,13 +1802,57 @@ export function MaintenanceReturnModal({ asset, onClose, onSuccess }) {
   const toast = useToast();
   const [resolution, setResolution] = useState("");
   const [loading, setLoading] = useState(false);
+  const [isOutsideRepair, setIsOutsideRepair] = useState(Boolean(asset?.serviceVendor));
+  const [serviceVendor, setServiceVendor] = useState(asset?.serviceVendor || "");
+  const [poNumber, setPoNumber] = useState(asset?.lastMaintenancePoNumber || "");
+  const [poAttachment, setPoAttachment] = useState(asset?.lastMaintenancePoAttachment || null);
+  const [repairCost, setRepairCost] = useState(asset?.lastMaintenanceCost || "");
+
+  const handlePoFileUpload = (e) => {
+    const file = e.target.files[0];
+    if (!file) return;
+    if (file.size > 15 * 1024 * 1024) {
+      toast.error("PO document must be smaller than 15MB");
+      return;
+    }
+    const reader = new FileReader();
+    reader.onload = (ev) => {
+      setPoAttachment({
+        fileName: file.name,
+        fileUrl: ev.target.result,
+        fileType: "Purchase Order",
+        fileSize: file.size,
+        uploadedAt: new Date(),
+      });
+      toast.info("PO Document attached");
+    };
+    reader.readAsDataURL(file);
+  };
 
   const handleSubmit = async (e) => {
     e.preventDefault();
+    if (isOutsideRepair) {
+      if (!serviceVendor.trim()) {
+        return toast.error("Please enter the Outside Service Vendor name");
+      }
+      if (!poNumber.trim()) {
+        return toast.error("PO Number is mandatory when repaired outside");
+      }
+      if (!poAttachment || !poAttachment.fileUrl) {
+        return toast.error("Outside repair ke liye Purchase Order (PO) document attach karna zaroori hai");
+      }
+    }
+
     setLoading(true);
     try {
       await api.returnFromMaintenance(asset._id, {
         resolution: resolution || "Repaired and returned to inventory pool",
+        lastMaintenanceResolution: resolution || "Repaired and returned to inventory pool",
+        isOutsideRepair,
+        serviceVendor: isOutsideRepair ? serviceVendor.trim() : "",
+        poNumber: isOutsideRepair ? poNumber.trim() : "",
+        poAttachment: isOutsideRepair ? poAttachment : null,
+        lastMaintenanceCost: Number(repairCost) || 0,
         actorName: user?.name || "IT Admin",
       });
       toast.success("Asset restored from maintenance to active pool");
@@ -1226,6 +1869,161 @@ export function MaintenanceReturnModal({ asset, onClose, onSuccess }) {
     <ModalContainer title="Complete Maintenance & Restore" icon={CheckCircle2} iconColor="#10b981" onClose={onClose}>
       <form onSubmit={handleSubmit}>
         <div className="modal-body" style={{ display: "flex", flexDirection: "column", gap: "1rem" }}>
+          {/* Outside Repair Toggle */}
+          <div
+            style={{
+              padding: "0.65rem 0.85rem",
+              borderRadius: "var(--radius-md)",
+              backgroundColor: isOutsideRepair ? "rgba(245, 158, 11, 0.08)" : "var(--bg-canvas)",
+              border: isOutsideRepair ? "1px solid rgba(245, 158, 11, 0.3)" : "1px solid var(--border-default)",
+              display: "flex",
+              alignItems: "center",
+              gap: "0.65rem",
+              cursor: "pointer",
+            }}
+            onClick={() => setIsOutsideRepair(!isOutsideRepair)}
+          >
+            <input
+              type="checkbox"
+              id="actionModalOutsideRepair"
+              checked={isOutsideRepair}
+              onChange={(e) => setIsOutsideRepair(e.target.checked)}
+              onClick={(e) => e.stopPropagation()}
+              style={{ cursor: "pointer", width: "16px", height: "16px" }}
+            />
+            <label htmlFor="actionModalOutsideRepair" style={{ fontSize: "0.8rem", fontWeight: 600, color: "var(--text-primary)", cursor: "pointer", margin: 0 }}>
+              Repaired by Outside Vendor (Requires PO Attachment)
+            </label>
+          </div>
+
+          {/* Outside Repair PO Fields */}
+          {isOutsideRepair && (
+            <div
+              style={{
+                padding: "0.85rem",
+                borderRadius: "var(--radius-md)",
+                backgroundColor: "rgba(245, 158, 11, 0.06)",
+                border: "1px dashed #f59e0b",
+                display: "flex",
+                flexDirection: "column",
+                gap: "0.75rem",
+              }}
+            >
+              <div className="form-group">
+                <label className="form-label" style={{ fontSize: "0.76rem" }}>
+                  Outside Service Vendor <span style={{ color: "#ef4444" }}>*</span>
+                </label>
+                <input
+                  type="text"
+                  value={serviceVendor}
+                  onChange={(e) => setServiceVendor(e.target.value)}
+                  placeholder="e.g. Dell Authorized Service, Apex"
+                  className="form-control"
+                  style={{ fontSize: "0.8rem" }}
+                />
+              </div>
+
+              <div className="form-group">
+                <label className="form-label" style={{ fontSize: "0.76rem" }}>
+                  Purchase Order (PO) Number <span style={{ color: "#ef4444" }}>*</span>
+                </label>
+                <input
+                  type="text"
+                  value={poNumber}
+                  onChange={(e) => setPoNumber(e.target.value)}
+                  placeholder="e.g. PO-VIT-2026-0042"
+                  className="form-control"
+                  style={{ fontSize: "0.8rem" }}
+                />
+              </div>
+
+              <div className="form-group">
+                <label className="form-label" style={{ fontSize: "0.76rem" }}>
+                  Attach PO Document (PDF / Image) <span style={{ color: "#ef4444" }}>*</span>
+                </label>
+                {poAttachment ? (
+                  <div
+                    style={{
+                      display: "flex",
+                      alignItems: "center",
+                      justifyContent: "space-between",
+                      padding: "0.45rem 0.65rem",
+                      borderRadius: "var(--radius-sm)",
+                      backgroundColor: "var(--bg-canvas)",
+                      border: "1px solid var(--border-default)",
+                      fontSize: "0.75rem",
+                    }}
+                  >
+                    <div style={{ display: "flex", alignItems: "center", gap: "0.4rem", minWidth: 0, flex: 1, marginRight: "0.5rem" }}>
+                      <FileText size={15} color="#f59e0b" style={{ flexShrink: 0 }} />
+                      <span style={{ fontWeight: 600, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+                        {poAttachment.fileName}
+                      </span>
+                    </div>
+                    <div style={{ display: "flex", alignItems: "center", gap: "0.35rem", flexShrink: 0 }}>
+                      <button
+                        type="button"
+                        onClick={() => openAttachmentDocument(poAttachment)}
+                        className="btn btn-ghost btn-xs btn-icon"
+                        title="View PO Document"
+                        style={{ color: "#0284c7" }}
+                      >
+                        <ExternalLink size={14} />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setPoAttachment(null)}
+                        className="btn btn-ghost btn-xs btn-icon"
+                        title="Remove PO Attachment"
+                        style={{ color: "#ef4444" }}
+                      >
+                        <Trash2 size={14} />
+                      </button>
+                    </div>
+                  </div>
+                ) : (
+                  <label
+                    style={{
+                      display: "flex",
+                      alignItems: "center",
+                      justifyContent: "center",
+                      gap: "0.4rem",
+                      padding: "0.55rem",
+                      borderRadius: "var(--radius-sm)",
+                      border: "1px dashed #f59e0b",
+                      cursor: "pointer",
+                      color: "#f59e0b",
+                      fontSize: "0.76rem",
+                      fontWeight: 600,
+                    }}
+                  >
+                    <Upload size={14} />
+                    <span>Upload Purchase Order (PO) Copy *</span>
+                    <input
+                      type="file"
+                      accept=".pdf,image/*"
+                      onChange={handlePoFileUpload}
+                      style={{ display: "none" }}
+                    />
+                  </label>
+                )}
+              </div>
+            </div>
+          )}
+
+          <div className="form-group">
+            <label className="form-label">Repair Cost (₹)</label>
+            <input
+              type="number"
+              min="0"
+              value={repairCost}
+              onChange={(e) => setRepairCost(e.target.value)}
+              placeholder="0"
+              className="form-control"
+              style={{ fontSize: "0.8rem" }}
+            />
+          </div>
+
           <div className="form-group">
             <label className="form-label">Repair Resolution Notes</label>
             <textarea value={resolution} onChange={(e) => setResolution(e.target.value)} placeholder="Parts replaced, OS reinstalled, diagnostic test pass..." className="form-control" rows={3} />

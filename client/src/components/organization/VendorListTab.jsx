@@ -1,5 +1,10 @@
 ﻿import React, { useState } from 'react';
-import { Truck, Plus, Mail, Phone, MapPin } from 'lucide-react';
+import {
+  Truck,
+  Plus,
+  Mail,
+  Phone,
+} from 'lucide-react';
 import { api } from '../../services/api';
 import { useToast } from '../common/Toast';
 

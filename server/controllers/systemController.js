@@ -1,3 +1,4 @@
+import crypto from 'crypto';
 import {
   Asset,
   User,
@@ -16,11 +17,16 @@ import {
   Inward,
   Transfer,
 } from '../models/Asset.js';
-import { isDBConnected } from '../config/db.js';
-import { generateToken, normalizeRole } from '../middleware/auth.js';
+import { generateToken, normalizeRole, getJwtSecret } from '../middleware/auth.js';
 import { resolveUserPermissions } from '../middleware/permissionMiddleware.js';
 import { getClientIp } from '../utils/clientIp.js';
 import { recordAuditLog, calculateDiff } from '../utils/auditService.js';
+import {
+  getPublicSmtpConfig,
+  saveSmtpConfig,
+  verifyAndTestSmtp,
+  sendPasswordResetOtpEmail,
+} from '../utils/mailer.js';
 
 // ==========================================
 // SYSTEMCONTROLLER
@@ -289,6 +295,331 @@ export const resetUserPassword = async (req, res) => {
     res.status(200).json({ success: true, message: `Password reset successfully for ${targetUser.name}` });
   } catch (err) {
     res.status(500).json({ success: false, message: err.message });
+  }
+};
+
+const OTP_EXPIRY_MINUTES = 10;
+const OTP_COOLDOWN_MS = 60 * 1000;
+const OTP_MAX_ATTEMPTS = 5;
+
+const getOtpSettingKey = (userId) => `otp_reset:${userId}`;
+
+const hashOtpValue = (userId, otp) =>
+  crypto
+    .createHmac('sha256', getJwtSecret())
+    .update(`${userId}:${String(otp || '').trim()}`)
+    .digest('hex');
+
+const findUserByIdentifier = async (rawIdentifier) => {
+  const cleanInput = String(rawIdentifier || '').trim().toLowerCase();
+  if (!cleanInput) return null;
+  const searchEmail = cleanInput === 'admin' ? 'admin@vitromed.com' : cleanInput;
+  const escaped = cleanInput.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  return User.findOne({
+    $or: [
+      { email: searchEmail },
+      { username: cleanInput },
+      { name: { $regex: new RegExp(`^${escaped}$`, 'i') } },
+    ],
+  });
+};
+
+const validateStoredOtp = async (user, otpInput) => {
+  const cleanOtp = String(otpInput || '').trim();
+  if (!/^\d{6}$/.test(cleanOtp)) {
+    return { valid: false, status: 400, message: 'Please enter a valid 6-digit OTP.' };
+  }
+
+  const key = getOtpSettingKey(user._id);
+  const doc = await MasterSetting.findOne({ key });
+  const record = doc?.categories;
+
+  if (!record || typeof record !== 'object' || Array.isArray(record) || !record.otpHash) {
+    return { valid: false, status: 400, message: 'No active OTP found. Please request a new OTP.' };
+  }
+
+  if (Date.now() > Number(record.expiresAt || 0)) {
+    await MasterSetting.deleteMany({ key });
+    return { valid: false, status: 400, message: 'OTP has expired. Please request a new OTP.' };
+  }
+
+  const attempts = Number(record.attempts || 0);
+  if (attempts >= OTP_MAX_ATTEMPTS) {
+    await MasterSetting.deleteMany({ key });
+    return {
+      valid: false,
+      status: 429,
+      message: 'Too many invalid OTP attempts. Please request a new OTP.',
+    };
+  }
+
+  const expectedBuf = Buffer.from(String(record.otpHash), 'hex');
+  const actualBuf = Buffer.from(hashOtpValue(user._id, cleanOtp), 'hex');
+  const isMatch =
+    expectedBuf.length === actualBuf.length && crypto.timingSafeEqual(expectedBuf, actualBuf);
+
+  if (!isMatch) {
+    const nextAttempts = attempts + 1;
+    if (nextAttempts >= OTP_MAX_ATTEMPTS) {
+      await MasterSetting.deleteMany({ key });
+      return {
+        valid: false,
+        status: 429,
+        message: 'Too many invalid OTP attempts. Please request a new OTP.',
+      };
+    }
+    await MasterSetting.findOneAndUpdate(
+      { key },
+      { $set: { categories: { ...record, attempts: nextAttempts } } },
+      { upsert: true, new: true }
+    );
+    return {
+      valid: false,
+      status: 400,
+      message: `Invalid OTP (${OTP_MAX_ATTEMPTS - nextAttempts} attempts remaining).`,
+    };
+  }
+
+  return { valid: true, key };
+};
+
+export const requestPasswordResetOtp = async (req, res) => {
+  try {
+    const { identifier, email } = req.body;
+    const rawId = (identifier || email || '').trim();
+    if (!rawId) {
+      return res.status(400).json({ success: false, message: 'Please enter your email or username.' });
+    }
+
+    const smtpStatus = await getPublicSmtpConfig();
+    if (!smtpStatus.configured) {
+      return res.status(503).json({
+        success: false,
+        message: 'SMTP email server is not configured. Please ask your Super Admin to configure SMTP in Settings.',
+      });
+    }
+
+    const user = await findUserByIdentifier(rawId);
+    const genericResponse = {
+      success: true,
+      message: 'If an active account matches that identifier, a 6-digit OTP has been sent to its registered email.',
+    };
+
+    if (!user || user.active === false || !user.email || !user.email.includes('@')) {
+      return res.status(200).json(genericResponse);
+    }
+
+    const key = getOtpSettingKey(user._id);
+    const existingDoc = await MasterSetting.findOne({ key });
+    const existingOtp = existingDoc?.categories;
+    if (
+      existingOtp &&
+      typeof existingOtp === 'object' &&
+      existingOtp.requestedAt &&
+      Date.now() - Number(existingOtp.requestedAt) < OTP_COOLDOWN_MS
+    ) {
+      const waitSec = Math.ceil((OTP_COOLDOWN_MS - (Date.now() - Number(existingOtp.requestedAt))) / 1000);
+      return res.status(429).json({
+        success: false,
+        message: `Please wait ${waitSec}s before requesting another OTP.`,
+      });
+    }
+
+    const otp = String(crypto.randomInt(100000, 1000000));
+    const otpPayload = {
+      otpHash: hashOtpValue(user._id, otp),
+      expiresAt: Date.now() + OTP_EXPIRY_MINUTES * 60 * 1000,
+      attempts: 0,
+      requestedAt: Date.now(),
+      requestIp: getClientIp(req),
+    };
+
+    await MasterSetting.findOneAndUpdate(
+      { key },
+      { $set: { key, categories: otpPayload } },
+      { upsert: true, new: true }
+    );
+
+    try {
+      await sendPasswordResetOtpEmail({
+        to: user.email,
+        name: user.name,
+        otp,
+        expiresMinutes: OTP_EXPIRY_MINUTES,
+      });
+    } catch (mailErr) {
+      await MasterSetting.deleteMany({ key });
+      return res.status(502).json({
+        success: false,
+        message: `Failed to send OTP email: ${mailErr.message}`,
+      });
+    }
+
+    await recordAuditLog({
+      req,
+      action: 'PASSWORD_RESET_OTP_REQUESTED',
+      module: 'Auth',
+      status: 'SUCCESS',
+      recordId: user._id,
+      recordIdentifier: user.email,
+      details: `Password reset OTP emailed to "${user.email}" from IP ${getClientIp(req)}`,
+      userOverride: { id: user._id, username: user.username, name: user.name, role: user.role },
+    });
+
+    const parts = user.email.split('@');
+    const maskedEmail =
+      parts[0].length <= 2
+        ? `${parts[0][0] || '*'}***@${parts[1]}`
+        : `${parts[0].slice(0, 2)}***@${parts[1]}`;
+
+    return res.status(200).json({
+      ...genericResponse,
+      maskedEmail,
+      expiresMinutes: OTP_EXPIRY_MINUTES,
+    });
+  } catch (err) {
+    res.status(500).json({ success: false, message: err.message });
+  }
+};
+
+export const verifyPasswordResetOtp = async (req, res) => {
+  try {
+    const { identifier, email, otp } = req.body;
+    const rawId = (identifier || email || '').trim();
+    if (!rawId) {
+      return res.status(400).json({ success: false, message: 'Email or username is required.' });
+    }
+
+    const user = await findUserByIdentifier(rawId);
+    if (!user || user.active === false) {
+      return res.status(400).json({ success: false, message: 'Invalid or expired OTP.' });
+    }
+
+    const check = await validateStoredOtp(user, otp);
+    if (!check.valid) {
+      return res.status(check.status).json({ success: false, message: check.message });
+    }
+
+    return res.status(200).json({
+      success: true,
+      message: 'OTP verified. You can now set a new password.',
+    });
+  } catch (err) {
+    res.status(500).json({ success: false, message: err.message });
+  }
+};
+
+export const resetPasswordWithOtp = async (req, res) => {
+  try {
+    const { identifier, email, otp, newPassword } = req.body;
+    const rawId = (identifier || email || '').trim();
+    if (!rawId) {
+      return res.status(400).json({ success: false, message: 'Email or username is required.' });
+    }
+    if (!newPassword || String(newPassword).length < 6) {
+      return res.status(400).json({ success: false, message: 'New password must be at least 6 characters long.' });
+    }
+
+    const user = await findUserByIdentifier(rawId);
+    if (!user || user.active === false) {
+      return res.status(400).json({ success: false, message: 'Invalid or expired OTP.' });
+    }
+
+    const check = await validateStoredOtp(user, otp);
+    if (!check.valid) {
+      await recordAuditLog({
+        req,
+        action: 'PASSWORD_RESET_OTP_FAILED',
+        module: 'Auth',
+        status: 'FAILED',
+        recordId: user._id,
+        recordIdentifier: user.email,
+        details: `Failed OTP password reset attempt for "${user.email}": ${check.message}`,
+        userOverride: { id: user._id, username: user.username, name: user.name, role: user.role },
+      });
+      return res.status(check.status).json({ success: false, message: check.message });
+    }
+
+    user.password = String(newPassword);
+    await user.save();
+    await MasterSetting.deleteMany({ key: check.key });
+
+    await recordAuditLog({
+      req,
+      action: 'PASSWORD_RESET_OTP',
+      module: 'Auth',
+      status: 'SUCCESS',
+      recordId: user._id,
+      recordIdentifier: user.email,
+      details: `Password reset via email OTP for "${user.name}" (${user.email}) from IP ${getClientIp(req)}`,
+      userOverride: { id: user._id, username: user.username, name: user.name, role: user.role },
+    });
+
+    return res.status(200).json({
+      success: true,
+      message: 'Password reset successfully. You can now sign in with your new password.',
+    });
+  } catch (err) {
+    res.status(500).json({ success: false, message: err.message });
+  }
+};
+
+export const getSmtpSettings = async (req, res) => {
+  try {
+    const data = await getPublicSmtpConfig();
+    res.status(200).json({ success: true, data });
+  } catch (err) {
+    res.status(500).json({ success: false, message: err.message });
+  }
+};
+
+export const updateSmtpSettings = async (req, res) => {
+  try {
+    const { host, port, secure, user, pass, from, enabled = true } = req.body;
+    if (enabled && (!String(host || '').trim() || !String(user || '').trim())) {
+      return res.status(400).json({
+        success: false,
+        message: 'SMTP Host and Username are required when SMTP is enabled.',
+      });
+    }
+
+    const saved = await saveSmtpConfig({ host, port, secure, user, pass, from, enabled });
+
+    await recordAuditLog({
+      req,
+      action: 'UPDATE',
+      module: 'System Settings',
+      recordIdentifier: 'smtp_config',
+      newValues: { host: saved.host, port: saved.port, secure: saved.secure, user: saved.user, from: saved.from, enabled: saved.enabled },
+      details: `SMTP settings updated by ${req.user?.name} (${saved.host}:${saved.port})`,
+    });
+
+    res.status(200).json({ success: true, data: saved, message: 'SMTP settings saved successfully.' });
+  } catch (err) {
+    res.status(500).json({ success: false, message: err.message });
+  }
+};
+
+export const testSmtpSettings = async (req, res) => {
+  try {
+    const { testEmail, host, port, secure, user, pass, from } = req.body || {};
+    const hasOverride = Boolean(host || user);
+    const result = await verifyAndTestSmtp({
+      overrideConfig: hasOverride ? { host, port, secure, user, pass, from } : null,
+      testEmail: testEmail || user || '',
+    });
+    res.status(200).json({
+      success: true,
+      data: result,
+      message: result.testSentTo
+        ? `SMTP verified and test email sent to ${result.testSentTo}.`
+        : 'SMTP connection verified successfully.',
+    });
+  } catch (err) {
+    res.status(400).json({
+      success: false,
+      message: `SMTP test failed: ${err.message}`,
+    });
   }
 };
 

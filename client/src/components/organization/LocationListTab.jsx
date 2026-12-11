@@ -1,5 +1,5 @@
 ﻿import React, { useState } from 'react';
-import { MapPin, Plus, Edit3, Trash2, Building2 } from 'lucide-react';
+import { Plus, Building2 } from 'lucide-react';
 import { api } from '../../services/api';
 import { useToast } from '../common/Toast';
 

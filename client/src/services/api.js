@@ -105,6 +105,23 @@ export const api = {
   bulkImportAssets: (items, overwrite = false, actor = 'IT Admin') =>
     http.post('/assets/bulk-import', { items, overwrite, actor }),
   seedSampleMasterRow: () => http.post('/assets/seed/sample-master-row'),
+  getExportMasterCSVUrl: () => '/api/assets/export-master-csv',
+  async exportAssetsCsv() {
+    const token = typeof window !== 'undefined' ? localStorage.getItem('itam_token') : null;
+    const res = await fetch('/api/assets/export-master-csv', {
+      headers: token ? { Authorization: `Bearer ${token}` } : {},
+    });
+    if (!res.ok) throw new Error(`Export failed: HTTP ${res.status}`);
+    const blob = await res.blob();
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = `Company_Asset_Master_38_Cols_${new Date().toISOString().slice(0, 10)}.csv`;
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
+    URL.revokeObjectURL(url);
+  },
 
   // 3. Organization & Employees
   getEmployees: () => http.get('/employees'),
@@ -255,9 +272,19 @@ export const api = {
     return res.data || {};
   },
   updateMasterSettings: (data) => http.put('/settings/master-data', data),
+  async getSmtpSettings() {
+    const res = await http.get('/settings/smtp');
+    return res.data || {};
+  },
+  updateSmtpSettings: (data) => http.put('/settings/smtp', data),
+  testSmtpSettings: (data) => http.post('/settings/smtp/test', data),
 
   // 14. Authentication & User Management
   login: (email, password) => http.post('/auth/login', { email, password }),
+  forgotPasswordOtp: (identifier) => http.post('/auth/forgot-password', { identifier }),
+  verifyResetOtp: (identifier, otp) => http.post('/auth/verify-otp', { identifier, otp }),
+  resetPasswordWithOtp: (identifier, otp, newPassword) =>
+    http.post('/auth/reset-password-otp', { identifier, otp, newPassword }),
   logout: () => http.post('/auth/logout').catch(() => ({})),
   getMe: () => http.get('/auth/me'),
   changePassword: (currentPassword, newPassword) => http.put('/auth/change-password', { currentPassword, newPassword }),
@@ -324,6 +351,8 @@ export const assetApi = {
   acknowledgeAsset: (...args) => api.acknowledgeAssetReceipt(...args),
   bulkImport: (...args) => api.bulkImportAssets(...args),
   seedSampleMaster: (...args) => api.seedSampleMasterRow(...args),
+  getExportMasterCSVUrl: (...args) => api.getExportMasterCSVUrl(...args),
+  exportAssetsCsv: (...args) => api.exportAssetsCsv(...args),
 };
 
 export const employeeApi = {

@@ -12,82 +12,77 @@ export const DEFAULT_ADMIN = {
 };
 
 export function AuthProvider({ children }) {
-  const [user, setUser] = useState(() => {
-    try {
-      const saved = localStorage.getItem('itam_user');
-      if (saved) {
-        return JSON.parse(saved);
-      }
-    } catch {
-      localStorage.removeItem('itam_user');
-    }
-    return null;
-  });
-
+  // Session starts unverified (user = null) until confirmed by backend /api/auth/me
+  const [user, setUser] = useState(null);
   const [token, setToken] = useState(() => localStorage.getItem('itam_token') || null);
+  const [initializing, setInitializing] = useState(() => Boolean(localStorage.getItem('itam_token')));
   const [loading, setLoading] = useState(false);
 
-  // Sync / refresh current authenticated user permissions and profile from server
+  // Validate and restore session from backend /api/auth/me
   const refreshProfile = useCallback(async () => {
     const currentToken = localStorage.getItem('itam_token');
-    if (!currentToken) return null;
+    if (!currentToken) {
+      setUser(null);
+      setToken(null);
+      setInitializing(false);
+      return null;
+    }
 
     try {
       const res = await api.getMe();
       if (res && res.success && res.user) {
         const updatedUser = res.user;
         setUser(updatedUser);
+        setToken(currentToken);
         localStorage.setItem('itam_user', JSON.stringify(updatedUser));
         return updatedUser;
+      } else {
+        // Invalid response payload from server
+        await logout();
       }
     } catch (err) {
-      // If token expired or deactivated, logout
-      if (err.status === 401 || err.status === 403) {
-        logout();
-      }
+      // Backend connection failure, 401 Unauthorized, 403 Forbidden, or expired token
+      // Fail securely: do not create or preserve an authenticated session
+      await logout();
+    } finally {
+      setInitializing(false);
     }
     return null;
   }, []);
 
   useEffect(() => {
-    if (token) {
+    const savedToken = localStorage.getItem('itam_token');
+    if (savedToken) {
       refreshProfile();
+    } else {
+      setInitializing(false);
     }
-  }, [token, refreshProfile]);
+  }, [refreshProfile]);
 
   const login = async (email, password) => {
     setLoading(true);
     try {
       const res = await api.login(email, password);
       if (res && res.success) {
-        const loggedUser = res.user || DEFAULT_ADMIN;
-        const loggedToken = res.token || `jwt-${Date.now()}`;
-        setUser(loggedUser);
-        setToken(loggedToken);
-        localStorage.setItem('itam_user', JSON.stringify(loggedUser));
-        localStorage.setItem('itam_token', loggedToken);
-        return { success: true, user: loggedUser };
+        if (!res.user || !res.token) {
+          throw new Error('Invalid authentication response from server.');
+        }
+        setUser(res.user);
+        setToken(res.token);
+        localStorage.setItem('itam_user', JSON.stringify(res.user));
+        localStorage.setItem('itam_token', res.token);
+        return { success: true, user: res.user };
       }
       throw new Error(res?.message || 'Login failed');
     } catch (err) {
-      // Local fallback for built-in admin credentials if network/backend is initializing
-      const cleanInput = (email || '').trim().toLowerCase();
-      const cleanPass = (password || '').trim();
-      if (
-        (cleanInput === 'admin' || cleanInput === 'admin@vitromed.com') &&
-        (cleanPass === 'Admin@123' || cleanPass === 'admin123')
-      ) {
-        const fallbackUser = DEFAULT_ADMIN;
-        const fallbackToken = `jwt-admin-${Date.now()}`;
-        setUser(fallbackUser);
-        setToken(fallbackToken);
-        localStorage.setItem('itam_user', JSON.stringify(fallbackUser));
-        localStorage.setItem('itam_token', fallbackToken);
-        return { success: true, user: fallbackUser };
-      }
+      setUser(null);
+      setToken(null);
+      localStorage.removeItem('itam_user');
+      localStorage.removeItem('itam_token');
       throw err;
     } finally {
       setLoading(false);
+      setInitializing(false);
     }
   };
 
@@ -100,6 +95,7 @@ export function AuthProvider({ children }) {
     localStorage.removeItem('itam_user');
     localStorage.removeItem('itam_token');
     localStorage.removeItem('itam_active_page');
+    setInitializing(false);
   };
 
   const isAuthenticated = Boolean(user && token);
@@ -165,6 +161,7 @@ export function AuthProvider({ children }) {
         user,
         token,
         loading,
+        initializing,
         isAuthenticated,
         role: normalizedRole,
         login,
@@ -185,7 +182,51 @@ export function AuthProvider({ children }) {
         canManageMaintenance,
       }}
     >
-      {children}
+      {initializing ? (
+        <div
+          className="login-viewport"
+          style={{
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            minHeight: '100vh',
+            backgroundColor: '#0f172a',
+          }}
+        >
+          <div
+            style={{
+              display: 'flex',
+              flexDirection: 'column',
+              alignItems: 'center',
+              gap: '14px',
+            }}
+          >
+            <div
+              style={{
+                width: '36px',
+                height: '36px',
+                border: '3px solid #3b82f6',
+                borderTopColor: 'transparent',
+                borderRadius: '50%',
+                animation: 'spin 1s linear infinite',
+              }}
+            />
+            <span
+              style={{
+                color: '#94a3b8',
+                fontSize: '14px',
+                fontFamily: 'Inter, system-ui, sans-serif',
+                fontWeight: 500,
+                letterSpacing: '0.025em',
+              }}
+            >
+              Verifying session...
+            </span>
+          </div>
+        </div>
+      ) : (
+        children
+      )}
     </AuthContext.Provider>
   );
 }

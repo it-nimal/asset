@@ -133,10 +133,37 @@ export const SPEC_FIELDS = {
     { key: 'resolution', label: 'Max Analog Resolution', type: 'select', options: ['5 MP Lite', '1080p FHD', '720p'] },
   ],
 
+  'UPS / Inverter Battery': [
+    { key: 'batteryCapacity', label: 'Battery Capacity (Ah)', type: 'select', options: ['150 Ah Tall Tubular', '200 Ah Tall Tubular', '220 Ah Tall Tubular', '100 Ah Tubular', '65 Ah SMF', '42 Ah SMF', '26 Ah SMF', '12 Ah SMF', '7.2 Ah SMF'] },
+    { key: 'voltage', label: 'Nominal DC Voltage', type: 'select', options: ['12V DC', '24V DC', '6V DC'] },
+    { key: 'technology', label: 'Battery Chemistry', type: 'select', options: ['Tall Tubular Lead-Acid', 'SMF / VRLA (Sealed Maintenance Free)', 'Short Tubular', 'Gel Battery', 'Lithium (LiFePO4)'] },
+    { key: 'packCount', label: 'Battery Units / Pack', type: 'select', options: ['Single Unit (1 Battery)', 'Set of 2 (24V)', 'Set of 4 (48V)', 'Bank of 8 Batteries', 'Bank of 16 Batteries'] },
+  ],
+
   'UPS / Inverter': [
     { key: 'capacity', label: 'Capacity (VA / Watts)', type: 'text', placeholder: 'e.g. 650 VA / 360W or 2 KVA / 1800W' },
     { key: 'topology', label: 'Topology', type: 'select', options: ['Line Interactive', 'Online Double Conversion', 'Offline / Standby'] },
     { key: 'batteryConfig', label: 'Battery Type', type: 'select', options: ['Internal SMF Battery', 'External Battery Bank (Tubular)'] },
+  ],
+
+  'Battery Bank / Rack': [
+    { key: 'rackType', label: 'Enclosure / Rack Type', type: 'select', options: ['Open Metal Rack (2-Tier)', 'Open Metal Rack (3/4-Tier)', 'Steel Battery Cabinet', 'Single/Double Trolley'] },
+    { key: 'holdingCapacity', label: 'Holding Capacity', type: 'select', options: ['Holds 1-2 Batteries', 'Holds 4 Batteries (48V)', 'Holds 8 Batteries (96V)', 'Holds 16 Batteries (192V Bank)', 'Holds 30-32 Batteries (384V Bank)'] },
+    { key: 'dcVoltage', label: 'DC Working Voltage', type: 'select', options: ['12V / 24V DC', '48V DC', '96V DC', '192V DC', '384V DC'] },
+    { key: 'dcBreaker', label: 'DC Isolator / Breaker', type: 'select', options: ['32A DC MCB', '63A DC MCB', '100A DC MCCB', '125A DC MCCB', 'None'] },
+  ],
+
+  'PDU / Power Distribution': [
+    { key: 'pduType', label: 'PDU Type', type: 'select', options: ['Basic PDU', 'Metered PDU (Digital Display)', 'Monitored PDU (IP Network)', 'Switched PDU (Remote Web Reboot)'] },
+    { key: 'inputRating', label: 'Input Current & Phase', type: 'select', options: ['16A Single Phase (230V)', '32A Single Phase (230V)', '10A Single Phase', '32A Three Phase (415V)'] },
+    { key: 'sockets', label: 'Output Sockets', type: 'text', placeholder: 'e.g. 8x India 3-Pin / 12x IEC C13 + 2x C19' },
+    { key: 'mounting', label: 'Mounting Form Factor', type: 'select', options: ['1U Horizontal Rackmount', '2U Horizontal Rackmount', '0U Vertical Rackmount'] },
+  ],
+
+  'Voltage Stabilizer / Servo': [
+    { key: 'rating', label: 'Rating (kVA)', type: 'select', options: ['1 kVA / 2 kVA', '3 kVA / 5 kVA', '7.5 kVA / 10 kVA', '15 kVA / 20 kVA', '30 kVA / 50 kVA'] },
+    { key: 'phase', label: 'Phase Configuration', type: 'select', options: ['Single Phase (1:1 - 230V)', 'Three Phase Balanced (3:3 - 415V)', 'Three Phase Unbalanced (3:3 - 415V)'] },
+    { key: 'inputRange', label: 'Input Voltage Window', type: 'select', options: ['160V - 260V AC (Standard)', '140V - 280V AC (Wide)', '90V - 280V AC (Ultra Wide)', '300V - 460V AC (3-Phase)'] },
   ],
 
   'UPS': [
@@ -150,6 +177,13 @@ export const SPEC_FIELDS = {
     { key: 'storage', label: 'Internal Storage', type: 'select', options: ['32 GB', '64 GB', '128 GB', '256 GB'] },
     { key: 'connectivity', label: 'Connectivity', type: 'select', options: ['Wi-Fi Only', 'Wi-Fi + 4G/5G LTE'] },
     { key: 'os', label: 'Operating System', type: 'select', options: ['Android', 'iPadOS', 'Windows'] },
+  ],
+
+  'Keypad Phone': [
+    { key: 'screenSize', label: 'Screen Size', type: 'text', placeholder: 'e.g. 2.4" QVGA' },
+    { key: 'network', label: 'Cellular Band', type: 'select', options: ['4G VoLTE', '2G GSM'] },
+    { key: 'sim', label: 'SIM Configuration', type: 'select', options: ['Dual SIM', 'Single SIM'] },
+    { key: 'battery', label: 'Battery Capacity', type: 'text', placeholder: 'e.g. 1200 mAh Removable' },
   ],
 
   'Smartphone': [

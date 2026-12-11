@@ -14,16 +14,14 @@ import {
   Square,
   ChevronLeft,
   ChevronRight,
-  Filter,
   Package,
-  Layers,
   Edit3,
   CheckCircle2,
   Search,
   X,
   Archive,
   FileSpreadsheet,
-  QrCode,
+  Barcode,
   ShieldAlert,
 } from 'lucide-react';
 import { COMPANY_DEPARTMENTS, COMPANY_PLANTS } from '../../constants/organization';
@@ -75,8 +73,8 @@ export default function AssetTable({
     [assets]
   );
   const locations = useMemo(
-    () => ['All', ...COMPANY_PLANTS],
-    []
+    () => ['All', ...Array.from(new Set([...COMPANY_PLANTS, ...assets.map((a) => a.plant || a.location).filter(Boolean)]))],
+    [assets]
   );
 
   // Multi-attribute search & filter logic
@@ -89,15 +87,45 @@ export default function AssetTable({
           'assets-desktops': ['Desktop', 'All in One Desktop', 'Workstation'],
           'assets-servers': ['Server', 'Storage Server / NAS', 'Blade Server'],
           'assets-monitors': ['Monitor', 'Interactive Display / Signage'],
-          'assets-network': ['Network Switch', 'Router / Gateway', 'Firewall', 'Wireless Access Point'],
+          'assets-network': ['Network Switch', 'Router / Gateway', 'Firewall', 'Wireless Access Point', 'Switch', 'Router', 'Access Point', 'Network Appliance', 'Network Infrastructure'],
+          'assets-cctv': ['IP Camera', 'CCTV Camera', 'NVR', 'DVR', 'CCTV Monitor', 'CCTV Storage', 'Video Doorbell', 'CCTV', 'CCTV & Surveillance'],
           'assets-printers': ['Printer', 'Scanner', 'Multi-Function Copier', 'Barcode / Label Printer'],
-          'assets-tablets': ['Tablet', 'Smartphone', 'Barcode Terminal / PDA'],
+          'assets-tablets': ['Tablet', 'Smartphone', 'Keypad Phone', 'Feature Phone', 'Keypad Mobile', 'Mobile Phone', 'Barcode Terminal / PDA'],
+          'assets-power': ['UPS / Inverter', 'UPS / Inverter Battery', 'Battery Bank / Rack', 'PDU / Power Distribution', 'Voltage Stabilizer / Servo', 'Biometric Attendance Device', 'UPS', 'Inverter', 'Battery Bank', 'PDU', 'Stabilizer', 'Power & Infrastructure'],
+          // Direct deviceType aliases
+          'Laptop': ['Laptop'],
+          'Desktop': ['Desktop', 'All in One Desktop', 'Workstation'],
+          'Server': ['Server', 'Storage Server / NAS', 'Blade Server'],
+          'Monitor': ['Monitor', 'Interactive Display / Signage'],
+          'Network Switch': ['Network Switch', 'Router / Gateway', 'Firewall', 'Wireless Access Point', 'Switch', 'Router', 'Access Point', 'Network Appliance', 'Network Infrastructure'],
+          'CCTV Camera': ['IP Camera', 'CCTV Camera', 'NVR', 'DVR', 'CCTV Monitor', 'CCTV Storage', 'Video Doorbell', 'CCTV', 'CCTV & Surveillance'],
+          'Printer': ['Printer', 'Scanner', 'Multi-Function Copier', 'Barcode / Label Printer'],
+          'Tablet': ['Tablet', 'Smartphone', 'Keypad Phone', 'Feature Phone', 'Keypad Mobile', 'Mobile Phone', 'Barcode Terminal / PDA'],
+          'Power & Infrastructure': ['UPS / Inverter', 'UPS / Inverter Battery', 'Battery Bank / Rack', 'PDU / Power Distribution', 'Voltage Stabilizer / Servo', 'Biometric Attendance Device', 'UPS', 'Inverter', 'Battery Bank', 'PDU', 'Stabilizer', 'Power & Infrastructure'],
         };
-        const allowed = catMap[categoryFilter];
-        if (allowed) {
-          if (!allowed.includes(item.deviceType)) return false;
-        } else if (item.deviceType !== categoryFilter) {
-          return false;
+
+        if (categoryFilter === 'assets-cctv' || categoryFilter === 'CCTV Camera') {
+          const isCctvCategory = (item.category || '').toLowerCase().includes('cctv') || (item.category || '').toLowerCase().includes('surveillance');
+          const isCctvType = catMap['assets-cctv'].some((t) => (item.deviceType || '').toLowerCase().includes(t.toLowerCase()));
+          const isCctvPcGroup = (item.pcGroup || '').toUpperCase() === 'CCTV' || (item.pcGroup || '').toLowerCase().includes('cctv');
+          const isCctvText = (item.hostName || '').toLowerCase().includes('cctv') || (item.userName || '').toLowerCase().includes('cctv');
+          if (!isCctvCategory && !isCctvType && !isCctvPcGroup && !isCctvText) return false;
+        } else if (categoryFilter === 'assets-network' || categoryFilter === 'Network Switch') {
+          const isNetCategory = (item.category || '').toLowerCase().includes('network');
+          const isNetType = catMap['assets-network'].some((t) => (item.deviceType || '').toLowerCase().includes(t.toLowerCase()));
+          const isNetPcGroup = (item.pcGroup || '').toLowerCase().includes('network');
+          if (!isNetCategory && !isNetType && !isNetPcGroup) return false;
+        } else if (categoryFilter === 'assets-power' || categoryFilter === 'Power & Infrastructure') {
+          const isPowerCat = (item.category || '').toLowerCase().includes('power');
+          const isPowerType = ['ups', 'inverter', 'battery', 'pdu', 'stabilizer', 'servo', 'biometric'].some((t) => (item.deviceType || '').toLowerCase().includes(t));
+          if (!isPowerCat && !isPowerType) return false;
+        } else {
+          const allowed = catMap[categoryFilter];
+          if (allowed) {
+            if (!allowed.includes(item.deviceType)) return false;
+          } else if (item.deviceType !== categoryFilter) {
+            return false;
+          }
         }
       }
 
@@ -119,6 +147,9 @@ export default function AssetTable({
           item.serialNo,
           item.serialNumber,
           item.deviceType,
+          item.category,
+          item.pcGroup,
+          item.pcGroup === 'CCTV' ? 'cctv network surveillance' : '',
           item.make,
           item.model,
           item.userName,
@@ -660,9 +691,27 @@ export default function AssetTable({
                               </span>
                             )}
                           </div>
-                          <span style={{ fontSize: '0.7rem', color: 'var(--text-muted)' }}>
-                            {asset.deviceType || 'Hardware'} • {asset.processor || asset.ramSize || 'Standard'}
-                          </span>
+                          <div style={{ display: 'flex', alignItems: 'center', gap: '0.35rem', marginTop: '2px', flexWrap: 'wrap' }}>
+                            <span style={{ fontSize: '0.7rem', color: 'var(--text-muted)' }}>
+                              {asset.deviceType || 'Hardware'} • {asset.processor || asset.ramSize || 'Standard'}
+                            </span>
+                            {((asset.pcGroup || '').toUpperCase() === 'CCTV' || (asset.hostName || '').toLowerCase().includes('cctv')) && (
+                              <span
+                                style={{
+                                  fontSize: '0.62rem',
+                                  padding: '0.05rem 0.35rem',
+                                  borderRadius: '4px',
+                                  fontWeight: 700,
+                                  backgroundColor: 'rgba(239, 68, 68, 0.12)',
+                                  color: '#f87171',
+                                  border: '1px solid rgba(239, 68, 68, 0.25)',
+                                }}
+                                title="Connected to CCTV Network / Surveillance Node"
+                              >
+                                CCTV Net
+                              </span>
+                            )}
+                          </div>
                         </div>
                       </td>
 
@@ -777,10 +826,10 @@ export default function AssetTable({
                               else if (onViewDetails) onViewDetails(asset, 'label');
                             }}
                             className="btn btn-ghost btn-icon btn-xs"
-                            title="Print QR Asset Tag Sticker"
+                            title="Print Barcode Asset Tag Sticker"
                             style={{ color: '#0284c7' }}
                           >
-                            <QrCode size={14} />
+                            <Barcode size={14} />
                           </button>
 
                           {asset.status === 'Available' && onAssign && (

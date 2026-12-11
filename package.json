@@ -1,7 +1,7 @@
 {
   "name": "asset-mgmt",
   "version": "1.0.0",
-  "description": "Asset Management System - MERN Stack",
+  "description": "Asset Management System - PostgreSQL + Prisma + Express + React",
   "main": "server/server.js",
   "scripts": {
     "install:server": "cd server && npm install",
@@ -14,8 +14,8 @@
     "start": "cd server && npm start"
   },
   "keywords": [
-    "mern",
-    "mongodb",
+    "postgresql",
+    "prisma",
     "express",
     "react",
     "nodejs",

@@ -2,10 +2,7 @@ import React, { useState } from 'react';
 import {
   Layers,
   KeyRound,
-  AlertTriangle,
-  CheckCircle2,
   Plus,
-  ShieldCheck,
   Calendar,
   X,
 } from 'lucide-react';

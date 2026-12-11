@@ -5,16 +5,9 @@ import {
   CheckCircle2,
   AlertTriangle,
   Boxes,
-  Eye,
-  Calendar,
-  Building,
-  FileText,
   Paperclip,
   Check,
-  Plus,
-  RefreshCw,
   ExternalLink,
-  ShieldCheck,
 } from 'lucide-react';
 import { api } from '../../services/api';
 import { useToast } from '../common/Toast';

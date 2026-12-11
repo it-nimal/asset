@@ -1,5 +1,5 @@
 import React from 'react';
-import { Printer, X, ShieldCheck, ArrowRightLeft } from 'lucide-react';
+import { Printer, X, ArrowRightLeft } from 'lucide-react';
 import logo from '../photos/VitromedLogo.png';
 
 export default function TransferHandoverDocument({

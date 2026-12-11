@@ -10,36 +10,25 @@ import {
   Network,
   Layers,
   Plus,
-  Edit3,
-  Trash2,
   X,
   IdCard,
-  ShieldCheck,
-  AlertCircle,
-  ArrowRight,
-  Calendar,
-  UserCheck,
   RefreshCw,
   Briefcase,
-  BadgeCheck,
   Eye,
   Undo2,
   ArrowRightLeft,
   FileText,
   Clock,
   CheckCircle2,
-  Building2,
-  MapPin,
   Mail,
   Phone,
   UserX,
-  AlertTriangle,
-  Send,
 } from 'lucide-react';
 import { api } from '../../services/api';
 import { useToast } from '../common/Toast';
 import { hasSoftwareLicensing } from '../../constants/specifications';
 import { useAuth } from '../../context/AuthContext';
+import { getEmployeeAssets } from '../../utils/employeeAssets';
 import AssetAllocationModal from '../allocation/AssetAllocationModal';
 
 export default function EmployeeProfileModal({
@@ -82,55 +71,7 @@ export default function EmployeeProfileModal({
 
   // Filter assets currently assigned to this employee
   const currentAssets = useMemo(() => {
-    if (!employee || !assets) return [];
-    const empName = (employee.name || '').trim().toLowerCase();
-    const empId = (employee.employeeId || '').trim().toLowerCase();
-    const empEmail = (employee.email || '').trim().toLowerCase();
-    const normEmpId = empId ? empId.replace(/[^a-z0-9]/g, '') : '';
-    const normEmpName = empName ? empName.replace(/[^a-z0-9]/g, '') : '';
-
-    return assets.filter((a) => {
-      const aUser = (a.userName || '').trim().toLowerCase();
-      const aStatus = (a.status || '').trim().toLowerCase();
-      if (!aUser || aUser === 'unassigned' || aStatus === 'available' || aStatus === 'retired' || aStatus === 'disposed') {
-        return false;
-      }
-
-      // 1. Employee Code Match
-      const aCode = (a.empCode || '').trim().toLowerCase();
-      if (empId && aCode) {
-        if (empId === aCode) return true;
-        const normACode = aCode.replace(/[^a-z0-9]/g, '');
-        if (normEmpId && normACode && normEmpId === normACode) return true;
-      }
-
-      // 2. Email Match
-      const aMail = (a.mailId || '').trim().toLowerCase();
-      if (empEmail && aMail) {
-        if (empEmail === aMail) return true;
-        const emails = aMail.split(/[,;\\s]+/).map((m) => m.trim());
-        if (emails.includes(empEmail)) return true;
-      }
-
-      // 3. Name Match
-      if (empName && aUser) {
-        if (aUser === empName) return true;
-        if (normEmpName && normEmpName === aUser.replace(/[^a-z0-9]/g, '')) return true;
-
-        const parts = aUser.split(/[\\/,;&+]+/).map((p) => p.trim());
-        for (const part of parts) {
-          if (!part) continue;
-          if (part === empName) return true;
-          const normPart = part.replace(/[^a-z0-9]/g, '');
-          if (normEmpName && normPart && normEmpName === normPart) return true;
-
-          const words = part.split(/\\s+/).filter(Boolean);
-          if (words.includes(empName)) return true;
-        }
-      }
-
-      return false;
-    });
+    return getEmployeeAssets(employee, assets);
   }, [employee, assets]);
 
   // Load chronological timeline history for this employee
@@ -702,6 +643,15 @@ export default function EmployeeProfileModal({
                     </span>
                     <strong style={{ fontFamily: 'monospace', color: '#0284c7', fontSize: '0.92rem' }}>
                       {employee.employeeId || 'Not Assigned'}
+                    </strong>
+                  </div>
+
+                  <div>
+                    <span style={{ color: 'var(--text-muted)', display: 'block', fontSize: '0.72rem', textTransform: 'uppercase', fontWeight: 600 }}>
+                      SAP User ID
+                    </span>
+                    <strong style={{ fontFamily: 'monospace', color: '#8b5cf6', fontSize: '0.92rem' }}>
+                      {employee.sapId || 'Not Assigned'}
                     </strong>
                   </div>
 

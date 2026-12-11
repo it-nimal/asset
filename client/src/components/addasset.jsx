@@ -1,6 +1,8 @@
 import React, { useState, useRef, useMemo } from 'react';
 import {
   Upload,
+  FileSpreadsheet,
+  Download,
   FileText,
   Trash2,
   Eye,
@@ -8,7 +10,6 @@ import {
   AlertCircle,
   Plus,
   ShieldCheck,
-  Building2,
   Layers,
   Laptop,
   Server,
@@ -19,25 +20,24 @@ import {
   Zap,
   Package,
   Sparkles,
-  Calendar,
-  MapPin,
   User,
   X,
   Tag,
   Cpu,
-  HardDrive,
-  Activity,
   Check,
   Receipt,
   EyeOff,
   Search,
-  ArrowRight,
+  Video,
 } from 'lucide-react';
 import { api } from '../services/api';
 import { useToast } from './common/Toast';
 import { useAuth } from '../context/AuthContext';
 import { COMPANY_DEPARTMENTS, COMPANY_PLANTS } from '../constants/organization';
 import { isNetworkDevice } from '../constants/specifications';
+import { downloadInwardExcelTemplate } from '../utils/excelTemplate';
+import { generateNextDepartmentAssetTag } from '../utils/assetTag';
+import BulkImportExportModal from './assets/BulkImportExportModal';
 
 // ASSET CATEGORIES CONFIGURATION
 const ASSET_CATEGORIES = [
@@ -65,8 +65,17 @@ const ASSET_CATEGORIES = [
     icon: Network,
     badgeColor: '#34d399',
     defaultType: 'Network Switch',
-    types: ['Network Switch', 'Router / Gateway', 'Firewall', 'Wireless Access Point'],
-    popularMakes: ['Cisco', 'Aruba / HPE', 'TP-Link Omada', 'Ubiquiti UniFi', 'Fortinet', 'Sophos', 'MikroTik', 'Other'],
+    types: ['Network Switch', 'Router / Gateway', 'Firewall', 'Wireless Access Point', 'PoE Injector / Power Adapter', 'Other'],
+    popularMakes: ['Cisco', 'Aruba / HPE', 'TP-Link Omada', 'Ubiquiti UniFi', 'Fortinet', 'Sophos', 'MikroTik', 'D-Link', 'Other'],
+  },
+  {
+    id: 'cctv',
+    name: 'CCTV & Surveillance',
+    icon: Video,
+    badgeColor: '#06b6d4',
+    defaultType: 'IP Camera',
+    types: ['IP Camera', 'CCTV Camera', 'NVR', 'DVR', 'PoE Switch', 'Surveillance HDD', 'CCTV Power Supply / SMPS', 'CCTV Monitor', 'Other'],
+    popularMakes: ['Hikvision', 'CP Plus', 'Dahua', 'Western Digital (Purple)', 'Seagate (SkyHawk)', 'TP-Link', 'Honeywell', 'Other'],
   },
   {
     id: 'printers',
@@ -91,9 +100,15 @@ const ASSET_CATEGORIES = [
     name: 'Mobile & Handhelds',
     icon: Smartphone,
     badgeColor: '#f472b6',
-    defaultType: 'Tablet',
-    types: ['Tablet', 'Smartphone', 'Barcode Terminal / PDA'],
-    popularMakes: ['Samsung Galaxy', 'Apple iPad', 'Zebra', 'Honeywell', 'Lenovo Tab', 'Other'],
+    defaultType: 'Keypad Phone',
+    types: ['Keypad Phone', 'Smartphone', 'Tablet', 'Barcode Terminal / PDA', 'Other'],
+    popularMakes: ['Nokia', 'Samsung', 'Jio', 'Itel', 'Lava', 'Micromax', 'Apple', 'Zebra', 'Honeywell', 'Other'],
+    popularMakesByDeviceType: {
+      'Keypad Phone': ['Nokia', 'Samsung', 'Jio', 'Itel', 'Lava', 'Micromax', 'Karbonn', 'Other'],
+      'Smartphone': ['Apple', 'Samsung', 'OnePlus', 'Google Pixel', 'Xiaomi', 'Vivo', 'Oppo', 'Realme', 'Motorola', 'Other'],
+      'Tablet': ['Apple (iPad)', 'Samsung Galaxy Tab', 'Lenovo Tab', 'Xiaomi Pad', 'Realme Pad', 'Other'],
+      'Barcode Terminal / PDA': ['Zebra', 'Honeywell', 'Datalogic', 'Newland', 'Urovo', 'Other'],
+    },
   },
   {
     id: 'power',
@@ -101,19 +116,63 @@ const ASSET_CATEGORIES = [
     icon: Zap,
     badgeColor: '#f87171',
     defaultType: 'UPS / Inverter',
-    types: ['UPS / Inverter', 'PDU / Power Distribution', 'Biometric Attendance Device'],
-    popularMakes: ['APC / Schneider', 'Microtek', 'Luminous', 'Eaton', 'eSSL / ZKTeco', 'Other'],
+    types: [
+      'UPS / Inverter',
+      'UPS / Inverter Battery',
+      'Battery Bank / Rack',
+      'PDU / Power Distribution',
+      'Voltage Stabilizer / Servo',
+      'Biometric Attendance Device',
+      'Power Adapter / SMPS / Charger',
+      'Other',
+    ],
+    popularMakes: ['APC / Schneider', 'Vertiv / Emerson', 'Exide', 'Amaron Quanta', 'Luminous', 'Microtek', 'Eaton', 'eSSL', 'Other'],
+    popularMakesByDeviceType: {
+      'UPS / Inverter': ['APC / Schneider', 'Vertiv / Emerson', 'Eaton', 'Microtek', 'Luminous', 'Delta', 'Numeric / Legrand', 'CyberPower', 'Other'],
+      'UPS / Inverter Battery': ['Exide', 'Amaron Quanta', 'Luminous', 'Microtek', 'Rocket', 'Livguard', 'Okaya', 'HBL', 'Other'],
+      'Battery Bank / Rack': ['APC / Schneider', 'Vertiv / Emerson', 'Numeric / Legrand', 'Exide', 'Custom Fabricated', 'Delta', 'Other'],
+      'PDU / Power Distribution': ['APC / Schneider', 'Raritan', 'Server Technology', 'Eaton', 'CyberPower', 'Netrack', 'Legrand', 'D-Link', 'Other'],
+      'Voltage Stabilizer / Servo': ['Servomax', 'Consul Neowatt', 'Bluebird', 'Microtek', 'V-Guard', 'Luminous', 'Other'],
+      'Biometric Attendance Device': ['eSSL', 'ZKTeco', 'Realtime', 'Mantra', 'Matrix', 'Hikvision', 'Other'],
+      'Power Adapter / SMPS / Charger': ['Dell', 'HP', 'Lenovo', 'Mean Well', 'CP Plus', 'Hikvision', 'TP-Link', 'Quantum', 'Portronics', 'Other'],
+    },
   },
   {
     id: 'other',
     name: 'Other Hardware',
     icon: Package,
     badgeColor: '#94a3b8',
-    defaultType: 'Other',
-    types: ['Other', 'Projector', 'Webcam / Conference System', 'External Storage / Backup Drive'],
-    popularMakes: ['Logitech', 'Sony', 'Seagate', 'Western Digital', 'Other'],
+    defaultType: 'Power Adapter / Charger',
+    types: [
+      'Power Adapter / Charger',
+      'Display / Video Adapter',
+      'USB-C Hub / Multiport Adapter',
+      'External Storage / Backup Drive',
+      'Webcam / Conference System',
+      'Projector',
+      'Other',
+    ],
+    popularMakes: ['Dell', 'HP', 'Lenovo', 'Apple', 'Logitech', 'Portronics', 'Belkin', 'UGREEN', 'Sony', 'Seagate', 'Western Digital', 'Other'],
+    popularMakesByDeviceType: {
+      'Power Adapter / Charger': ['Dell', 'HP', 'Lenovo', 'Apple', 'Asus', 'Acer', 'Quantum', 'Fingers', 'Portronics', 'Other'],
+      'Display / Video Adapter': ['Honeywell', 'Targus', 'Portronics', 'Belkin', 'UGREEN', 'TP-Link', 'Quantum', 'Other'],
+      'USB-C Hub / Multiport Adapter': ['Anker', 'Belkin', 'UGREEN', 'Honeywell', 'Portronics', 'Targus', 'Lenovo', 'Other'],
+      'External Storage / Backup Drive': ['Western Digital', 'Seagate', 'SanDisk', 'Transcend', 'Kingston', 'Other'],
+      'Webcam / Conference System': ['Logitech', 'Poly', 'Microsoft', 'Hikvision', 'Other'],
+      'Projector': ['Epson', 'BenQ', 'Sony', 'Optoma', 'ViewSonic', 'Other'],
+    },
   },
 ];
+
+export const isNAOrDummy = (val) => {
+  if (!val || typeof val !== 'string') return true;
+  const s = val.trim().toLowerCase();
+  if (!s) return true;
+  if (['-', '--', '---', 'nil', 'null', 'none', 'unknown', 'not applicable', 'not available'].includes(s)) return true;
+  const clean = s.replace(/[^a-z0-9]/g, '');
+  if (['na', 'none', 'nil', 'null', 'notapplicable', 'notavailable', 'unknown'].includes(clean)) return true;
+  return false;
+};
 
 export default function Addasset({
   onAssetCreated,
@@ -130,33 +189,65 @@ export default function Addasset({
   // Active Category selection
   const [activeCategory, setActiveCategory] = useState('computing');
 
-  // Auto calculate next sequential Asset Tag (AST-VIT-XXXX)
-  const calculateNextAssetTag = () => {
-    let maxNum = 124;
-    assets.forEach((a) => {
-      const match = (a.assetNo || '').match(/AST-VIT-(\d+)/);
-      if (match) {
-        const num = parseInt(match[1], 10);
-        if (!isNaN(num) && num > maxNum) maxNum = num;
-      }
+  // Auto calculate next sequential department-based Asset Tag (AST-<TYPE>-<DEPT>-<NNN>)
+  const [isAssetNoManual, setIsAssetNoManual] = useState(false);
+
+  const calculateNextAssetTag = (
+    offset = 0,
+    deviceTypeOverride = formData?.deviceType || 'Laptop',
+    departmentOverride = formData?.department || COMPANY_DEPARTMENTS[0] || 'IT',
+    categoryOverride = activeCategory
+  ) =>
+    generateNextDepartmentAssetTag({
+      deviceType: deviceTypeOverride,
+      category: categoryOverride,
+      department: departmentOverride,
+      existingAssets: assets,
+      offset,
     });
-    return `AST-VIT-${String(maxNum + 1).padStart(4, '0')}`;
-  };
 
   const currentCategory = useMemo(() => {
     return ASSET_CATEGORIES.find((c) => c.id === activeCategory) || ASSET_CATEGORIES[0];
   }, [activeCategory]);
 
-  const [formData, setFormData] = useState({
+  // Dynamically merge static company standards with loaded database locations & departments
+  const plantOptions = useMemo(() => {
+    const set = new Set(COMPANY_PLANTS);
+    (locations || []).forEach((l) => {
+      const name = typeof l === 'object' ? l.name || l.plantName : l;
+      if (name && name.trim()) set.add(name.trim());
+    });
+    return Array.from(set);
+  }, [locations]);
+
+  const departmentOptions = useMemo(() => {
+    const set = new Set(COMPANY_DEPARTMENTS);
+    (departments || []).forEach((d) => {
+      const name = typeof d === 'object' ? d.name || d.departmentName || d.deptName : d;
+      if (name && name.trim()) set.add(name.trim());
+    });
+    return Array.from(set);
+  }, [departments]);
+
+  const [formData, setFormData] = useState(() => {
+    const initialDept = COMPANY_DEPARTMENTS[0] || 'IT';
+    return {
     // Core Identity
-    assetNo: calculateNextAssetTag(),
+    assetNo: generateNextDepartmentAssetTag({
+      deviceType: 'Laptop',
+      category: 'computing',
+      department: initialDept,
+      existingAssets: assets,
+    }),
+    quantity: 1,
+    serialList: '',
     deviceType: 'Laptop',
-    make: 'Dell',
+    make: '',
     customMake: '',
     model: '',
     sr: '',
     plant: 'Vitromed',
-    floorCabin: 'Main Floor',
+    floorCabin: '',
 
     // Custody & Status
     status: 'Available', // Available | Assigned | Under Maintenance
@@ -169,58 +260,61 @@ export default function Addasset({
     empCode: '',
     mailId: '',
     officialNumber: '',
-    department: COMPANY_DEPARTMENTS[0] || 'Vitromed Baisgodam 3rd Floor',
+    department: COMPANY_DEPARTMENTS[0] || 'IT',
 
     // Technical Specs - Computing
-    processor: 'Intel Core i5',
-    ramSize: '16 GB',
-    storage: '512 GB SSD',
-    osVersion: 'Windows 11 Pro',
-    windowsType: 'OPEN OS',
+    processor: '',
+    ramSize: '',
+    storage: '',
+    osVersion: '',
+    windowsType: '',
     windowsKey: '',
-    officeSoftware: 'MS Office 2021',
+    officeSoftware: '',
     officeKey: '',
-    mailSoftware: 'Online WPA',
+    mailSoftware: '',
     sapId: '',
-    loginUserName: 'Vitromed',
+    loginUserName: '',
     loginPassword: '',
-    antivirus: 'eScan',
-    escanPolicy: 'Profile',
+    antivirus: '',
+    escanPolicy: '',
     otherSoftware: '',
     monitorDetails: '',
     monitorSerialNo: '',
-    dataBackup: 'Daily Backup',
-    accessories: 'UPS, Wireless K/B & Mouse',
+    dataBackup: '',
+    accessories: '',
     billCopyDate: '',
 
     // Technical Specs - Server & Infrastructure
-    serverCpu: '2x Intel Xeon Silver 4310 24-Core',
-    serverRam: '64 GB ECC DDR4',
-    serverRaid: '4x 2TB SAS 12G RAID 5',
-    serverOs: 'VMware ESXi 8.0',
+    serverCpu: '',
+    serverRam: '',
+    serverRaid: '',
+    serverOs: '',
     managementIp: '',
-    rackLocation: 'Rack-01',
-    uPosition: 'U12-U14',
+    rackLocation: '',
+    uPosition: '',
 
     // Technical Specs - Network
-    portConfig: '24-Port Gigabit PoE+ (370W) with 4x 10G SFP+',
-    networkRole: 'Access Layer Switch',
-    firmwareVersion: 'v17.6.4',
+    portConfig: '',
+    networkRole: '',
+    firmwareVersion: '',
 
     // Technical Specs - Printers & Peripherals
-    printTechnology: 'Monochrome Laser Network MFP',
-    connectivity: 'Ethernet LAN + USB 3.0',
-    tonerCartridge: 'HP 88A / Canon 057',
+    printTechnology: '',
+    connectivity: '',
+    tonerCartridge: '',
 
     // Technical Specs - Monitors & Displays
-    screenSize: '24 Inch (60.9 cm)',
-    resolution: '1920 x 1080 Full HD (1080p)',
-    panelType: 'IPS Anti-Glare, 75Hz',
-    videoPorts: 'HDMI 1.4, DisplayPort 1.2, VGA',
+    screenSize: '',
+    resolution: '',
+    panelType: '',
+    videoPorts: '',
 
     // Technical Specs - Mobile & Tablets
     imeiNumber: '',
-    mobileOs: 'Android 14 (Enterprise Managed)',
+    imeiNumber2: '',
+    simType: '',
+    batteryCapacity: '',
+    mobileOs: '',
 
     // Network Identity
     hostName: '',
@@ -231,34 +325,72 @@ export default function Addasset({
     // Procurement & Billing
     poNumber: '',
     billNo: '',
-    vendorName: vendors[0]?.name || 'Authorized OEM Distributor',
+    vendorName: '',
     purchasePrice: '',
     currentValue: '',
     purchaseDate: new Date().toISOString().split('T')[0],
     deliveryDate: new Date().toISOString().split('T')[0],
-    warrantyDetails: '3 Years Comprehensive On-Site OEM',
+    warrantyDetails: '',
     warrantyStartDate: new Date().toISOString().split('T')[0],
-    warrantyEndDate: new Date(Date.now() + 3 * 365 * 24 * 60 * 60 * 1000).toISOString().split('T')[0],
+    warrantyEndDate: '',
     invoiceImage: '',
     remarks: '',
 
     // Power & Infrastructure Specifics
-    upsCapacity: '1000 VA / 600W Pure Sine Wave',
-    batteryConfig: '2x 12V 7.2Ah Sealed Lead-Acid',
-    backupRuntime: '25-30 Minutes @ 50% Load',
-    pduOutlets: '6x IEC C13 Sockets',
-    biometricSensor: 'Optical Fingerprint + Face Recognition',
+    upsCapacity: '',
+    upsTopology: '',
+    upsPhase: '',
+    upsFormFactor: '',
+    batteryConfig: '',
+    backupRuntime: '',
+    pduOutlets: '',
+    batteryAh: '',
+    batteryVoltage: '',
+    batteryChemistry: '',
+    batteryPackQty: '',
+    batteryApplication: '',
+    rackEnclosureType: '',
+    rackHoldingSlots: '',
+    rackDcVoltage: '',
+    rackBreakerRating: '',
+    pduType: '',
+    pduInputCurrent: '',
+    pduOutletsCount: '',
+    pduMounting: '',
+    pduProtection: '',
+    stabilizerRating: '',
+    stabilizerPhase: '',
+    stabilizerInputRange: '',
+    stabilizerOutput: '',
+    stabilizerCooling: '',
+    biometricAuthModes: '',
+    biometricCapacity: '',
+    biometricConnectivity: '',
+    biometricDoorLock: '',
+    biometricSensor: '',
+    otherPowerType: '',
+    otherPowerRating: '',
+
+    // CCTV & Surveillance Specifics
+    cctvResolution: '',
+    cameraHousing: '',
+    cctvChannels: '',
+    cctvStorageBays: '',
+    cctvPoePorts: '',
+    cctvHddCapacity: '',
 
     // Other Hardware Specifics
     deviceSpecs: '',
     connectivityPorts: '',
     peripheralsList: [],
+    };
   });
 
   const [imagePreview, setImagePreview] = useState(null);
   const [submitting, setSubmitting] = useState(false);
   const [showReviewModal, setShowReviewModal] = useState(false);
   const [createdSuccessAsset, setCreatedSuccessAsset] = useState(null);
+  const [showBulkModal, setShowBulkModal] = useState(false);
   const [empSearchQuery, setEmpSearchQuery] = useState('');
   const [showPassword, setShowPassword] = useState({
     loginPassword: false,
@@ -268,19 +400,50 @@ export default function Addasset({
   });
   const fileInputRef = useRef(null);
 
-  // Real-time duplicate Serial Number detection
+  // Real-time duplicate Serial Number detection (ignoring any N/A, N\A, None, or dummy serials)
   const duplicateAsset = useMemo(() => {
-    if (!formData.sr || !formData.sr.trim()) return null;
+    if (isNAOrDummy(formData.sr)) return null;
     const cleanSr = formData.sr.trim().toLowerCase();
-    return assets.find((a) => a.sr && a.sr.trim().toLowerCase() === cleanSr);
+    return assets.find((a) => {
+      if (isNAOrDummy(a.sr)) return false;
+      return a.sr.trim().toLowerCase() === cleanSr;
+    });
   }, [formData.sr, assets]);
 
-  // Real-time duplicate Asset Tag detection
+  // Real-time duplicate Asset Tag detection (ignoring any dummy tags)
   const duplicateTag = useMemo(() => {
-    if (!formData.assetNo || !formData.assetNo.trim()) return null;
+    if (isNAOrDummy(formData.assetNo)) return null;
     const cleanTag = formData.assetNo.trim().toLowerCase();
-    return assets.find((a) => a.assetNo && a.assetNo.trim().toLowerCase() === cleanTag);
+    return assets.find((a) => {
+      if (isNAOrDummy(a.assetNo)) return false;
+      return a.assetNo.trim().toLowerCase() === cleanTag;
+    });
   }, [formData.assetNo, assets]);
+
+  // Parse multi-unit serial numbers from textarea (comma, space, or newline separated)
+  const parsedSerials = useMemo(() => {
+    if (!formData.serialList) return [];
+    return formData.serialList
+      .split(/[\n,;\t]+/)
+      .map((s) => s.trim())
+      .filter(Boolean);
+  }, [formData.serialList]);
+
+  // Auto-fill sequential serial numbers for multi-asset inwarding
+  const handleAutoFillSerials = () => {
+    const qty = Math.max(1, parseInt(formData.quantity, 10) || 1);
+    const baseSr = formData.sr && !isNAOrDummy(formData.sr) ? formData.sr.trim() : null;
+    const generated = [];
+    for (let i = 0; i < qty; i++) {
+      if (baseSr) {
+        generated.push(`${baseSr}-${i + 1}`);
+      } else {
+        generated.push(`SR-${calculateNextAssetTag(i)}`);
+      }
+    }
+    setFormData((prev) => ({ ...prev, serialList: generated.join('\n') }));
+    toast.success(`Generated ${qty} sequential serial numbers`, 'Serials Auto-Filled');
+  };
 
   // Warranty Date validation
   const warrantyDateError = useMemo(() => {
@@ -307,13 +470,43 @@ export default function Addasset({
     setFormData((prev) => ({
       ...prev,
       deviceType: category.defaultType,
-      make: category.popularMakes[0] || 'Generic',
+      assetNo: isAssetNoManual
+        ? prev.assetNo
+        : calculateNextAssetTag(0, category.defaultType, prev.department, category.id),
+      make: '',
       customMake: '',
     }));
   };
 
   const handleChange = (e) => {
     const { name, value } = e.target;
+    if (name === 'assetNo') {
+      setIsAssetNoManual(Boolean(value.trim()));
+      setFormData((prev) => ({ ...prev, assetNo: value }));
+      return;
+    }
+    if (name === 'deviceType') {
+      setFormData((prev) => ({
+        ...prev,
+        deviceType: value,
+        assetNo: isAssetNoManual
+          ? prev.assetNo
+          : calculateNextAssetTag(0, value, prev.department, activeCategory),
+        make: '',
+        customMake: '',
+      }));
+      return;
+    }
+    if (name === 'department') {
+      setFormData((prev) => ({
+        ...prev,
+        department: value,
+        assetNo: isAssetNoManual
+          ? prev.assetNo
+          : calculateNextAssetTag(0, prev.deviceType, value, activeCategory),
+      }));
+      return;
+    }
     setFormData((prev) => ({
       ...prev,
       [name]: value,
@@ -324,15 +517,22 @@ export default function Addasset({
   const handleEmployeeSelect = (empId) => {
     const emp = employees.find((e) => e.employeeId === empId || e._id === empId);
     if (emp) {
-      setFormData((prev) => ({
-        ...prev,
-        selectedEmpId: emp.employeeId,
-        userName: emp.name,
-        empCode: emp.employeeId,
-        mailId: emp.email || `${emp.name.toLowerCase().replace(/[^a-z0-9]/g, '')}@vitromed.com`,
-        department: emp.department || prev.department,
-        plant: emp.location || prev.plant,
-      }));
+      setFormData((prev) => {
+        const nextDept = emp.department || prev.department;
+        return {
+          ...prev,
+          selectedEmpId: emp.employeeId,
+          userName: emp.name,
+          empCode: emp.employeeId,
+          sapId: emp.sapId || '',
+          mailId: emp.email || '',
+          department: nextDept,
+          plant: emp.location || prev.plant,
+          assetNo: isAssetNoManual
+            ? prev.assetNo
+            : calculateNextAssetTag(0, prev.deviceType, nextDept, activeCategory),
+        };
+      });
     } else {
       setFormData((prev) => ({
         ...prev,
@@ -385,7 +585,8 @@ export default function Addasset({
 
   // Generate Next Asset Tag
   const handleRegenerateTag = () => {
-    setFormData((prev) => ({ ...prev, assetNo: calculateNextAssetTag() }));
+    setIsAssetNoManual(false);
+    setFormData((prev) => ({ ...prev, assetNo: calculateNextAssetTag(0, prev.deviceType, prev.department, activeCategory) }));
     toast.success('Generated sequential asset tag', 'Tag Created');
   };
 
@@ -405,10 +606,14 @@ export default function Addasset({
 
     setSubmitting(true);
     const finalMake = formData.make === 'Other' ? formData.customMake : formData.make;
+    const finalSr = isNAOrDummy(formData.sr)
+      ? (formData.assetNo ? `SR-${formData.assetNo}` : `SR-AST-${Date.now().toString().slice(-6)}`)
+      : formData.sr.trim();
 
     // Build payload according to selected asset type
     const payload = {
       ...formData,
+      sr: finalSr,
       category: activeCategory,
       make: finalMake || 'Generic',
       purchasePrice: formData.purchasePrice ? Number(formData.purchasePrice) : 0,
@@ -435,6 +640,31 @@ export default function Addasset({
       payload.officeKey = '';
       payload.accessories = '';
       payload.remarks = `[Network Device] Rack: ${formData.rackLocation}, Pos: ${formData.uPosition}. ${formData.remarks}`;
+    } else if (activeCategory === 'cctv') {
+      payload.ramSize = '';
+      payload.windowsType = '';
+      payload.windowsKey = '';
+      payload.officeSoftware = '';
+      payload.officeKey = '';
+      payload.mailSoftware = '';
+      payload.loginUserName = '';
+      payload.loginPassword = '';
+      payload.antivirus = '';
+      payload.pcGroup = 'CCTV';
+      if (formData.deviceType === 'NVR' || formData.deviceType === 'DVR') {
+        payload.processor = `${formData.cctvChannels || '16 Channels'} • ${formData.cctvPoePorts || 'PoE'}`;
+        payload.storage = `${formData.cctvStorageBays || 'SATA Bays'} • ${formData.cctvHddCapacity || 'Storage'}`;
+      } else if (formData.deviceType?.includes('HDD') || formData.deviceType?.includes('Storage')) {
+        payload.processor = 'Surveillance Storage';
+        payload.storage = formData.cctvHddCapacity || formData.storage || '4 TB Surveillance HDD';
+      } else if (formData.deviceType?.includes('PoE') || formData.deviceType?.includes('Switch')) {
+        payload.processor = 'PoE Switch';
+        payload.storage = formData.portConfig || formData.cctvPoePorts || 'PoE Switch Ports';
+      } else {
+        payload.processor = `${formData.cctvResolution || '4 MP'} • ${formData.cameraHousing || 'Dome'}`;
+        payload.storage = formData.cctvPoePorts || 'PoE Powered';
+      }
+      payload.remarks = `[CCTV & Surveillance] Type: ${formData.deviceType}. ${formData.remarks}`;
     } else if (activeCategory === 'printers') {
       payload.ramSize = '';
       payload.processor = formData.printTechnology;
@@ -459,14 +689,25 @@ export default function Addasset({
       payload.monitorSerialNo = formData.sr;
     } else if (activeCategory === 'mobile') {
       payload.ramSize = '';
-      payload.processor = formData.mobileOs;
-      payload.storage = formData.screenSize;
-      payload.osVersion = formData.mobileOs;
       payload.windowsType = '';
       payload.windowsKey = '';
       payload.officeSoftware = '';
       payload.officeKey = '';
-      payload.remarks = `[Mobile] IMEI: ${formData.imeiNumber}. ${formData.remarks}`;
+      const isKeypad = (formData.deviceType || '').toLowerCase().includes('keypad') || (formData.deviceType || '').toLowerCase().includes('feature');
+      if (isKeypad) {
+        payload.processor = `${formData.simType || 'Dual SIM'} • Physical Keypad`;
+        payload.storage = formData.screenSize || '2.4" Color Display';
+        payload.osVersion = formData.mobileOs || 'Feature OS';
+      } else {
+        payload.processor = formData.mobileOs;
+        payload.storage = formData.screenSize;
+        payload.osVersion = formData.mobileOs;
+      }
+      const imeiList = [];
+      if (formData.imeiNumber) imeiList.push(`IMEI 1: ${formData.imeiNumber}`);
+      if (formData.imeiNumber2) imeiList.push(`IMEI 2: ${formData.imeiNumber2}`);
+      if (formData.batteryCapacity) imeiList.push(`Battery: ${formData.batteryCapacity}`);
+      payload.remarks = `[Mobile - ${formData.deviceType}] ${imeiList.join(', ')}. ${formData.remarks}`;
     } else if (activeCategory === 'power') {
       payload.ramSize = '';
       payload.osVersion = '';
@@ -478,10 +719,44 @@ export default function Addasset({
       payload.loginUserName = '';
       payload.loginPassword = '';
       payload.antivirus = '';
-      payload.accessories = '';
-      payload.processor = formData.upsCapacity || 'UPS Power Unit';
-      payload.storage = formData.batteryConfig || 'Internal Batteries';
-      payload.remarks = `[Power/Infrastructure] Runtime: ${formData.backupRuntime || 'N/A'}. Outlets: ${formData.pduOutlets || 'N/A'}. ${formData.remarks}`;
+      payload.accessories = formData.accessories || '';
+      const dt = (formData.deviceType || '').toLowerCase();
+      const isBattery = dt.includes('battery') && !dt.includes('bank') && !dt.includes('rack');
+      const isRack = dt.includes('bank') || dt.includes('rack');
+      const isPdu = dt.includes('pdu');
+      const isStabilizer = dt.includes('stabilizer') || dt.includes('servo');
+      const isBiometric = dt.includes('biometric');
+      const isAdapter = dt.includes('adapter') || dt.includes('charger') || dt.includes('smps');
+
+      if (isBattery) {
+        payload.processor = [formData.batteryAh, formData.batteryVoltage].filter(Boolean).join(' • ') || 'Battery Unit';
+        payload.storage = [formData.batteryChemistry, formData.batteryPackQty].filter(Boolean).join(' • ') || 'Single Unit';
+        payload.remarks = `[Power Battery] ${[formData.batteryAh, formData.batteryVoltage, formData.batteryChemistry, formData.batteryPackQty ? `Qty: ${formData.batteryPackQty}` : '', formData.batteryApplication].filter(Boolean).join(', ')}. ${formData.remarks}`;
+      } else if (isRack) {
+        payload.processor = [formData.rackEnclosureType, formData.rackHoldingSlots].filter(Boolean).join(' • ') || 'Battery Bank / Rack';
+        payload.storage = [formData.rackDcVoltage, formData.rackBreakerRating].filter(Boolean).join(' • ') || 'DC Bus System';
+        payload.remarks = `[Battery Rack] ${[formData.rackEnclosureType, formData.rackHoldingSlots, formData.rackDcVoltage, formData.rackBreakerRating].filter(Boolean).join(', ')}. ${formData.remarks}`;
+      } else if (isPdu) {
+        payload.processor = [formData.pduType, formData.pduInputCurrent].filter(Boolean).join(' • ') || 'Power Distribution Unit';
+        payload.storage = [formData.pduOutletsCount, formData.pduMounting].filter(Boolean).join(' • ') || 'Rack PDU';
+        payload.remarks = `[PDU] ${[formData.pduType, formData.pduInputCurrent, formData.pduOutletsCount, formData.pduMounting, formData.pduProtection].filter(Boolean).join(', ')}. ${formData.remarks}`;
+      } else if (isStabilizer) {
+        payload.processor = [formData.stabilizerRating, formData.stabilizerPhase].filter(Boolean).join(' • ') || 'Voltage Stabilizer';
+        payload.storage = [formData.stabilizerInputRange, formData.stabilizerCooling].filter(Boolean).join(' • ') || 'Servo System';
+        payload.remarks = `[Stabilizer/Servo] ${[formData.stabilizerRating, formData.stabilizerPhase, formData.stabilizerInputRange, formData.stabilizerOutput, formData.stabilizerCooling].filter(Boolean).join(', ')}. ${formData.remarks}`;
+      } else if (isBiometric) {
+        payload.processor = [formData.biometricAuthModes, formData.biometricConnectivity].filter(Boolean).join(' • ') || 'Biometric System';
+        payload.storage = [formData.biometricCapacity, formData.biometricDoorLock].filter(Boolean).join(' • ') || 'Attendance Device';
+        payload.remarks = `[Biometric Device] ${[formData.biometricAuthModes, formData.biometricCapacity, formData.biometricConnectivity, formData.biometricDoorLock, formData.biometricSensor].filter(Boolean).join(', ')}. ${formData.remarks}`;
+      } else if (isAdapter) {
+        payload.processor = formData.deviceSpecs || 'Power Adapter / Charger';
+        payload.storage = formData.connectivityPorts || 'Power Supply';
+        payload.remarks = `[Power Adapter] ${[formData.deviceSpecs, formData.connectivityPorts].filter(Boolean).join(', ')}. ${formData.remarks}`;
+      } else {
+        payload.processor = [formData.upsCapacity, formData.upsTopology, formData.upsPhase].filter(Boolean).join(' • ') || 'UPS Power Unit';
+        payload.storage = [formData.batteryConfig, formData.backupRuntime ? `Runtime: ${formData.backupRuntime}` : ''].filter(Boolean).join(' • ') || 'Internal Batteries';
+        payload.remarks = `[Power/Infrastructure - ${formData.deviceType}] ${[formData.upsCapacity, formData.upsTopology, formData.batteryConfig, formData.backupRuntime ? `Runtime: ${formData.backupRuntime}` : '', formData.pduOutlets ? `Outlets: ${formData.pduOutlets}` : '', formData.upsFormFactor].filter(Boolean).join(', ')}. ${formData.remarks}`;
+      }
     } else if (activeCategory === 'other') {
       payload.ramSize = '';
       payload.osVersion = '';
@@ -493,6 +768,7 @@ export default function Addasset({
       payload.loginUserName = '';
       payload.loginPassword = '';
       payload.antivirus = '';
+      payload.accessories = formData.accessories || '';
       payload.processor = formData.deviceSpecs || 'Custom Peripheral';
       payload.storage = formData.connectivityPorts || 'Standard I/O';
     }
@@ -531,18 +807,55 @@ export default function Addasset({
       connectivityPorts: formData.connectivityPorts,
     };
 
-    try {
-      const result = await api.createAsset(payload);
+    const qty = Math.max(1, parseInt(formData.quantity, 10) || 1);
 
-      if (result.success) {
+    try {
+      if (qty > 1) {
+        const serials = parsedSerials;
+        const createdList = [];
+
+        for (let i = 0; i < qty; i++) {
+          const itemTag = calculateNextAssetTag(i);
+          let itemSr = serials[i];
+          if (!itemSr || isNAOrDummy(itemSr)) {
+            itemSr = formData.sr && !isNAOrDummy(formData.sr) ? `${formData.sr.trim()}-${i + 1}` : `SR-${itemTag}`;
+          }
+          const itemPayload = {
+            ...payload,
+            assetNo: itemTag,
+            sr: itemSr,
+          };
+          const res = await api.createAsset(itemPayload);
+          if (res.success) {
+            createdList.push(res.data || itemPayload);
+          }
+        }
+
         toast.success(
-          `Asset "${finalMake} ${formData.model}" (Tag: ${payload.assetNo || payload.sr}) inwarded successfully!`,
-          'Asset Inwarded'
+          `Successfully inwarded ${createdList.length} assets (${calculateNextAssetTag(0)} to ${calculateNextAssetTag(qty - 1)})!`,
+          'Bulk Assets Inwarded'
         );
-        setCreatedSuccessAsset(result.data || payload);
+        setCreatedSuccessAsset({
+          ...(createdList[0] || payload),
+          assetNo: `${calculateNextAssetTag(0)} — ${calculateNextAssetTag(qty - 1)} (${createdList.length} Units)`,
+          sr: serials.length > 0 ? `${serials.slice(0, 2).join(', ')}${serials.length > 2 ? `... (+${serials.length - 2} more)` : ''}` : `SR-${calculateNextAssetTag(0)}...`,
+        });
         setShowReviewModal(false);
 
         if (onAssetCreated) onAssetCreated();
+      } else {
+        const result = await api.createAsset(payload);
+
+        if (result.success) {
+          toast.success(
+            `Asset "${finalMake} ${formData.model}" (Tag: ${payload.assetNo || payload.sr}) inwarded successfully!`,
+            'Asset Inwarded'
+          );
+          setCreatedSuccessAsset(result.data || payload);
+          setShowReviewModal(false);
+
+          if (onAssetCreated) onAssetCreated();
+        }
       }
     } catch (err) {
       toast.error(err.message, 'Inwarding Failed');
@@ -554,9 +867,14 @@ export default function Addasset({
   const handleInwardNext = () => {
     setCreatedSuccessAsset(null);
     setShowReviewModal(false);
+    setIsAssetNoManual(false);
     setFormData((prev) => ({
       ...prev,
-      assetNo: calculateNextAssetTag(),
+      quantity: 1,
+      serialList: '',
+      assetNo: calculateNextAssetTag(0, prev.deviceType, prev.department, activeCategory),
+      make: '',
+      customMake: '',
       model: '',
       sr: '',
       status: 'Available',
@@ -564,6 +882,39 @@ export default function Addasset({
       selectedEmpId: '',
       empCode: '',
       mailId: '',
+      processor: '',
+      ramSize: '',
+      storage: '',
+      osVersion: '',
+      windowsKey: '',
+      officeSoftware: '',
+      antivirus: '',
+      accessories: '',
+      serverCpu: '',
+      serverRam: '',
+      serverRaid: '',
+      serverOs: '',
+      portConfig: '',
+      networkRole: '',
+      firmwareVersion: '',
+      screenSize: '',
+      resolution: '',
+      batteryAh: '',
+      batteryVoltage: '',
+      batteryChemistry: '',
+      batteryPackQty: '',
+      cctvResolution: '',
+      cameraHousing: '',
+      cctvChannels: '',
+      cctvStorageBays: '',
+      cctvPoePorts: '',
+      cctvHddCapacity: '',
+      deviceSpecs: '',
+      connectivityPorts: '',
+      billNo: '',
+      vendorName: '',
+      purchasePrice: '',
+      warrantyDetails: '',
       peripheralsList: [],
       invoiceImage: '',
       remarks: '',
@@ -575,28 +926,163 @@ export default function Addasset({
   return (
     <div className="page-container" style={{ maxWidth: '1240px' }}>
       {/* Header & Title */}
-      <div style={{ marginBottom: '1.5rem' }}>
-        <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem', flexWrap: 'wrap' }}>
-          <h1 style={{ fontSize: '1.5rem', fontWeight: 800, color: 'var(--text-primary)', letterSpacing: '-0.02em', margin: 0 }}>
-            Inward New Hardware Asset
-          </h1>
-          <span
+      <div
+        style={{
+          display: 'flex',
+          justifyContent: 'space-between',
+          alignItems: 'flex-start',
+          marginBottom: '1.5rem',
+          flexWrap: 'wrap',
+          gap: '1rem',
+        }}
+      >
+        <div>
+          <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem', flexWrap: 'wrap' }}>
+            <h1 style={{ fontSize: '1.5rem', fontWeight: 800, color: 'var(--text-primary)', letterSpacing: '-0.02em', margin: 0 }}>
+              Inward New Hardware Asset
+            </h1>
+            <span
+              style={{
+                backgroundColor: 'rgba(16, 185, 129, 0.15)',
+                color: '#34d399',
+                border: '1px solid rgba(16, 185, 129, 0.3)',
+                padding: '0.2rem 0.65rem',
+                borderRadius: 'var(--radius-full)',
+                fontSize: '0.76rem',
+                fontWeight: 700,
+              }}
+            >
+              Multi-Category Inward Form
+            </span>
+          </div>
+          <p style={{ fontSize: '0.82rem', color: 'var(--text-muted)', marginTop: '0.35rem', marginBottom: 0 }}>
+            Select asset type to activate tailored hardware specifications, OEM warranty verification, and stock provisioning.
+          </p>
+        </div>
+
+        {/* Top Quick Actions for Excel Template & Bulk Upload */}
+        <div style={{ display: 'flex', gap: '0.6rem', alignItems: 'center', flexWrap: 'wrap' }}>
+          <button
+            type="button"
+            onClick={() => {
+              downloadInwardExcelTemplate({ filename: 'Inward_Assets_Upload_Template.xlsx', includeSamples: true });
+              toast.success('Inward Excel Template downloaded successfully!');
+            }}
+            className="btn btn-outline btn-sm"
             style={{
-              backgroundColor: 'rgba(16, 185, 129, 0.15)',
-              color: '#34d399',
-              border: '1px solid rgba(16, 185, 129, 0.3)',
-              padding: '0.2rem 0.65rem',
-              borderRadius: 'var(--radius-full)',
-              fontSize: '0.76rem',
+              display: 'flex',
+              alignItems: 'center',
+              gap: '0.45rem',
+              fontWeight: 600,
+              borderColor: 'rgba(56, 189, 248, 0.45)',
+              color: '#38bdf8',
+              backgroundColor: 'rgba(56, 189, 248, 0.08)',
+            }}
+            title="Download official 38-column inward format with examples and guidance"
+          >
+            <Download size={15} />
+            <span>Download Excel Format</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setShowBulkModal(true)}
+            className="btn btn-primary btn-sm"
+            style={{
+              display: 'flex',
+              alignItems: 'center',
+              gap: '0.45rem',
               fontWeight: 700,
+              boxShadow: '0 4px 12px rgba(99, 102, 241, 0.25)',
+            }}
+            title="Upload and inward your entire inventory spreadsheet at once"
+          >
+            <Upload size={15} />
+            <span>Bulk Inward (Excel)</span>
+          </button>
+        </div>
+      </div>
+
+      {/* PROMINENT BULK INWARD CALLOUT BANNER */}
+      <div
+        className="card"
+        style={{
+          background: 'linear-gradient(135deg, rgba(99, 102, 241, 0.12) 0%, rgba(56, 189, 248, 0.08) 100%)',
+          border: '1px solid rgba(99, 102, 241, 0.28)',
+          borderRadius: 'var(--radius-lg)',
+          padding: '1.15rem 1.35rem',
+          marginBottom: '1.5rem',
+          display: 'flex',
+          alignItems: 'center',
+          justifyContent: 'space-between',
+          flexWrap: 'wrap',
+          gap: '1rem',
+          boxShadow: 'var(--shadow-sm)',
+        }}
+      >
+        <div style={{ display: 'flex', alignItems: 'center', gap: '0.9rem', maxWidth: '720px' }}>
+          <div
+            style={{
+              width: '42px',
+              height: '42px',
+              borderRadius: '10px',
+              backgroundColor: 'rgba(99, 102, 241, 0.2)',
+              color: '#38bdf8',
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'center',
+              flexShrink: 0,
             }}
           >
-            Multi-Category Inward Form
-          </span>
+            <FileSpreadsheet size={24} />
+          </div>
+          <div>
+            <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', flexWrap: 'wrap' }}>
+              <h3 style={{ fontSize: '0.98rem', fontWeight: 800, color: 'var(--text-primary)', margin: 0 }}>
+                Have multiple assets to inward at once?
+              </h3>
+              <span
+                style={{
+                  fontSize: '0.7rem',
+                  padding: '0.1rem 0.5rem',
+                  borderRadius: '12px',
+                  backgroundColor: 'rgba(16, 185, 129, 0.15)',
+                  color: '#34d399',
+                  fontWeight: 700,
+                }}
+              >
+                Fast Fleet Upload
+              </span>
+            </div>
+            <p style={{ fontSize: '0.8rem', color: 'var(--text-muted)', margin: '0.2rem 0 0 0', lineHeight: 1.45 }}>
+              Use our standardized 38-column Excel inward template. Includes sample data sheets, safe "N/A" serial support, custodian ERP SAP ID mapping, and automated asset tagging.
+            </p>
+          </div>
         </div>
-        <p style={{ fontSize: '0.82rem', color: 'var(--text-muted)', marginTop: '0.35rem', marginBottom: 0 }}>
-          Select asset type to activate tailored hardware specifications, OEM warranty verification, and stock provisioning.
-        </p>
+
+        <div style={{ display: 'flex', gap: '0.6rem', alignItems: 'center', flexWrap: 'wrap' }}>
+          <button
+            type="button"
+            onClick={() => {
+              downloadInwardExcelTemplate({ filename: 'Inward_Assets_Upload_Template.xlsx', includeSamples: true });
+              toast.success('Inward Excel Template downloaded successfully!');
+            }}
+            className="btn btn-outline btn-sm"
+            style={{ display: 'flex', alignItems: 'center', gap: '0.4rem', fontWeight: 600, color: '#38bdf8', borderColor: 'rgba(56, 189, 248, 0.4)' }}
+          >
+            <Download size={14} />
+            <span>Download Excel Template</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => setShowBulkModal(true)}
+            className="btn btn-primary btn-sm"
+            style={{ display: 'flex', alignItems: 'center', gap: '0.4rem', fontWeight: 700 }}
+          >
+            <Upload size={14} />
+            <span>Upload Spreadsheet</span>
+          </button>
+        </div>
       </div>
 
       {/* SUCCESS CONFIRMATION RECEIPT CARD */}
@@ -836,6 +1322,51 @@ export default function Addasset({
                 </div>
               </div>
 
+              {/* Inward Quantity (Nos) */}
+              <div className="form-group">
+                <label className="form-label" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                  <span>Quantity (Nos) <span style={{ color: '#f87171' }}>*</span></span>
+                  <span style={{ fontSize: '0.7rem', color: Number(formData.quantity) > 1 ? '#38bdf8' : 'var(--text-faint)', fontWeight: Number(formData.quantity) > 1 ? 700 : 500 }}>
+                    {Number(formData.quantity) > 1 ? `Multi-Unit Batch (${formData.quantity} Nos)` : 'Single Asset (1 No)'}
+                  </span>
+                </label>
+                <div style={{ display: 'flex', gap: '0.45rem', alignItems: 'center' }}>
+                  <input
+                    type="number"
+                    name="quantity"
+                    min="1"
+                    max="100"
+                    value={formData.quantity}
+                    onChange={handleChange}
+                    className="form-control"
+                    style={{ fontWeight: 800, width: '85px', textAlign: 'center', color: Number(formData.quantity) > 1 ? '#38bdf8' : undefined }}
+                    required
+                  />
+                  <div style={{ display: 'flex', gap: '0.25rem', flexWrap: 'wrap' }}>
+                    {[1, 5, 10, 16, 24].map((q) => (
+                      <button
+                        key={q}
+                        type="button"
+                        onClick={() => setFormData((prev) => ({ ...prev, quantity: q }))}
+                        className="btn btn-xs"
+                        style={{
+                          padding: '0.22rem 0.45rem',
+                          fontSize: '0.72rem',
+                          fontWeight: Number(formData.quantity) === q ? 700 : 500,
+                          backgroundColor: Number(formData.quantity) === q ? 'rgba(56, 189, 248, 0.18)' : 'var(--bg-surface-raised)',
+                          color: Number(formData.quantity) === q ? '#38bdf8' : 'var(--text-muted)',
+                          border: Number(formData.quantity) === q ? '1px solid #38bdf8' : '1px solid var(--border-subtle)',
+                          borderRadius: '4px',
+                          cursor: 'pointer',
+                        }}
+                      >
+                        {q} nos
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              </div>
+
               {/* Specific Subtype */}
               <div className="form-group">
                 <label className="form-label">
@@ -868,7 +1399,8 @@ export default function Addasset({
                   className="form-select"
                   required
                 >
-                  {currentCategory.popularMakes.map((m) => (
+                  <option value="">-- Select Manufacturer --</option>
+                  {(currentCategory.popularMakesByDeviceType?.[formData.deviceType] || currentCategory.popularMakes || []).map((m) => (
                     <option key={m} value={m}>
                       {m}
                     </option>
@@ -908,6 +1440,8 @@ export default function Addasset({
                       ? 'e.g. PowerEdge R750xs, DL380 Gen10'
                       : activeCategory === 'network'
                       ? 'e.g. Catalyst 2960X-24PS-L, UniFi Pro 24'
+                      : activeCategory === 'cctv'
+                      ? 'e.g. DS-2CD2143G2-I, DS-7616NI-K2/16P, WD40PURZ'
                       : activeCategory === 'printers'
                       ? 'e.g. LaserJet Pro M404dn, ZT230'
                       : 'e.g. UltraSharp U2422H, Galaxy Tab S9'
@@ -961,6 +1495,74 @@ export default function Addasset({
                 )}
               </div>
 
+              {/* Multi-Unit Serial Numbers Box */}
+              {Number(formData.quantity) > 1 && (
+                <div
+                  style={{
+                    gridColumn: '1 / -1',
+                    padding: '0.9rem 1.1rem',
+                    backgroundColor: 'rgba(56, 189, 248, 0.08)',
+                    border: '1.5px solid rgba(56, 189, 248, 0.3)',
+                    borderRadius: '8px',
+                    display: 'flex',
+                    flexDirection: 'column',
+                    gap: '0.65rem',
+                  }}
+                >
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '0.5rem' }}>
+                    <div>
+                      <span style={{ fontSize: '0.84rem', fontWeight: 800, color: '#38bdf8', display: 'flex', alignItems: 'center', gap: '0.4rem' }}>
+                        <Layers size={14} /> Multi-Asset Batch Inwarding ({formData.quantity} Units)
+                      </span>
+                      <span style={{ fontSize: '0.74rem', color: 'var(--text-muted)', marginTop: '2px', display: 'block' }}>
+                        Sequential asset tags will be generated: <strong style={{ color: '#38bdf8', fontFamily: 'monospace' }}>{calculateNextAssetTag(0)}</strong> through <strong style={{ color: '#38bdf8', fontFamily: 'monospace' }}>{calculateNextAssetTag(Number(formData.quantity) - 1)}</strong>
+                      </span>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={handleAutoFillSerials}
+                      className="btn btn-xs btn-outline"
+                      style={{ fontSize: '0.72rem', display: 'flex', alignItems: 'center', gap: '0.3rem', color: '#818cf8', borderColor: '#818cf8' }}
+                    >
+                      <Sparkles size={12} />
+                      Auto-Fill Sequential Serials
+                    </button>
+                  </div>
+
+                  <div className="form-group" style={{ margin: 0 }}>
+                    <label className="form-label" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                      <span>Paste or Enter Serial Numbers for all {formData.quantity} units (one per line, comma or tab-separated):</span>
+                      <span
+                        style={{
+                          fontSize: '0.72rem',
+                          fontWeight: 700,
+                          color: parsedSerials.length === Number(formData.quantity) ? '#34d399' : '#fbbf24',
+                          backgroundColor: parsedSerials.length === Number(formData.quantity) ? 'rgba(52, 211, 153, 0.12)' : 'rgba(251, 191, 36, 0.12)',
+                          padding: '0.1rem 0.4rem',
+                          borderRadius: '4px',
+                        }}
+                      >
+                        {parsedSerials.length} of {formData.quantity} serials provided
+                      </span>
+                    </label>
+                    <textarea
+                      name="serialList"
+                      rows={Math.min(6, Math.max(2, Math.ceil(Number(formData.quantity) / 2)))}
+                      placeholder={`e.g. Paste ${formData.quantity} barcode serials here...\nSN-001\nSN-002\nSN-003...`}
+                      value={formData.serialList}
+                      onChange={handleChange}
+                      className="form-control"
+                      style={{ fontFamily: 'monospace', fontSize: '0.78rem', lineHeight: '1.4' }}
+                    />
+                  </div>
+                  {parsedSerials.length > 0 && parsedSerials.length < Number(formData.quantity) && (
+                    <div style={{ fontSize: '0.72rem', color: '#fbbf24' }}>
+                      ℹ️ You entered {parsedSerials.length} serials. The remaining {Number(formData.quantity) - parsedSerials.length} units will be assigned sequential serial numbers automatically.
+                    </div>
+                  )}
+                </div>
+              )}
+
               {/* Plant / Facility */}
               <div className="form-group">
                 <label className="form-label">Stationed Facility / Plant</label>
@@ -970,10 +1572,7 @@ export default function Addasset({
                   onChange={handleChange}
                   className="form-select"
                 >
-                  {(locations && locations.length > 0
-                    ? locations.map((l) => (typeof l === 'object' ? l.name || l.plantName : l))
-                    : COMPANY_PLANTS
-                  ).map((p) => (
+                  {plantOptions.map((p) => (
                     <option key={p} value={p}>
                       {p}
                     </option>
@@ -990,10 +1589,7 @@ export default function Addasset({
                   onChange={handleChange}
                   className="form-select"
                 >
-                  {(departments && departments.length > 0
-                    ? departments.map((d) => (typeof d === 'object' ? d.name || d.departmentName : d))
-                    : COMPANY_DEPARTMENTS
-                  ).map((dept) => (
+                  {departmentOptions.map((dept) => (
                     <option key={dept} value={dept}>
                       {dept}
                     </option>
@@ -1042,14 +1638,20 @@ export default function Addasset({
 
                 <div className="form-group">
                   <label className="form-label">RAM Memory</label>
-                  <input
-                    type="text"
-                    name="ramSize"
-                    placeholder="e.g. 16 GB DDR4"
-                    value={formData.ramSize}
-                    onChange={handleChange}
-                    className="form-control"
-                  />
+                 <select
+  name="ramSize"
+  value={formData.ramSize}
+  onChange={handleChange}
+  className="form-control"
+>
+  <option value="">Select RAM Size</option>
+  <option value="4 GB">4 GB</option>
+  <option value="8 GB">8 GB</option>
+  <option value="12 GB">12 GB</option>
+  <option value="16 GB">16 GB</option>
+  <option value="24 GB">24 GB</option>
+  <option value="32 GB">32 GB</option>
+</select>
                 </div>
 
                 <div className="form-group">
@@ -1375,109 +1977,1038 @@ export default function Addasset({
             {/* DYNAMIC FIELDS FOR MOBILE & TABLETS */}
             {activeCategory === 'mobile' && (
               <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(240px, 1fr))', gap: '1rem' }}>
-                <div className="form-group">
-                  <label className="form-label">Display & Storage Capacity</label>
-                  <input
-                    type="text"
-                    name="screenSize"
-                    placeholder="e.g. 10.4-inch Screen, 128 GB Storage"
-                    value={formData.screenSize}
-                    onChange={handleChange}
-                    className="form-control"
-                  />
-                </div>
+                {formData.deviceType === 'Keypad Phone' ? (
+                  <>
+                    <div className="form-group">
+                      <label className="form-label">SIM Configuration</label>
+                      <select
+                        name="simType"
+                        value={formData.simType}
+                        onChange={handleChange}
+                        className="form-select"
+                      >
+                        <option value="">-- Select SIM Configuration --</option>
+                        <option value="Dual SIM (4G VoLTE + 2G)">Dual SIM (4G VoLTE + 2G)</option>
+                        <option value="Dual SIM (2G GSM)">Dual SIM (2G GSM)</option>
+                        <option value="Single SIM (4G VoLTE)">Single SIM (4G VoLTE)</option>
+                        <option value="Single SIM (2G)">Single SIM (2G)</option>
+                      </select>
+                    </div>
 
-                <div className="form-group">
-                  <label className="form-label">Mobile OS & Version</label>
-                  <input
-                    type="text"
-                    name="mobileOs"
-                    placeholder="e.g. Android 14 (Knox Managed), iPadOS 17"
-                    value={formData.mobileOs}
-                    onChange={handleChange}
-                    className="form-control"
-                  />
-                </div>
+                    <div className="form-group">
+                      <label className="form-label">Display & Keypad Form Factor</label>
+                      <input
+                        type="text"
+                        name="screenSize"
+                        placeholder="e.g. 2.4-inch QVGA Display, Physical T9 Keypad"
+                        value={formData.screenSize}
+                        onChange={handleChange}
+                        className="form-control"
+                      />
+                    </div>
 
-                <div className="form-group">
-                  <label className="form-label">IMEI / Cellular Number (if applicable)</label>
-                  <input
-                    type="text"
-                    name="imeiNumber"
-                    placeholder="e.g. 863456041234567"
-                    value={formData.imeiNumber}
-                    onChange={handleChange}
-                    className="form-control"
-                    style={{ fontFamily: 'monospace' }}
-                  />
-                </div>
+                    <div className="form-group">
+                      <label className="form-label">Battery Capacity</label>
+                      <input
+                        type="text"
+                        name="batteryCapacity"
+                        placeholder="e.g. 1200 mAh Removable Li-ion"
+                        value={formData.batteryCapacity}
+                        onChange={handleChange}
+                        className="form-control"
+                      />
+                    </div>
+
+                    <div className="form-group">
+                      <label className="form-label">Primary IMEI (SIM 1) <span style={{ color: '#f87171' }}>*</span></label>
+                      <input
+                        type="text"
+                        name="imeiNumber"
+                        placeholder="e.g. 356789012345678"
+                        value={formData.imeiNumber}
+                        onChange={handleChange}
+                        className="form-control"
+                        style={{ fontFamily: 'monospace' }}
+                      />
+                    </div>
+
+                    <div className="form-group">
+                      <label className="form-label">Secondary IMEI (SIM 2 - Dual SIM)</label>
+                      <input
+                        type="text"
+                        name="imeiNumber2"
+                        placeholder="e.g. 356789012345679"
+                        value={formData.imeiNumber2}
+                        onChange={handleChange}
+                        className="form-control"
+                        style={{ fontFamily: 'monospace' }}
+                      />
+                    </div>
+
+                    <div className="form-group">
+                      <label className="form-label">Included Accessories</label>
+                      <input
+                        type="text"
+                        name="accessories"
+                        placeholder="e.g. Charger Adapter, Removable Battery, Earphones"
+                        value={formData.accessories}
+                        onChange={handleChange}
+                        className="form-control"
+                      />
+                    </div>
+                  </>
+                ) : (
+                  <>
+                    <div className="form-group">
+                      <label className="form-label">Display & Storage Capacity</label>
+                      <input
+                        type="text"
+                        name="screenSize"
+                        placeholder="e.g. 6.5-inch FHD+, 128 GB Storage"
+                        value={formData.screenSize}
+                        onChange={handleChange}
+                        className="form-control"
+                      />
+                    </div>
+
+                    <div className="form-group">
+                      <label className="form-label">Mobile OS & Version</label>
+                      <input
+                        type="text"
+                        name="mobileOs"
+                        placeholder="e.g. Android 14 (Knox Managed), iPadOS 17"
+                        value={formData.mobileOs}
+                        onChange={handleChange}
+                        className="form-control"
+                      />
+                    </div>
+
+                    <div className="form-group">
+                      <label className="form-label">Primary IMEI / Cellular Number</label>
+                      <input
+                        type="text"
+                        name="imeiNumber"
+                        placeholder="e.g. 863456041234567"
+                        value={formData.imeiNumber}
+                        onChange={handleChange}
+                        className="form-control"
+                        style={{ fontFamily: 'monospace' }}
+                      />
+                    </div>
+
+                    <div className="form-group">
+                      <label className="form-label">Secondary IMEI / eSIM (Optional)</label>
+                      <input
+                        type="text"
+                        name="imeiNumber2"
+                        placeholder="e.g. 863456041234568"
+                        value={formData.imeiNumber2}
+                        onChange={handleChange}
+                        className="form-control"
+                        style={{ fontFamily: 'monospace' }}
+                      />
+                    </div>
+                  </>
+                )}
               </div>
             )}
 
             {/* DYNAMIC FIELDS FOR POWER & INFRASTRUCTURE */}
             {activeCategory === 'power' && (
               <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(240px, 1fr))', gap: '1rem' }}>
-                <div className="form-group">
-                  <label className="form-label">UPS Capacity / VA Rating</label>
-                  <input
-                    type="text"
-                    name="upsCapacity"
-                    placeholder="e.g. 1000 VA / 600W Pure Sine Wave, 3KVA Online"
-                    value={formData.upsCapacity}
-                    onChange={handleChange}
-                    className="form-control"
-                  />
-                </div>
+                {/* 1. STANDALONE BATTERY */}
+                {(formData.deviceType === 'UPS / Inverter Battery' || (formData.deviceType?.toLowerCase().includes('battery') && !formData.deviceType?.toLowerCase().includes('bank') && !formData.deviceType?.toLowerCase().includes('rack'))) && (
+                  <>
+                    <div className="form-group">
+                      <label className="form-label">Battery Capacity (Ah Rating)</label>
+                      <select
+                        name="batteryAh"
+                        value={formData.batteryAh}
+                        onChange={handleChange}
+                        className="form-select"
+                      >
+                        <option value="">-- Select Battery Ah Rating --</option>
+                        <option value="150 Ah Tall Tubular">150 Ah Tall Tubular (Standard Inverter)</option>
+                        <option value="200 Ah Tall Tubular">200 Ah Tall Tubular (Heavy Duty)</option>
+                        <option value="220 Ah Tall Tubular">220 Ah Tall Tubular (Extended Backup)</option>
+                        <option value="100 Ah Tall Tubular">100 Ah Tubular</option>
+                        <option value="65 Ah SMF / VRLA">65 Ah SMF / VRLA (Online UPS Bank)</option>
+                        <option value="42 Ah SMF / VRLA">42 Ah SMF / VRLA</option>
+                        <option value="26 Ah SMF / VRLA">26 Ah SMF / VRLA</option>
+                        <option value="18 Ah SMF / VRLA">18 Ah SMF / VRLA</option>
+                        <option value="12 Ah SMF / VRLA">12 Ah SMF / VRLA</option>
+                        <option value="7.2 Ah SMF / VRLA">7.2 Ah SMF (Desktop UPS Replacement)</option>
+                        <option value="Other / Custom Ah">Other / Custom Ah</option>
+                      </select>
+                    </div>
 
-                <div className="form-group">
-                  <label className="form-label">Battery Configuration</label>
-                  <input
-                    type="text"
-                    name="batteryConfig"
-                    placeholder="e.g. 2x 12V 7.2Ah Sealed Lead-Acid (Internal)"
-                    value={formData.batteryConfig}
-                    onChange={handleChange}
-                    className="form-control"
-                  />
-                </div>
+                    <div className="form-group">
+                      <label className="form-label">Nominal DC Voltage</label>
+                      <select
+                        name="batteryVoltage"
+                        value={formData.batteryVoltage}
+                        onChange={handleChange}
+                        className="form-select"
+                      >
+                        <option value="">-- Select Nominal DC Voltage --</option>
+                        <option value="12V DC">12V DC (Standard Single Unit)</option>
+                        <option value="24V DC">24V DC Unit</option>
+                        <option value="48V DC">48V DC Module</option>
+                        <option value="6V DC">6V DC Unit</option>
+                        <option value="2V DC">2V DC Industrial Cell</option>
+                      </select>
+                    </div>
 
-                <div className="form-group">
-                  <label className="form-label">Estimated Backup Runtime</label>
-                  <input
-                    type="text"
-                    name="backupRuntime"
-                    placeholder="e.g. 25-30 Minutes @ 50% Load"
-                    value={formData.backupRuntime}
-                    onChange={handleChange}
-                    className="form-control"
-                  />
-                </div>
+                    <div className="form-group">
+                      <label className="form-label">Technology & Chemistry</label>
+                      <select
+                        name="batteryChemistry"
+                        value={formData.batteryChemistry}
+                        onChange={handleChange}
+                        className="form-select"
+                      >
+                        <option value="">-- Select Technology / Chemistry --</option>
+                        <option value="Tall Tubular Lead-Acid (Deep Cycle)">Tall Tubular Lead-Acid (Deep Cycle)</option>
+                        <option value="SMF / VRLA (Sealed Maintenance Free)">SMF / VRLA (Sealed Maintenance Free)</option>
+                        <option value="Short Tubular Lead-Acid">Short Tubular Lead-Acid</option>
+                        <option value="Gel Electrolyte Deep Cycle">Gel Electrolyte Deep Cycle</option>
+                        <option value="Lithium Ferro Phosphate (LiFePO4)">Lithium Ferro Phosphate (LiFePO4)</option>
+                      </select>
+                    </div>
 
-                <div className="form-group">
-                  <label className="form-label">PDU / Output Sockets</label>
-                  <input
-                    type="text"
-                    name="pduOutlets"
-                    placeholder="e.g. 4x India 3-Pin + 2x IEC C13 Sockets"
-                    value={formData.pduOutlets}
-                    onChange={handleChange}
-                    className="form-control"
-                  />
-                </div>
+                    <div className="form-group">
+                      <label className="form-label">Pack / Bank Quantity</label>
+                      <select
+                        name="batteryPackQty"
+                        value={formData.batteryPackQty}
+                        onChange={handleChange}
+                        className="form-select"
+                      >
+                        <option value="">-- Select Pack Setup --</option>
+                        <option value="Single Battery (1 Unit)">Single Battery (1 Unit)</option>
+                        <option value="Set of 2 (24V System)">Set of 2 Batteries (24V Inverter)</option>
+                        <option value="Set of 4 (48V Bank)">Set of 4 Batteries (48V System)</option>
+                        <option value="Bank of 8 Batteries">Bank of 8 Batteries (96V Online UPS)</option>
+                        <option value="Bank of 16 Batteries">Bank of 16 Batteries (192V Online UPS)</option>
+                        <option value="Bank of 30 Batteries">Bank of 30 Batteries (360V Enterprise UPS)</option>
+                      </select>
+                    </div>
 
-                {formData.deviceType?.includes('Biometric') && (
-                  <div className="form-group">
-                    <label className="form-label">Biometric Sensor Technology</label>
-                    <input
-                      type="text"
-                      name="biometricSensor"
-                      placeholder="e.g. Optical Fingerprint + AI Face Recognition + RFID"
-                      value={formData.biometricSensor}
-                      onChange={handleChange}
-                      className="form-control"
-                    />
-                  </div>
+                    <div className="form-group">
+                      <label className="form-label">Battery Application / Purpose</label>
+                      <select
+                        name="batteryApplication"
+                        value={formData.batteryApplication}
+                        onChange={handleChange}
+                        className="form-select"
+                      >
+                        <option value="">-- Select Application --</option>
+                        <option value="Inverter / Office Power Backup">Inverter / Office Power Backup</option>
+                        <option value="Online UPS High-Rate Bank">Online UPS High-Rate Bank</option>
+                        <option value="Server Room Central Power">Server Room Central Power</option>
+                        <option value="Solar Energy Storage">Solar Energy Storage</option>
+                        <option value="EPABX / Fire Alarm Backup">EPABX / Fire Alarm Backup</option>
+                      </select>
+                    </div>
+
+                    <div className="form-group">
+                      <label className="form-label">Included Battery Accessories</label>
+                      <input
+                        type="text"
+                        name="accessories"
+                        placeholder="e.g. Connecting Leads, Petroleum Jelly, Float Indicators"
+                        value={formData.accessories}
+                        onChange={handleChange}
+                        className="form-control"
+                      />
+                    </div>
+                  </>
                 )}
+
+                {/* 2. BATTERY BANK / RACK */}
+                {(formData.deviceType === 'Battery Bank / Rack' || formData.deviceType?.toLowerCase().includes('bank') || (formData.deviceType?.toLowerCase().includes('rack') && activeCategory === 'power')) && (
+                  <>
+                    <div className="form-group">
+                      <label className="form-label">Rack / Enclosure Type</label>
+                      <select
+                        name="rackEnclosureType"
+                        value={formData.rackEnclosureType}
+                        onChange={handleChange}
+                        className="form-select"
+                      >
+                        <option value="">-- Select Enclosure Type --</option>
+                        <option value="Open Metal Rack (2-Tier)">Open Metal Rack (2-Tier)</option>
+                        <option value="Open Metal Rack (3/4-Tier Heavy Duty)">Open Metal Rack (3/4-Tier Heavy Duty)</option>
+                        <option value="Enclosed Steel Battery Cabinet (with Lockable Door)">Enclosed Steel Battery Cabinet (with Lockable Door)</option>
+                        <option value="Single Battery Trolley (Plastic / MS)">Single Battery Trolley (Plastic / MS)</option>
+                        <option value="Double Battery Inverter Trolley">Double Battery Inverter Trolley</option>
+                      </select>
+                    </div>
+
+                    <div className="form-group">
+                      <label className="form-label">Battery Holding Slots</label>
+                      <select
+                        name="rackHoldingSlots"
+                        value={formData.rackHoldingSlots}
+                        onChange={handleChange}
+                        className="form-select"
+                      >
+                        <option value="">-- Select Capacity --</option>
+                        <option value="Holds 1-2 Batteries">Holds 1-2 Batteries (Inverter Setup)</option>
+                        <option value="Holds 4 Batteries (48V Bank)">Holds 4 Batteries (48V Bank)</option>
+                        <option value="Holds 8 Batteries (96V Bank)">Holds 8 Batteries (96V Bank)</option>
+                        <option value="Holds 16 Batteries (192V Bank)">Holds 16 Batteries (192V Online UPS)</option>
+                        <option value="Holds 30-32 Batteries (360V/384V Bank)">Holds 30-32 Batteries (360V/384V Enterprise UPS)</option>
+                      </select>
+                    </div>
+
+                    <div className="form-group">
+                      <label className="form-label">DC Bus Voltage</label>
+                      <select
+                        name="rackDcVoltage"
+                        value={formData.rackDcVoltage}
+                        onChange={handleChange}
+                        className="form-select"
+                      >
+                        <option value="">-- Select DC Bus Voltage --</option>
+                        <option value="12V / 24V DC">12V / 24V DC</option>
+                        <option value="48V DC">48V DC</option>
+                        <option value="96V DC">96V DC</option>
+                        <option value="192V DC">192V DC</option>
+                        <option value="240V DC">240V DC</option>
+                        <option value="360V / 384V DC">360V / 384V DC</option>
+                      </select>
+                    </div>
+
+                    <div className="form-group">
+                      <label className="form-label">DC Circuit Breaker / Isolator</label>
+                      <select
+                        name="rackBreakerRating"
+                        value={formData.rackBreakerRating}
+                        onChange={handleChange}
+                        className="form-select"
+                      >
+                        <option value="">-- Select DC Protection --</option>
+                        <option value="32A DC MCB Isolator">32A DC MCB Isolator</option>
+                        <option value="63A DC MCB Isolator">63A DC MCB Isolator</option>
+                        <option value="100A DC MCCB Circuit Breaker">100A DC MCCB Circuit Breaker</option>
+                        <option value="125A DC MCCB Circuit Breaker">125A DC MCCB Circuit Breaker</option>
+                        <option value="160A / 250A Industrial DC Disconnect">160A / 250A Industrial DC Disconnect</option>
+                        <option value="None / Direct Copper Busbars">None / Direct Copper Busbars</option>
+                      </select>
+                    </div>
+
+                    <div className="form-group" style={{ gridColumn: '1 / -1' }}>
+                      <label className="form-label">Rack Hardware & Accessories</label>
+                      <input
+                        type="text"
+                        name="accessories"
+                        placeholder="e.g. Copper Busbars, Interlink Leads, Acid Trays, Heavy Castor Wheels"
+                        value={formData.accessories}
+                        onChange={handleChange}
+                        className="form-control"
+                      />
+                    </div>
+                  </>
+                )}
+
+                {/* 3. PDU / POWER DISTRIBUTION */}
+                {(formData.deviceType === 'PDU / Power Distribution' || formData.deviceType?.toLowerCase().includes('pdu')) && (
+                  <>
+                    <div className="form-group">
+                      <label className="form-label">PDU Type & Technology</label>
+                      <select
+                        name="pduType"
+                        value={formData.pduType}
+                        onChange={handleChange}
+                        className="form-select"
+                      >
+                        <option value="">-- Select PDU Technology --</option>
+                        <option value="Basic PDU (Standard Distribution)">Basic PDU (Standard Distribution)</option>
+                        <option value="Metered PDU (Digital LED Ammeter)">Metered PDU (Digital LED Ammeter)</option>
+                        <option value="Monitored PDU (IP Network SNMP/Web Managed)">Monitored PDU (IP Network SNMP/Web Managed)</option>
+                        <option value="Switched / Smart PDU (Remote Web Outlet Reboot)">Switched / Smart PDU (Remote Web Outlet Reboot)</option>
+                        <option value="Automatic Transfer Switch (ATS Dual-Input PDU)">Automatic Transfer Switch (ATS Dual-Input PDU)</option>
+                      </select>
+                    </div>
+
+                    <div className="form-group">
+                      <label className="form-label">Input Power & Amperage</label>
+                      <select
+                        name="pduInputCurrent"
+                        value={formData.pduInputCurrent}
+                        onChange={handleChange}
+                        className="form-select"
+                      >
+                        <option value="">-- Select Input Current & Phase --</option>
+                        <option value="16A Single Phase (230V - Standard Server Rack)">16A Single Phase (230V - Standard Server Rack)</option>
+                        <option value="32A Single Phase (230V - High Density Rack)">32A Single Phase (230V - High Density Rack)</option>
+                        <option value="10A Single Phase (Desktop / Network Rack)">10A Single Phase (Desktop / Network Rack)</option>
+                        <option value="32A Three Phase (415V - Enterprise Server Row)">32A Three Phase (415V - Enterprise Server Row)</option>
+                      </select>
+                    </div>
+
+                    <div className="form-group">
+                      <label className="form-label">Output Sockets Configuration</label>
+                      <input
+                        type="text"
+                        name="pduOutletsCount"
+                        placeholder="e.g. 8x India 3-Pin / 12x IEC C13 + 2x C19 Sockets"
+                        value={formData.pduOutletsCount}
+                        onChange={handleChange}
+                        className="form-control"
+                      />
+                    </div>
+
+                    <div className="form-group">
+                      <label className="form-label">Mounting Form Factor</label>
+                      <select
+                        name="pduMounting"
+                        value={formData.pduMounting}
+                        onChange={handleChange}
+                        className="form-select"
+                      >
+                        <option value="">-- Select Mounting --</option>
+                        <option value="1U Horizontal Rackmount (19&quot; Server Rack)">1U Horizontal Rackmount (19&quot; Server Rack)</option>
+                        <option value="2U Horizontal Rackmount">2U Horizontal Rackmount</option>
+                        <option value="0U Vertical Rackmount (Rear Upright)">0U Vertical Rackmount (Rear Upright)</option>
+                        <option value="Wall / Surface Mount">Wall / Surface Mount</option>
+                      </select>
+                    </div>
+
+                    <div className="form-group">
+                      <label className="form-label">Circuit Protection</label>
+                      <select
+                        name="pduProtection"
+                        value={formData.pduProtection}
+                        onChange={handleChange}
+                        className="form-select"
+                      >
+                        <option value="">-- Select Circuit Protection --</option>
+                        <option value="Built-in MCB / Overload Circuit Breaker">Built-in MCB / Overload Circuit Breaker</option>
+                        <option value="Surge Protection (MOV) + MCB">Surge Protection (MOV) + MCB</option>
+                        <option value="Individual Fuse per Outlet Bank">Individual Fuse per Outlet Bank</option>
+                        <option value="Standard Power Switch with Neon Indicator">Standard Power Switch with Neon Indicator</option>
+                      </select>
+                    </div>
+
+                    <div className="form-group">
+                      <label className="form-label">PDU Included Accessories</label>
+                      <input
+                        type="text"
+                        name="accessories"
+                        placeholder="e.g. 19-inch Rack Mount Brackets, Cage Nuts & Screws, Input Cord"
+                        value={formData.accessories}
+                        onChange={handleChange}
+                        className="form-control"
+                      />
+                    </div>
+                  </>
+                )}
+
+                {/* 4. VOLTAGE STABILIZER / SERVO */}
+                {(formData.deviceType === 'Voltage Stabilizer / Servo' || formData.deviceType?.toLowerCase().includes('stabilizer') || formData.deviceType?.toLowerCase().includes('servo')) && (
+                  <>
+                    <div className="form-group">
+                      <label className="form-label">Rating / Capacity (kVA)</label>
+                      <select
+                        name="stabilizerRating"
+                        value={formData.stabilizerRating}
+                        onChange={handleChange}
+                        className="form-select"
+                      >
+                        <option value="">-- Select Rating / Capacity --</option>
+                        <option value="1 kVA / 2 kVA (Equipment Dedicated)">1 kVA / 2 kVA (Equipment Dedicated)</option>
+                        <option value="3 kVA / 5 kVA (Lab / Floor)">3 kVA / 5 kVA (Lab / Floor)</option>
+                        <option value="7.5 kVA / 10 kVA (Server Room / Office)">7.5 kVA / 10 kVA (Server Room / Office)</option>
+                        <option value="15 kVA / 20 kVA (Facility Power)">15 kVA / 20 kVA (Facility Power)</option>
+                        <option value="30 kVA / 50 kVA Industrial Servo">30 kVA / 50 kVA Industrial Servo</option>
+                      </select>
+                    </div>
+
+                    <div className="form-group">
+                      <label className="form-label">Phase Configuration</label>
+                      <select
+                        name="stabilizerPhase"
+                        value={formData.stabilizerPhase}
+                        onChange={handleChange}
+                        className="form-select"
+                      >
+                        <option value="">-- Select Phase --</option>
+                        <option value="Single Phase (1:1 - 230V AC)">Single Phase (1:1 - 230V AC)</option>
+                        <option value="Three Phase Balanced (3:3 - 415V AC)">Three Phase Balanced (3:3 - 415V AC)</option>
+                        <option value="Three Phase Unbalanced (3:3 - 415V AC)">Three Phase Unbalanced (3:3 - 415V AC)</option>
+                      </select>
+                    </div>
+
+                    <div className="form-group">
+                      <label className="form-label">Input Voltage Range</label>
+                      <select
+                        name="stabilizerInputRange"
+                        value={formData.stabilizerInputRange}
+                        onChange={handleChange}
+                        className="form-select"
+                      >
+                        <option value="">-- Select Input Voltage Window --</option>
+                        <option value="160V - 260V AC (Standard Mains Range)">160V - 260V AC (Standard Mains Range)</option>
+                        <option value="140V - 280V AC (Wide Range)">140V - 280V AC (Wide Range)</option>
+                        <option value="90V - 280V AC (Ultra Wide Range)">90V - 280V AC (Ultra Wide Range)</option>
+                        <option value="300V - 460V AC (Three Phase Range)">300V - 460V AC (Three Phase Range)</option>
+                      </select>
+                    </div>
+
+                    <div className="form-group">
+                      <label className="form-label">Output Regulation Accuracy</label>
+                      <select
+                        name="stabilizerOutput"
+                        value={formData.stabilizerOutput}
+                        onChange={handleChange}
+                        className="form-select"
+                      >
+                        <option value="">-- Select Output Regulation --</option>
+                        <option value="230V AC ± 1% (Precision Servo Controlled)">230V AC ± 1% (Precision Servo Controlled)</option>
+                        <option value="230V AC ± 5% (Automatic Relay Type)">230V AC ± 5% (Automatic Relay Type)</option>
+                        <option value="415V AC ± 1% (Three Phase Servo)">415V AC ± 1% (Three Phase Servo)</option>
+                      </select>
+                    </div>
+
+                    <div className="form-group">
+                      <label className="form-label">Cooling & Construction</label>
+                      <select
+                        name="stabilizerCooling"
+                        value={formData.stabilizerCooling}
+                        onChange={handleChange}
+                        className="form-select"
+                      >
+                        <option value="">-- Select Cooling --</option>
+                        <option value="Air Cooled (Copper Wound Transformer)">Air Cooled (Copper Wound Transformer)</option>
+                        <option value="Oil Cooled (Heavy Duty Continuous Industrial)">Oil Cooled (Heavy Duty Continuous Industrial)</option>
+                      </select>
+                    </div>
+
+                    <div className="form-group">
+                      <label className="form-label">Accessories / Hardware</label>
+                      <input
+                        type="text"
+                        name="accessories"
+                        placeholder="e.g. Input/Output Terminal Blocks, Earthing Lead, Floor Stand"
+                        value={formData.accessories}
+                        onChange={handleChange}
+                        className="form-control"
+                      />
+                    </div>
+                  </>
+                )}
+
+                {/* 5. BIOMETRIC ATTENDANCE DEVICE */}
+                {(formData.deviceType === 'Biometric Attendance Device' || formData.deviceType?.toLowerCase().includes('biometric')) && (
+                  <>
+                    <div className="form-group">
+                      <label className="form-label">Authentication Modes</label>
+                      <select
+                        name="biometricAuthModes"
+                        value={formData.biometricAuthModes}
+                        onChange={handleChange}
+                        className="form-select"
+                      >
+                        <option value="">-- Select Authentication Modes --</option>
+                        <option value="Fingerprint + RFID Smart Card + PIN">Fingerprint + RFID Smart Card + PIN</option>
+                        <option value="AI Face Recognition + Fingerprint + RFID Card">AI Face Recognition + Fingerprint + RFID Card</option>
+                        <option value="AI Face Recognition + RFID Smart Card">AI Face Recognition + RFID Smart Card</option>
+                        <option value="Fingerprint Only">Fingerprint Only</option>
+                        <option value="RFID / Proximity Card Only">RFID / Proximity Card Only</option>
+                        <option value="Palm Vein / Face Recognition">Palm Vein / Face Recognition</option>
+                      </select>
+                    </div>
+
+                    <div className="form-group">
+                      <label className="form-label">User & Log Capacity</label>
+                      <select
+                        name="biometricCapacity"
+                        value={formData.biometricCapacity}
+                        onChange={handleChange}
+                        className="form-select"
+                      >
+                        <option value="">-- Select Record Capacity --</option>
+                        <option value="1,000 Faces / 3,000 Fingerprints / 100,000 Logs">1,000 Faces / 3,000 Fingerprints / 100,000 Logs</option>
+                        <option value="3,000 Fingerprints / 50,000 Logs">3,000 Fingerprints / 50,000 Logs</option>
+                        <option value="5,000 Faces / 10,000 Cards / 200,000 Logs">5,000 Faces / 10,000 Cards / 200,000 Logs</option>
+                        <option value="500 Users (Basic Branch Attendance)">500 Users (Basic Branch Attendance)</option>
+                      </select>
+                    </div>
+
+                    <div className="form-group">
+                      <label className="form-label">Communication & Network Sync</label>
+                      <select
+                        name="biometricConnectivity"
+                        value={formData.biometricConnectivity}
+                        onChange={handleChange}
+                        className="form-select"
+                      >
+                        <option value="">-- Select Communication Interface --</option>
+                        <option value="TCP/IP LAN (Ethernet) + USB Host">TCP/IP LAN (Ethernet) + USB Host</option>
+                        <option value="Wi-Fi + TCP/IP LAN + USB Host">Wi-Fi + TCP/IP LAN + USB Host</option>
+                        <option value="4G SIM Cellular + Wi-Fi + LAN (Remote Site)">4G SIM Cellular + Wi-Fi + LAN (Remote Site)</option>
+                        <option value="USB Flash Drive Offline Only">USB Flash Drive Offline Only</option>
+                      </select>
+                    </div>
+
+                    <div className="form-group">
+                      <label className="form-label">Access Control / Door Lock Control</label>
+                      <select
+                        name="biometricDoorLock"
+                        value={formData.biometricDoorLock}
+                        onChange={handleChange}
+                        className="form-select"
+                      >
+                        <option value="">-- Select Access Control --</option>
+                        <option value="Door Access Relay (Supports EM Lock, Push Button)">Door Access Relay (Supports EM Lock, Push Button)</option>
+                        <option value="Standalone Attendance Only (No Lock Relay)">Standalone Attendance Only (No Lock Relay)</option>
+                        <option value="Multi-Door Controller Interface (Wiegand In/Out)">Multi-Door Controller Interface (Wiegand In/Out)</option>
+                      </select>
+                    </div>
+
+                    <div className="form-group">
+                      <label className="form-label">Sensor Technology & Quality</label>
+                      <select
+                        name="biometricSensor"
+                        value={formData.biometricSensor}
+                        onChange={handleChange}
+                        className="form-select"
+                      >
+                        <option value="">-- Select Sensor Technology --</option>
+                        <option value="Optical Scratch-proof Fingerprint + Visible Light Face Camera">Optical Scratch-proof Fingerprint + Visible Light Face Camera</option>
+                        <option value="SilkID Live Fingerprint Sensor (Wet/Dry Finger)">SilkID Live Fingerprint Sensor (Wet/Dry Finger)</option>
+                        <option value="Outdoor Weatherproof IP65 Housing">Outdoor Weatherproof IP65 Housing</option>
+                      </select>
+                    </div>
+
+                    <div className="form-group">
+                      <label className="form-label">Included Accessories</label>
+                      <input
+                        type="text"
+                        name="accessories"
+                        placeholder="e.g. 12V Power Adapter, Wall Bracket, RFID Sample Cards"
+                        value={formData.accessories}
+                        onChange={handleChange}
+                        className="form-control"
+                      />
+                    </div>
+                  </>
+                )}
+
+                {/* 6. UPS / INVERTER (DEFAULT POWER EQUIPMENT) */}
+                {(formData.deviceType === 'UPS / Inverter' || (!formData.deviceType?.toLowerCase().includes('battery') && !formData.deviceType?.toLowerCase().includes('bank') && !formData.deviceType?.toLowerCase().includes('rack') && !formData.deviceType?.toLowerCase().includes('pdu') && !formData.deviceType?.toLowerCase().includes('stabilizer') && !formData.deviceType?.toLowerCase().includes('servo') && !formData.deviceType?.toLowerCase().includes('biometric') && !formData.deviceType?.toLowerCase().includes('adapter') && !formData.deviceType?.toLowerCase().includes('charger') && !formData.deviceType?.toLowerCase().includes('smps') && formData.deviceType !== 'Other')) && (
+                  <>
+                    <div className="form-group">
+                      <label className="form-label">UPS Capacity / VA Rating</label>
+                      <input
+                        type="text"
+                        name="upsCapacity"
+                        placeholder="e.g. 600 VA / 360W, 1000 VA, 3 kVA Online, 10 kVA Online"
+                        value={formData.upsCapacity}
+                        onChange={handleChange}
+                        className="form-control"
+                      />
+                    </div>
+
+                    <div className="form-group">
+                      <label className="form-label">UPS Topology / Technology</label>
+                      <select
+                        name="upsTopology"
+                        value={formData.upsTopology}
+                        onChange={handleChange}
+                        className="form-select"
+                      >
+                        <option value="">-- Select Topology --</option>
+                        <option value="Line-Interactive (AVR Voltage Regulation)">Line-Interactive (AVR Voltage Regulation)</option>
+                        <option value="Online Double-Conversion (Zero Transfer Time)">Online Double-Conversion (Zero Transfer Time)</option>
+                        <option value="Offline / Standby (Standard PC UPS)">Offline / Standby (Standard PC UPS)</option>
+                        <option value="Pure Sine Wave Inverter">Pure Sine Wave Inverter</option>
+                      </select>
+                    </div>
+
+                    <div className="form-group">
+                      <label className="form-label">Phase Configuration</label>
+                      <select
+                        name="upsPhase"
+                        value={formData.upsPhase}
+                        onChange={handleChange}
+                        className="form-select"
+                      >
+                        <option value="">-- Select Phase --</option>
+                        <option value="1-Phase In / 1-Phase Out (1:1 - 230V)">1-Phase In / 1-Phase Out (1:1 - 230V)</option>
+                        <option value="3-Phase In / 1-Phase Out (3:1)">3-Phase In / 1-Phase Out (3:1)</option>
+                        <option value="3-Phase In / 3-Phase Out (3:3 - 415V)">3-Phase In / 3-Phase Out (3:3 - 415V)</option>
+                      </select>
+                    </div>
+
+                    <div className="form-group">
+                      <label className="form-label">Battery Configuration & Support</label>
+                      <select
+                        name="batteryConfig"
+                        value={formData.batteryConfig}
+                        onChange={handleChange}
+                        className="form-select"
+                      >
+                        <option value="">-- Select Battery Setup --</option>
+                        <option value="Internal Sealed SMF Batteries">Internal Sealed SMF Batteries</option>
+                        <option value="External Battery Bank Supported (Tubular / SMF)">External Battery Bank Supported (Tubular / SMF)</option>
+                        <option value="Internal + External Extended Run Pack Support">Internal + External Extended Run Pack Support</option>
+                      </select>
+                    </div>
+
+                    <div className="form-group">
+                      <label className="form-label">Estimated Backup Runtime</label>
+                      <input
+                        type="text"
+                        name="backupRuntime"
+                        placeholder="e.g. 15-20 Minutes @ 70% Load"
+                        value={formData.backupRuntime}
+                        onChange={handleChange}
+                        className="form-control"
+                      />
+                    </div>
+
+                    <div className="form-group">
+                      <label className="form-label">Output Sockets / Outlets</label>
+                      <input
+                        type="text"
+                        name="pduOutlets"
+                        placeholder="e.g. 4x India 3-Pin + 2x IEC C13 Sockets"
+                        value={formData.pduOutlets}
+                        onChange={handleChange}
+                        className="form-control"
+                      />
+                    </div>
+
+                    <div className="form-group">
+                      <label className="form-label">Form Factor</label>
+                      <select
+                        name="upsFormFactor"
+                        value={formData.upsFormFactor}
+                        onChange={handleChange}
+                        className="form-select"
+                      >
+                        <option value="">-- Select Form Factor --</option>
+                        <option value="Tower">Tower</option>
+                        <option value="1U / 2U Rackmount">1U / 2U Rackmount</option>
+                        <option value="Rack / Tower Convertible">Rack / Tower Convertible</option>
+                        <option value="Wall Mounted">Wall Mounted</option>
+                      </select>
+                    </div>
+
+                    <div className="form-group">
+                      <label className="form-label">Included Accessories</label>
+                      <input
+                        type="text"
+                        name="accessories"
+                        placeholder="e.g. Input Power Cord, Output Cords, Battery Link Cable"
+                        value={formData.accessories}
+                        onChange={handleChange}
+                        className="form-control"
+                      />
+                    </div>
+                  </>
+                )}
+
+                {/* 7. POWER ADAPTER / SMPS / CHARGER */}
+                {(formData.deviceType === 'Power Adapter / SMPS / Charger' || formData.deviceType?.toLowerCase().includes('adapter') || formData.deviceType?.toLowerCase().includes('charger') || formData.deviceType?.toLowerCase().includes('smps')) && (
+                  <>
+                    <div className="form-group" style={{ gridColumn: '1 / -1' }}>
+                      <label className="form-label">Adapter Type & Power Rating</label>
+                      <input
+                        type="text"
+                        name="deviceSpecs"
+                        placeholder="e.g. 65W USB-C PD 3.0 / 19.5V 3.33A 65W / 12V 5A CCTV SMPS / 24V PoE Injector"
+                        value={formData.deviceSpecs}
+                        onChange={handleChange}
+                        className="form-control"
+                      />
+                    </div>
+
+                    <div className="form-group">
+                      <label className="form-label">Connector / Pin Type</label>
+                      <input
+                        type="text"
+                        name="connectivityPorts"
+                        placeholder="e.g. Type-C, 4.5mm Blue Pin, 7.4mm Barrel, DC Jack 5.5x2.1mm"
+                        value={formData.connectivityPorts}
+                        onChange={handleChange}
+                        className="form-control"
+                      />
+                    </div>
+
+                    <div className="form-group">
+                      <label className="form-label">Included Accessories / Cables</label>
+                      <input
+                        type="text"
+                        name="accessories"
+                        placeholder="e.g. 3-Pin AC Power Cord, Detachable Cable, Box"
+                        value={formData.accessories}
+                        onChange={handleChange}
+                        className="form-control"
+                      />
+                    </div>
+                  </>
+                )}
+
+                {/* 7. OTHER POWER HARDWARE */}
+                {formData.deviceType === 'Other' && (
+                  <>
+                    <div className="form-group">
+                      <label className="form-label">Power Equipment Type / Function</label>
+                      <input
+                        type="text"
+                        name="otherPowerType"
+                        placeholder="e.g. Solar Inverter, Isolation Transformer, APFC Panel"
+                        value={formData.otherPowerType}
+                        onChange={handleChange}
+                        className="form-control"
+                      />
+                    </div>
+
+                    <div className="form-group">
+                      <label className="form-label">Power Rating & Specifications</label>
+                      <input
+                        type="text"
+                        name="otherPowerRating"
+                        placeholder="e.g. 5 kVA 415V / 230V 50Hz, 48V DC"
+                        value={formData.otherPowerRating}
+                        onChange={handleChange}
+                        className="form-control"
+                      />
+                    </div>
+
+                    <div className="form-group" style={{ gridColumn: '1 / -1' }}>
+                      <label className="form-label">Accessories & Connectivity</label>
+                      <input
+                        type="text"
+                        name="accessories"
+                        placeholder="e.g. Power Cables, Connection Terminals, Mounting Brackets"
+                        value={formData.accessories}
+                        onChange={handleChange}
+                        className="form-control"
+                      />
+                    </div>
+                  </>
+                )}
+              </div>
+            )}
+
+            {/* DYNAMIC FIELDS FOR CCTV & SURVEILLANCE */}
+            {activeCategory === 'cctv' && (
+              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(240px, 1fr))', gap: '1rem' }}>
+                {(formData.deviceType === 'IP Camera' || formData.deviceType === 'CCTV Camera' || !['NVR', 'DVR', 'PoE Switch', 'Surveillance HDD', 'CCTV Monitor'].includes(formData.deviceType)) && (
+                  <>
+                    <div className="form-group">
+                      <label className="form-label">Sensor Resolution</label>
+                      <select
+                        name="cctvResolution"
+                        value={formData.cctvResolution}
+                        onChange={handleChange}
+                        className="form-select"
+                      >
+                        <option value="">-- Select Sensor Resolution --</option>
+                        <option value="2 MP (1080p)">2 MP (1080p Full HD)</option>
+                        <option value="4 MP (2K Quad HD)">4 MP (2K Quad HD)</option>
+                        <option value="5 MP">5 MP Ultra HD</option>
+                        <option value="8 MP (4K UHD)">8 MP (4K UHD)</option>
+                      </select>
+                    </div>
+
+                    <div className="form-group">
+                      <label className="form-label">Camera Form Factor / Housing</label>
+                      <select
+                        name="cameraHousing"
+                        value={formData.cameraHousing}
+                        onChange={handleChange}
+                        className="form-select"
+                      >
+                        <option value="">-- Select Camera Housing --</option>
+                        <option value="Dome (Indoor)">Dome (Indoor Ceilings)</option>
+                        <option value="Bullet (Outdoor IP67 Weatherproof)">Bullet (Outdoor IP67 Weatherproof)</option>
+                        <option value="PTZ Speed Dome (Pan-Tilt-Zoom)">PTZ Speed Dome (Pan-Tilt-Zoom)</option>
+                        <option value="Turret Eyeball Camera">Turret Eyeball Camera</option>
+                      </select>
+                    </div>
+
+                    <div className="form-group">
+                      <label className="form-label">Power Source & Night Vision</label>
+                      <input
+                        type="text"
+                        name="cctvPoePorts"
+                        placeholder="e.g. PoE (802.3af), IR 30m / ColorVu Night Vision"
+                        value={formData.cctvPoePorts}
+                        onChange={handleChange}
+                        className="form-control"
+                      />
+                    </div>
+                  </>
+                )}
+
+                {(formData.deviceType === 'NVR' || formData.deviceType === 'DVR') && (
+                  <>
+                    <div className="form-group">
+                      <label className="form-label">Video Channels</label>
+                      <select
+                        name="cctvChannels"
+                        value={formData.cctvChannels}
+                        onChange={handleChange}
+                        className="form-select"
+                      >
+                        <option value="">-- Select Channels --</option>
+                        <option value="4 Channels">4 Channels</option>
+                        <option value="8 Channels">8 Channels</option>
+                        <option value="16 Channels">16 Channels</option>
+                        <option value="32 Channels">32 Channels</option>
+                        <option value="64 Channels">64 Channels</option>
+                      </select>
+                    </div>
+
+                    <div className="form-group">
+                      <label className="form-label">SATA HDD Bays</label>
+                      <select
+                        name="cctvStorageBays"
+                        value={formData.cctvStorageBays}
+                        onChange={handleChange}
+                        className="form-select"
+                      >
+                        <option value="">-- Select SATA HDD Bays --</option>
+                        <option value="1 SATA Bay (Up to 8TB)">1 SATA Bay (Up to 8TB)</option>
+                        <option value="2 SATA Bays (Up to 16TB)">2 SATA Bays (Up to 16TB)</option>
+                        <option value="4 SATA Bays (Up to 32TB)">4 SATA Bays (Up to 32TB)</option>
+                        <option value="8 SATA Bays (Up to 64TB)">8 SATA Bays (Up to 64TB)</option>
+                      </select>
+                    </div>
+
+                    <div className="form-group">
+                      <label className="form-label">Built-in PoE Ports / Power</label>
+                      <input
+                        type="text"
+                        name="cctvPoePorts"
+                        placeholder="e.g. 16x PoE Ports (Plug & Play) / Non-PoE"
+                        value={formData.cctvPoePorts}
+                        onChange={handleChange}
+                        className="form-control"
+                      />
+                    </div>
+
+                    <div className="form-group">
+                      <label className="form-label">Installed Surveillance Storage</label>
+                      <input
+                        type="text"
+                        name="cctvHddCapacity"
+                        placeholder="e.g. 2x 4TB WD Purple Surveillance HDD"
+                        value={formData.cctvHddCapacity}
+                        onChange={handleChange}
+                        className="form-control"
+                      />
+                    </div>
+                  </>
+                )}
+
+                {(formData.deviceType?.includes('HDD') || formData.deviceType?.includes('Storage')) && (
+                  <>
+                    <div className="form-group">
+                      <label className="form-label">Storage Capacity</label>
+                      <select
+                        name="cctvHddCapacity"
+                        value={formData.cctvHddCapacity}
+                        onChange={handleChange}
+                        className="form-select"
+                      >
+                        <option value="">-- Select Drive Capacity --</option>
+                        <option value="1 TB Surveillance HDD">1 TB Surveillance HDD</option>
+                        <option value="2 TB Surveillance HDD">2 TB Surveillance HDD</option>
+                        <option value="4 TB Surveillance HDD">4 TB Surveillance HDD</option>
+                        <option value="6 TB Surveillance HDD">6 TB Surveillance HDD</option>
+                        <option value="8 TB Surveillance HDD">8 TB Surveillance HDD</option>
+                        <option value="10 TB Surveillance HDD">10 TB Surveillance HDD</option>
+                      </select>
+                    </div>
+
+                    <div className="form-group">
+                      <label className="form-label">Drive Series & Form Factor</label>
+                      <input
+                        type="text"
+                        name="cctvStorageBays"
+                        placeholder="e.g. 3.5-inch SATA 6Gb/s, 5400 RPM, 64MB Cache"
+                        value={formData.cctvStorageBays}
+                        onChange={handleChange}
+                        className="form-control"
+                      />
+                    </div>
+                  </>
+                )}
+
+                {(formData.deviceType?.includes('PoE') || formData.deviceType?.includes('Switch')) && (
+                  <>
+                    <div className="form-group">
+                      <label className="form-label">PoE Ports & Budget</label>
+                      <input
+                        type="text"
+                        name="portConfig"
+                        placeholder="e.g. 8-Port Gigabit PoE+ (120W Budget) + 2x Uplink"
+                        value={formData.portConfig}
+                        onChange={handleChange}
+                        className="form-control"
+                      />
+                    </div>
+
+                    <div className="form-group">
+                      <label className="form-label">PoE Standard & Speed</label>
+                      <input
+                        type="text"
+                        name="networkRole"
+                        placeholder="e.g. IEEE 802.3af/at PoE+, 10/100/1000 Mbps"
+                        value={formData.networkRole}
+                        onChange={handleChange}
+                        className="form-control"
+                      />
+                    </div>
+                  </>
+                )}
+
+                {formData.deviceType === 'CCTV Monitor' && (
+                  <>
+                    <div className="form-group">
+                      <label className="form-label">Screen Size & Resolution</label>
+                      <input
+                        type="text"
+                        name="screenSize"
+                        placeholder="e.g. 32 Inch LED 1080p Full HD"
+                        value={formData.screenSize}
+                        onChange={handleChange}
+                        className="form-control"
+                      />
+                    </div>
+
+                    <div className="form-group">
+                      <label className="form-label">Display Ports / Inputs</label>
+                      <input
+                        type="text"
+                        name="videoPorts"
+                        placeholder="e.g. HDMI, VGA, BNC Video In"
+                        value={formData.videoPorts}
+                        onChange={handleChange}
+                        className="form-control"
+                      />
+                    </div>
+                  </>
+                )}
+
+                <div className="form-group" style={{ gridColumn: '1 / -1' }}>
+                  <label className="form-label">Included CCTV Materials & Accessories</label>
+                  <input
+                    type="text"
+                    name="accessories"
+                    placeholder="e.g. Power Adapter, RJ45 Waterproof Cap, Mounting Screws, BNC Connectors, Patch Cord"
+                    value={formData.accessories}
+                    onChange={handleChange}
+                    className="form-control"
+                  />
+                </div>
               </div>
             )}
 
@@ -1489,7 +3020,15 @@ export default function Addasset({
                   <textarea
                     name="deviceSpecs"
                     rows={2}
-                    placeholder="Describe technical specs, resolution, audio/mic array, interface standards..."
+                    placeholder={
+                      formData.deviceType?.toLowerCase().includes('adapter') || formData.deviceType?.toLowerCase().includes('charger')
+                        ? "e.g. 65W USB-C Power Delivery 3.0 / 19.5V 3.33A 65W Blue Pin / 45W MagSafe"
+                        : formData.deviceType?.toLowerCase().includes('hub')
+                        ? "e.g. 7-in-1 Dual HDMI 4K@60Hz, 100W PD Pass-through, 3x USB 3.0, SD Card Reader"
+                        : formData.deviceType?.toLowerCase().includes('display')
+                        ? "e.g. Active HDMI to VGA Converter with Audio / Type-C to DisplayPort 4K 60Hz"
+                        : "Describe technical specs, wattage, resolution, audio/mic array, interface standards..."
+                    }
                     value={formData.deviceSpecs}
                     onChange={handleChange}
                     className="form-control"
@@ -1497,11 +3036,15 @@ export default function Addasset({
                 </div>
 
                 <div className="form-group">
-                  <label className="form-label">Connectivity & Ports</label>
+                  <label className="form-label">Connectivity, Ports & Connector Type</label>
                   <input
                     type="text"
                     name="connectivityPorts"
-                    placeholder="e.g. USB-C 3.2, HDMI 2.0, Bluetooth 5.2"
+                    placeholder={
+                      formData.deviceType?.toLowerCase().includes('adapter') || formData.deviceType?.toLowerCase().includes('charger')
+                        ? "e.g. USB Type-C, 4.5mm Blue Pin, 7.4mm Barrel, DC Jack 5.5x2.1mm"
+                        : "e.g. USB-C 3.2, HDMI 2.0, DisplayPort 1.4, Bluetooth 5.2"
+                    }
                     value={formData.connectivityPorts}
                     onChange={handleChange}
                     className="form-control"
@@ -1509,11 +3052,11 @@ export default function Addasset({
                 </div>
 
                 <div className="form-group">
-                  <label className="form-label">Included Accessories</label>
+                  <label className="form-label">Included Accessories & Cables</label>
                   <input
                     type="text"
                     name="accessories"
-                    placeholder="e.g. Power adapter, USB cables, Remote control"
+                    placeholder="e.g. 3-Pin Power Cable, USB-C to C Cable, Carrying Pouch"
                     value={formData.accessories}
                     onChange={handleChange}
                     className="form-control"
@@ -1830,8 +3373,9 @@ export default function Addasset({
                     <div className="form-group">
                       <label className="form-label">Department</label>
                       <select
+                        name="department"
                         value={formData.department}
-                        onChange={(e) => setFormData({ ...formData, department: e.target.value })}
+                        onChange={handleChange}
                         className="form-select"
                       >
                         {COMPANY_DEPARTMENTS.map((dept) => (
@@ -2091,7 +3635,7 @@ export default function Addasset({
               ) : (
                 <>
                   <Check size={16} />
-                  Confirm & Inward Asset
+                  {Number(formData.quantity) > 1 ? `Confirm & Inward ${formData.quantity} Assets (Batch)` : 'Confirm & Inward Asset'}
                 </>
               )}
             </button>
@@ -2155,13 +3699,19 @@ export default function Addasset({
               }}
             >
               <div style={{ display: 'flex', justifyContent: 'space-between' }}>
-                <span style={{ color: 'var(--text-muted)' }}>Asset Tag:</span>
-                <strong style={{ color: '#38bdf8', fontFamily: 'monospace' }}>{formData.assetNo || 'Auto'}</strong>
+                <span style={{ color: 'var(--text-muted)' }}>Asset Tag(s):</span>
+                <strong style={{ color: '#38bdf8', fontFamily: 'monospace' }}>
+                  {Number(formData.quantity) > 1
+                    ? `${calculateNextAssetTag(0)} — ${calculateNextAssetTag(Number(formData.quantity) - 1)} (${formData.quantity} Units)`
+                    : (formData.assetNo || 'Auto')}
+                </strong>
               </div>
               <div style={{ display: 'flex', justifyContent: 'space-between' }}>
                 <span style={{ color: 'var(--text-muted)' }}>Serial (S/N):</span>
                 <strong style={{ color: 'var(--text-primary)', fontFamily: 'monospace' }}>
-                  {formData.sr || 'Pending S/N'}
+                  {Number(formData.quantity) > 1
+                    ? (parsedSerials.length > 0 ? `${parsedSerials.length} serials provided` : `${formData.quantity} sequential serials`)
+                    : (formData.sr || 'Pending S/N')}
                 </strong>
               </div>
               <div style={{ display: 'flex', justifyContent: 'space-between' }}>
@@ -2206,6 +3756,11 @@ export default function Addasset({
                     {formData.portConfig}
                   </span>
                 )}
+                {activeCategory === 'cctv' && (
+                  <span style={{ color: 'var(--text-secondary)' }}>
+                    {formData.deviceType} • {formData.cctvChannels || formData.cctvResolution || formData.cctvHddCapacity || formData.portConfig}
+                  </span>
+                )}
                 {activeCategory === 'printers' && (
                   <span style={{ color: 'var(--text-secondary)' }}>
                     {formData.printTechnology}
@@ -2218,12 +3773,14 @@ export default function Addasset({
                 )}
                 {activeCategory === 'mobile' && (
                   <span style={{ color: 'var(--text-secondary)' }}>
-                    {formData.mobileOs}
+                    {formData.deviceType} • {formData.deviceType === 'Keypad Phone' ? `${formData.simType} • ${formData.screenSize}` : formData.mobileOs}
                   </span>
                 )}
                 {activeCategory === 'power' && (
                   <span style={{ color: 'var(--text-secondary)' }}>
-                    {formData.upsCapacity} • {formData.backupRuntime}
+                    {formData.deviceType?.toLowerCase().includes('battery')
+                      ? `${formData.batteryAh} • ${formData.batteryVoltage} (${formData.batteryChemistry})`
+                      : `${formData.upsCapacity} • ${formData.backupRuntime}`}
                   </span>
                 )}
                 {activeCategory === 'other' && (
@@ -2296,9 +3853,10 @@ export default function Addasset({
             <div style={{ display: 'flex', flexDirection: 'column', gap: '0.75rem', fontSize: '0.82rem' }}>
               <div style={{ padding: '0.75rem', backgroundColor: 'var(--bg-surface-raised)', borderRadius: '6px' }}>
                 <strong style={{ color: '#818cf8', display: 'block', marginBottom: '0.25rem' }}>1. Hardware Identification</strong>
-                <div><strong>Asset Tag:</strong> {formData.assetNo}</div>
+                <div><strong>Inward Quantity:</strong> <span style={{ color: '#38bdf8', fontWeight: 700 }}>{formData.quantity} Nos</span> {Number(formData.quantity) > 1 ? `(${calculateNextAssetTag(0)} to ${calculateNextAssetTag(Number(formData.quantity) - 1)})` : ''}</div>
+                <div><strong>Asset Tag:</strong> {Number(formData.quantity) > 1 ? `${calculateNextAssetTag(0)} — ${calculateNextAssetTag(Number(formData.quantity) - 1)}` : formData.assetNo}</div>
                 <div><strong>Make & Model:</strong> {(formData.make === 'Other' ? formData.customMake : formData.make) || 'Generic'} {formData.model}</div>
-                <div><strong>Serial (S/N):</strong> {formData.sr}</div>
+                <div><strong>Serial (S/N):</strong> {Number(formData.quantity) > 1 ? (parsedSerials.length > 0 ? `${parsedSerials.length} serials provided` : `Auto-generating for ${formData.quantity} units`) : (formData.sr || 'Auto')}</div>
                 <div><strong>Facility & Department:</strong> {formData.plant} • {formData.department}</div>
               </div>
 
@@ -2314,8 +3872,35 @@ export default function Addasset({
                 {activeCategory === 'network' && (
                   <div><strong>Config:</strong> {formData.portConfig} • {formData.networkRole}</div>
                 )}
+                {activeCategory === 'cctv' && (
+                  <div><strong>CCTV Config:</strong> {formData.deviceType} • {formData.cctvResolution || formData.cctvChannels || formData.cctvHddCapacity} • {formData.cctvPoePorts || formData.cameraHousing}</div>
+                )}
                 {activeCategory === 'power' && (
-                  <div><strong>Capacity:</strong> {formData.upsCapacity} • {formData.backupRuntime}</div>
+                  <div>
+                    <strong>Power Specs:</strong>{' '}
+                    {(() => {
+                      const dt = (formData.deviceType || '').toLowerCase();
+                      if (dt.includes('battery') && !dt.includes('bank') && !dt.includes('rack')) {
+                        return `${formData.deviceType} • ${[formData.batteryAh, formData.batteryVoltage, formData.batteryChemistry, formData.batteryPackQty].filter(Boolean).join(' • ')}`;
+                      }
+                      if (dt.includes('bank') || dt.includes('rack')) {
+                        return `${formData.deviceType} • ${[formData.rackEnclosureType, formData.rackHoldingSlots, formData.rackDcVoltage, formData.rackBreakerRating].filter(Boolean).join(' • ')}`;
+                      }
+                      if (dt.includes('pdu')) {
+                        return `${formData.deviceType} • ${[formData.pduType, formData.pduInputCurrent, formData.pduOutletsCount, formData.pduMounting].filter(Boolean).join(' • ')}`;
+                      }
+                      if (dt.includes('stabilizer') || dt.includes('servo')) {
+                        return `${formData.deviceType} • ${[formData.stabilizerRating, formData.stabilizerPhase, formData.stabilizerInputRange, formData.stabilizerCooling].filter(Boolean).join(' • ')}`;
+                      }
+                      if (dt.includes('biometric')) {
+                        return `${formData.deviceType} • ${[formData.biometricAuthModes, formData.biometricCapacity, formData.biometricConnectivity, formData.biometricDoorLock].filter(Boolean).join(' • ')}`;
+                      }
+                      return `${formData.deviceType} • ${[formData.upsCapacity, formData.upsTopology, formData.backupRuntime].filter(Boolean).join(' • ')}`;
+                    })()}
+                  </div>
+                )}
+                {activeCategory === 'mobile' && (
+                  <div><strong>Mobile Specs:</strong> {formData.deviceType} • {formData.deviceType === 'Keypad Phone' ? `${formData.simType} • Battery: ${formData.batteryCapacity}` : formData.mobileOs} {formData.imeiNumber ? `• IMEI: ${formData.imeiNumber}` : ''}</div>
                 )}
                 {formData.peripheralsList && formData.peripheralsList.length > 0 && (
                   <div style={{ marginTop: '0.35rem', color: '#a5b4fc' }}>
@@ -2358,12 +3943,20 @@ export default function Addasset({
                 disabled={submitting}
                 style={{ fontWeight: 700 }}
               >
-                {submitting ? 'Recording...' : 'Confirm & Inward Asset'}
+                {submitting ? 'Recording...' : Number(formData.quantity) > 1 ? `Confirm & Inward ${formData.quantity} Assets` : 'Confirm & Inward Asset'}
               </button>
             </div>
           </div>
         </div>
       )}
+      {/* Bulk Inward / Spreadsheet Ingestion Modal */}
+      <BulkImportExportModal
+        isOpen={showBulkModal}
+        onClose={() => setShowBulkModal(false)}
+        onImportSuccess={() => {
+          if (onAssetCreated) onAssetCreated();
+        }}
+      />
     </div>
   );
 }

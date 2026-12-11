@@ -1,23 +1,11 @@
 import {
   Asset,
-  User,
   Employee,
-  Department,
-  Location,
   Vendor,
   Software,
-  NetworkDevice,
   Maintenance,
-  AuditLog,
-  Notification,
-  PurchaseOrder,
-  Invoice,
-  MasterSetting,
-  Inward,
-  Transfer,
 } from '../models/Asset.js';
-import { isDBConnected } from '../config/db.js';
-import { recordAuditLog, calculateDiff, sanitizeData } from '../utils/auditService.js';
+import { recordAuditLog } from '../utils/auditService.js';
 
 // ==========================================
 // MAINTENANCECONTROLLER
@@ -103,9 +91,27 @@ export const createMaintenance = async (req, res) => {
       vendor,
       repairType,
       actorName,
+      isOutsideRepair,
+      poNumber,
+      poAttachment,
     } = req.body;
 
     const desc = issueDescription || issue || 'Hardware/Software Issue';
+
+    const isOutside = isOutsideRepair !== undefined
+      ? Boolean(isOutsideRepair)
+      : (repairType === 'Vendor Repair');
+    const cleanPoNumber = (poNumber || '').trim();
+    const cleanPoAttachment = poAttachment && poAttachment.fileUrl ? poAttachment : null;
+
+    if (isOutside && (poNumber || poAttachment)) {
+      if (!cleanPoNumber) {
+        return res.status(400).json({ success: false, message: 'PO Number is required for outside repairs' });
+      }
+      if (!cleanPoAttachment) {
+        return res.status(400).json({ success: false, message: 'PO attachment document is required for outside repairs' });
+      }
+    }
 
     let asset = null;
     if (assetId) {
@@ -176,6 +182,19 @@ export const createMaintenance = async (req, res) => {
       vendor: vendor || '',
       serviceVendor: vendor || '',
       repairType: repairType || '',
+      isOutsideRepair: isOutside,
+      poNumber: cleanPoNumber,
+      poAttachment: cleanPoAttachment,
+      attachments: cleanPoAttachment
+        ? [
+            {
+              fileName: cleanPoAttachment.fileName,
+              fileUrl: cleanPoAttachment.fileUrl,
+              fileType: 'Purchase Order',
+              uploadedAt: new Date(),
+            },
+          ]
+        : [],
       expectedReturnDate: expectedReturnDate ? new Date(expectedReturnDate) : undefined,
       serviceNotes: serviceNotes || '',
       history: [
@@ -294,12 +313,36 @@ export const startRepairMaintenance = async (req, res) => {
       repairCost,
       status,
       actorName,
+      isOutsideRepair,
+      poNumber,
+      poAttachment,
     } = req.body;
 
     const ticket = await Maintenance.findById(req.params.id);
     if (!ticket) return res.status(404).json({ success: false, message: 'Maintenance record not found' });
 
     if (repairType) ticket.repairType = repairType;
+    if (isOutsideRepair !== undefined) {
+      ticket.isOutsideRepair = Boolean(isOutsideRepair);
+    } else if (repairType === 'Vendor Repair') {
+      ticket.isOutsideRepair = true;
+    }
+
+    if (poNumber !== undefined) {
+      ticket.poNumber = (poNumber || '').trim();
+    }
+
+    if (poAttachment && poAttachment.fileUrl) {
+      ticket.poAttachment = poAttachment;
+      if (!ticket.attachments.some((a) => a.fileUrl === poAttachment.fileUrl)) {
+        ticket.attachments.push({
+          fileName: poAttachment.fileName,
+          fileUrl: poAttachment.fileUrl,
+          fileType: 'Purchase Order',
+          uploadedAt: new Date(),
+        });
+      }
+    }
     if (vendor || serviceVendor) {
       ticket.vendor = vendor || serviceVendor;
       ticket.serviceVendor = vendor || serviceVendor;
@@ -391,7 +434,18 @@ export const qcMaintenance = async (req, res) => {
 
 export const completeMaintenance = async (req, res) => {
   try {
-    const { finalDisposition, remarks, actorName } = req.body;
+    const {
+      finalDisposition,
+      remarks,
+      actorName,
+      serviceNotes,
+      repairCost,
+      isOutsideRepair,
+      vendor,
+      serviceVendor,
+      poNumber,
+      poAttachment,
+    } = req.body;
     const ticket = await Maintenance.findById(req.params.id);
     if (!ticket) return res.status(404).json({ success: false, message: 'Maintenance record not found' });
 
@@ -402,12 +456,63 @@ export const completeMaintenance = async (req, res) => {
       });
     }
 
+    const outside = isOutsideRepair !== undefined
+      ? Boolean(isOutsideRepair)
+      : Boolean(ticket.isOutsideRepair || ticket.repairType === 'Vendor Repair');
+
+    let finalPoNumber = (poNumber !== undefined ? poNumber : ticket.poNumber || '').trim();
+    let finalPoAttachment = poAttachment !== undefined ? poAttachment : ticket.poAttachment;
+
+    if (outside) {
+      if (!finalPoNumber) {
+        return res.status(400).json({
+          success: false,
+          message: 'PO Number is required for equipment repaired by an outside vendor.',
+        });
+      }
+
+      if (!finalPoAttachment || !finalPoAttachment.fileUrl) {
+        return res.status(400).json({
+          success: false,
+          message: 'Purchase Order (PO) document attachment is required for outside repairs. Please attach the PO copy.',
+        });
+      }
+
+      ticket.isOutsideRepair = true;
+      ticket.poNumber = finalPoNumber;
+      ticket.poAttachment = finalPoAttachment;
+      if (vendor || serviceVendor) {
+        ticket.vendor = (vendor || serviceVendor).trim();
+        ticket.serviceVendor = (vendor || serviceVendor).trim();
+      }
+
+      if (!ticket.attachments.some((a) => a.fileUrl === finalPoAttachment.fileUrl)) {
+        ticket.attachments.push({
+          fileName: finalPoAttachment.fileName || 'Purchase_Order.pdf',
+          fileUrl: finalPoAttachment.fileUrl,
+          fileType: 'Purchase Order',
+          uploadedAt: new Date(),
+        });
+      }
+    } else {
+      if (isOutsideRepair !== undefined) ticket.isOutsideRepair = false;
+    }
+
+    if (serviceNotes !== undefined) ticket.serviceNotes = serviceNotes;
+    if (repairCost !== undefined) {
+      ticket.repairCost = parseFloat(repairCost) || 0;
+      ticket.cost = parseFloat(repairCost) || 0;
+    }
+
     const disposition = finalDisposition || (ticket.employeeName ? 'Return to Employee' : 'Return to Stock');
     const asset = await Asset.findById(ticket.assetId);
     if (!asset) return res.status(404).json({ success: false, message: 'Associated asset record not found' });
 
     const operator = actorName || 'IT Admin';
     const completionDate = new Date();
+    const repairInfoStr = outside
+      ? ` [Repaired Outside | Vendor: ${ticket.vendor || 'External Partner'} | PO: ${finalPoNumber}]`
+      : ` [Internal IT Support]`;
 
     if (disposition === 'Return to Employee') {
       asset.status = 'Assigned';
@@ -415,7 +520,7 @@ export const completeMaintenance = async (req, res) => {
         action: 'Returned from Maintenance',
         date: completionDate,
         user: operator,
-        details: `Returned from maintenance (${ticket.maintenanceId}) to custodian ${asset.userName} (${asset.department}) following successful repair & QC.`,
+        details: `Returned from maintenance (${ticket.maintenanceId}) to custodian ${asset.userName} (${asset.department}) following successful repair & QC.${repairInfoStr}`,
       });
     } else if (disposition === 'Return to Stock') {
       const prevOwner = asset.userName;
@@ -427,7 +532,7 @@ export const completeMaintenance = async (req, res) => {
         action: 'Returned to Stock',
         date: completionDate,
         user: operator,
-        details: `Returned from maintenance (${ticket.maintenanceId}) into available inventory stock (Previous custodian: ${prevOwner}).`,
+        details: `Returned from maintenance (${ticket.maintenanceId}) into available inventory stock (Previous custodian: ${prevOwner}).${repairInfoStr}`,
       });
     } else if (disposition === 'Retire') {
       asset.status = 'Retired';
@@ -435,12 +540,28 @@ export const completeMaintenance = async (req, res) => {
         action: 'Retired',
         date: completionDate,
         user: operator,
-        details: `Retired following maintenance evaluation (${ticket.maintenanceId}).`,
+        details: `Retired following maintenance evaluation (${ticket.maintenanceId}).${repairInfoStr}`,
       });
     }
 
+    if (outside) {
+      asset.lastMaintenanceIsOutside = true;
+      asset.lastMaintenancePoNumber = finalPoNumber;
+      if (finalPoAttachment) {
+        asset.lastMaintenancePoAttachment = {
+          fileName: finalPoAttachment.fileName,
+          fileUrl: finalPoAttachment.fileUrl,
+        };
+      }
+      if (ticket.vendor) asset.serviceVendor = ticket.vendor;
+    } else {
+      asset.lastMaintenanceIsOutside = false;
+    }
+
     if (ticket.repairCost) asset.lastMaintenanceCost = ticket.repairCost;
-    if (ticket.serviceNotes || remarks) asset.lastMaintenanceResolution = ticket.serviceNotes || remarks || 'Completed maintenance';
+    if (ticket.serviceNotes || remarks) {
+      asset.lastMaintenanceResolution = ticket.serviceNotes || remarks || 'Completed maintenance';
+    }
 
     await asset.save();
 

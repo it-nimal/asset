@@ -1,9 +1,6 @@
 ﻿import React, { useState, useEffect, useMemo } from 'react';
 import {
   Users,
-  Building2,
-  MapPin,
-  Truck,
   Mail,
   Phone,
   Search,
@@ -13,7 +10,6 @@ import {
   Trash2,
   X,
   IdCard,
-  Filter,
   LayoutGrid,
   List,
   Upload,
@@ -27,63 +23,7 @@ import LocationListTab from './LocationListTab';
 import VendorListTab from './VendorListTab';
 import { AssignEmployeeIdModal, AddEmployeeModal, DeleteEmployeeModal } from './EmployeeModals';
 
-// Robust helper to find all hardware assets currently assigned to an employee
-export function getEmployeeAssets(emp, allAssets = []) {
-  if (!emp || !allAssets || allAssets.length === 0) return [];
-  const empName = (emp.name || '').trim().toLowerCase();
-  const empId = (emp.employeeId || '').trim().toLowerCase();
-  const empEmail = (emp.email || '').trim().toLowerCase();
-
-  const normEmpId = empId ? empId.replace(/[^a-z0-9]/g, '') : '';
-  const normEmpName = empName ? empName.replace(/[^a-z0-9]/g, '') : '';
-
-  return allAssets.filter((a) => {
-    const aUser = (a.userName || '').trim().toLowerCase();
-    const aStatus = (a.status || '').trim().toLowerCase();
-    if (!aUser || aUser === 'unassigned' || aStatus === 'available' || aStatus === 'retired' || aStatus === 'disposed') {
-      return false;
-    }
-
-    // 1. Match by Employee Code / ID
-    const aCode = (a.empCode || '').trim().toLowerCase();
-    if (empId && aCode) {
-      if (empId === aCode) return true;
-      const normACode = aCode.replace(/[^a-z0-9]/g, '');
-      if (normEmpId && normACode && normEmpId === normACode) return true;
-    }
-
-    // 2. Match by Email
-    const aMail = (a.mailId || '').trim().toLowerCase();
-    if (empEmail && aMail) {
-      if (empEmail === aMail) return true;
-      const emails = aMail.split(/[,;\s]+/).map((m) => m.trim());
-      if (emails.includes(empEmail)) return true;
-    }
-
-    // 3. Match by Name
-    if (empName && aUser) {
-      if (aUser === empName) return true;
-      if (normEmpName && normEmpName === aUser.replace(/[^a-z0-9]/g, '')) return true;
-
-      const parts = aUser.split(/[\/,;&+]+/).map((p) => p.trim());
-      for (const part of parts) {
-        if (!part) continue;
-        if (part === empName) return true;
-        const normPart = part.replace(/[^a-z0-9]/g, '');
-        if (normEmpName && normPart && normEmpName === normPart) return true;
-
-        const words = part.split(/\s+/).filter(Boolean);
-        if (words.includes(empName)) return true;
-        const empWords = empName.split(/\s+/).filter(Boolean);
-        if (empWords.length > 1 && words.length > 0) {
-          if (empWords.every((w) => words.includes(w))) return true;
-        }
-      }
-    }
-
-    return false;
-  });
-}
+import { getEmployeeAssets } from '../../utils/employeeAssets';
 
 export default function OrganizationView({
   type = 'employees',

@@ -4,7 +4,6 @@ import {
   UserCheck,
   CheckCircle2,
   Wrench,
-  Archive,
   AlertOctagon,
   ShieldAlert,
   KeyRound,
@@ -20,25 +19,13 @@ import {
   Users,
   Search,
   X,
-  IdCard,
   Laptop,
   Monitor,
-  Printer as PrintIcon,
-  Headphones,
-  Keyboard,
-  ShieldCheck,
-  ChevronRight,
-  Filter,
-  ExternalLink,
-  Zap,
-  HardDrive,
   UserPlus,
-  Upload,
 } from 'lucide-react';
 import AssetTable from '../assets/AssetTable';
-import { getEmployeeAssets } from '../organization/OrganizationView';
+import { getEmployeeAssets } from '../../utils/employeeAssets';
 import EmployeeProfileModal from '../organization/EmployeeProfileModal';
-import BulkAddEmployeesModal from '../organization/BulkAddEmployeesModal';
 import { useAuth } from '../../context/AuthContext';
 import UserDashboard from './UserDashboard';
 import SuperAdminDashboard from './SuperAdminDashboard';
@@ -101,7 +88,6 @@ export default function Dashboard({
   const [deptFilter, setDeptFilter] = useState('All');
   const [allocationFilter, setAllocationFilter] = useState('All'); // 'All', 'equipped', 'pending'
   const [selectedEmployeeForModal, setSelectedEmployeeForModal] = useState(null);
-  const [showBulkAddModal, setShowBulkAddModal] = useState(false);
 
   // User-focused calculations
   const equippedEmployees = useMemo(() => {
@@ -953,24 +939,6 @@ export default function Dashboard({
               </button>
             </div>
 
-            {ledgerMode === 'users' && (
-              <button
-                type="button"
-                onClick={() => setShowBulkAddModal(true)}
-                className="btn btn-outline btn-sm"
-                style={{
-                  display: 'flex',
-                  alignItems: 'center',
-                  gap: '0.4rem',
-                  borderColor: 'rgba(56, 189, 248, 0.4)',
-                  color: '#38bdf8',
-                }}
-              >
-                <Upload size={14} />
-                <span>+ Bulk Add Users</span>
-              </button>
-            )}
-
             <button
               type="button"
               onClick={() => onNavigate(ledgerMode === 'users' ? 'asset-assign' : 'asset-add')}
@@ -1432,18 +1400,6 @@ export default function Dashboard({
           }}
           onSuccess={() => {
             if (onNavigate) onNavigate('dashboard');
-          }}
-        />
-      )}
-
-      {/* Bulk Add Users Modal */}
-      {showBulkAddModal && (
-        <BulkAddEmployeesModal
-          employees={employees}
-          onClose={() => setShowBulkAddModal(false)}
-          onSuccess={() => {
-            setShowBulkAddModal(false);
-            if (onNavigate) onNavigate('org-employees');
           }}
         />
       )}

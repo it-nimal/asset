@@ -1,22 +1,9 @@
 import {
-  Asset,
-  User,
-  Employee,
   Department,
   Location,
   Vendor,
-  Software,
-  NetworkDevice,
   Maintenance,
-  AuditLog,
-  Notification,
-  PurchaseOrder,
-  Invoice,
-  MasterSetting,
-  Inward,
-  Transfer,
 } from '../models/Asset.js';
-import { isDBConnected } from '../config/db.js';
 
 // ==========================================
 // ORGCONTROLLER
@@ -125,13 +112,16 @@ export const deleteDepartment = async (req, res) => {
 
 export const getLocations = async (req, res) => {
   try {
-    const count = await Location.countDocuments();
-    if (count === 0) {
-      await Location.create({
-        name: 'Vitromed',
-        address: 'Vitromed Manufacturing & Operations Facility, Jaipur',
-        building: 'Main Facility',
-      });
+    const defaultPlants = ['Vitromed', 'Biotech'];
+    for (const p of defaultPlants) {
+      const exists = await Location.findOne({ name: p });
+      if (!exists) {
+        await Location.create({
+          name: p,
+          address: `${p} Operations & Facility`,
+          building: 'Main Facility',
+        });
+      }
     }
     const locations = await Location.find().sort({ name: 1 });
     res.status(200).json({ success: true, data: locations });

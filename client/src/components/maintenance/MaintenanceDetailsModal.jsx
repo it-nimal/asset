@@ -10,11 +10,18 @@ import {
   Activity,
   AlertCircle,
   ArrowLeftRight,
+  FileText,
+  Paperclip,
+  ExternalLink,
+  Upload,
+  Edit2,
+  Trash2,
 } from 'lucide-react';
 import MaintenanceStatusBadge from './MaintenanceStatusBadge';
 import MaintenanceQCModal from './MaintenanceQCModal';
 import MaintenanceReturnModal from './MaintenanceReturnModal';
 import { api } from '../../services/api';
+import { openAttachmentDocument } from '../../utils/format';
 
 export default function MaintenanceDetailsModal({ isOpen, onClose, ticket, onUpdated }) {
   const [showQCModal, setShowQCModal] = useState(false);
@@ -25,6 +32,19 @@ export default function MaintenanceDetailsModal({ isOpen, onClose, ticket, onUpd
     rootCause: ticket?.rootCause || '',
     recommendedAction: ticket?.recommendedAction || '',
   });
+
+  const [isEditingService, setIsEditingService] = useState(false);
+  const [serviceData, setServiceData] = useState({
+    repairType: ticket?.repairType || 'Internal IT Repair',
+    isOutsideRepair: Boolean(ticket?.isOutsideRepair || ticket?.repairType === 'Vendor Repair'),
+    vendor: ticket?.vendor || ticket?.serviceVendor || '',
+    poNumber: ticket?.poNumber || '',
+    repairCost: ticket?.repairCost || ticket?.cost || 0,
+    serviceNotes: ticket?.serviceNotes || '',
+  });
+  const [poAttachment, setPoAttachment] = useState(ticket?.poAttachment || null);
+  const [serviceError, setServiceError] = useState(null);
+  const [serviceSaving, setServiceSaving] = useState(false);
 
   if (!isOpen || !ticket) return null;
 
@@ -46,6 +66,72 @@ export default function MaintenanceDetailsModal({ isOpen, onClose, ticket, onUpd
       if (onUpdated) onUpdated(res.data);
     } catch (err) {
       alert('Failed to start repair: ' + err.message);
+    }
+  };
+
+  const handlePoFileUpload = (e) => {
+    const file = e.target.files[0];
+    if (!file) return;
+    if (file.size > 15 * 1024 * 1024) {
+      setServiceError('PO document must be smaller than 15MB');
+      return;
+    }
+    const reader = new FileReader();
+    reader.onload = (ev) => {
+      setPoAttachment({
+        fileName: file.name,
+        fileUrl: ev.target.result,
+        fileType: 'Purchase Order',
+        fileSize: file.size,
+        uploadedAt: new Date(),
+      });
+      setServiceError(null);
+    };
+    reader.readAsDataURL(file);
+  };
+
+  const handleSaveService = async () => {
+    setServiceSaving(true);
+    setServiceError(null);
+
+    const isOutside = serviceData.isOutsideRepair || serviceData.repairType === 'Vendor Repair';
+    if (isOutside) {
+      if (!serviceData.vendor.trim()) {
+        setServiceError('Please specify the Service Vendor for outside repair.');
+        setServiceSaving(false);
+        return;
+      }
+      if (!serviceData.poNumber.trim()) {
+        setServiceError('PO Number is required for outside repair.');
+        setServiceSaving(false);
+        return;
+      }
+      if (!poAttachment || !poAttachment.fileUrl) {
+        setServiceError('Outside repair ke liye Purchase Order (PO) document attach karna zaroori hai.');
+        setServiceSaving(false);
+        return;
+      }
+    }
+
+    try {
+      const payload = {
+        repairType: serviceData.repairType,
+        isOutsideRepair: isOutside,
+        vendor: isOutside ? serviceData.vendor.trim() : '',
+        serviceVendor: isOutside ? serviceData.vendor.trim() : '',
+        poNumber: isOutside ? serviceData.poNumber.trim() : '',
+        poAttachment: isOutside ? poAttachment : null,
+        repairCost: parseFloat(serviceData.repairCost) || 0,
+        serviceNotes: serviceData.serviceNotes,
+      };
+
+      const res = await api.updateMaintenance(ticket._id, payload);
+      setIsEditingService(false);
+      if (onUpdated) onUpdated(res.data);
+    } catch (err) {
+      setServiceError(err.message || 'Failed to save service and PO details');
+    } finally {
+      setServiceSaving(false);
     }
   };
 
@@ -516,6 +602,7 @@ export default function MaintenanceDetailsModal({ isOpen, onClose, ticket, onUpd
 
             {/* Repair & QC Summary */}
             <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(320px, 1fr))', gap: '1rem' }}>
+              {/* Service, Outside Repair & PO Details Card */}
               <div
                 style={{
                   padding: '1rem',
@@ -525,36 +612,404 @@ export default function MaintenanceDetailsModal({ isOpen, onClose, ticket, onUpd
                   fontSize: '0.78rem',
                   display: 'flex',
                   flexDirection: 'column',
-                  gap: '0.45rem',
+                  gap: '0.65rem',
                 }}
               >
                 <div
                   style={{
                     display: 'flex',
                     alignItems: 'center',
-                    gap: '0.45rem',
-                    fontSize: '0.78rem',
-                    fontWeight: 700,
-                    color: 'var(--text-primary)',
-                    textTransform: 'uppercase',
-                    marginBottom: '0.25rem',
+                    justifyContent: 'space-between',
+                    marginBottom: '0.2rem',
                   }}
                 >
-                  <Truck size={15} color="#0284c7" />
-                  Service & Vendor Details
+                  <div
+                    style={{
+                      display: 'flex',
+                      alignItems: 'center',
+                      gap: '0.45rem',
+                      fontSize: '0.78rem',
+                      fontWeight: 700,
+                      color: 'var(--text-primary)',
+                      textTransform: 'uppercase',
+                    }}
+                  >
+                    <Truck size={15} color="#0284c7" />
+                    Service & Purchase Order (PO) Details
+                  </div>
+                  {!isEditingService && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setServiceData({
+                          repairType: ticket.repairType || 'Internal IT Repair',
+                          isOutsideRepair: Boolean(ticket.isOutsideRepair || ticket.repairType === 'Vendor Repair'),
+                          vendor: ticket.vendor || ticket.serviceVendor || '',
+                          poNumber: ticket.poNumber || '',
+                          repairCost: ticket.repairCost || ticket.cost || 0,
+                          serviceNotes: ticket.serviceNotes || '',
+                        });
+                        setPoAttachment(ticket.poAttachment || null);
+                        setServiceError(null);
+                        setIsEditingService(true);
+                      }}
+                      style={{
+                        background: 'none',
+                        border: 'none',
+                        fontSize: '0.75rem',
+                        color: '#0284c7',
+                        fontWeight: 600,
+                        cursor: 'pointer',
+                        textDecoration: 'underline',
+                        display: 'flex',
+                        alignItems: 'center',
+                        gap: '0.25rem',
+                      }}
+                    >
+                      <Edit2 size={12} />
+                      Edit Service & PO
+                    </button>
+                  )}
                 </div>
-                <div style={{ display: 'flex', justifyContent: 'space-between' }}>
-                  <span style={{ color: 'var(--text-muted)' }}>Repair Type:</span>
-                  <span style={{ color: 'var(--text-primary)' }}>{ticket.repairType || 'Internal IT'}</span>
-                </div>
-                <div style={{ display: 'flex', justifyContent: 'space-between' }}>
-                  <span style={{ color: 'var(--text-muted)' }}>Vendor:</span>
-                  <span style={{ color: 'var(--text-primary)' }}>{ticket.vendor || ticket.serviceVendor || 'Internal IT'}</span>
-                </div>
-                <div style={{ display: 'flex', justifyContent: 'space-between' }}>
-                  <span style={{ color: 'var(--text-muted)' }}>Repair Cost:</span>
-                  <strong style={{ color: '#0d9488' }}>₹{ticket.repairCost || ticket.cost || 0}</strong>
-                </div>
+
+                {isEditingService ? (
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: '0.65rem' }}>
+                    {serviceError && (
+                      <div
+                        style={{
+                          padding: '0.5rem 0.75rem',
+                          borderRadius: 'var(--radius-sm)',
+                          backgroundColor: 'rgba(239, 68, 68, 0.1)',
+                          border: '1px solid rgba(239, 68, 68, 0.25)',
+                          color: '#ef4444',
+                          fontSize: '0.75rem',
+                        }}
+                      >
+                        {serviceError}
+                      </div>
+                    )}
+
+                    <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0.5rem' }}>
+                      <div>
+                        <label className="form-label" style={{ fontSize: '0.72rem', marginBottom: '0.2rem' }}>
+                          Repair Pathway
+                        </label>
+                        <select
+                          value={serviceData.repairType}
+                          onChange={(e) => {
+                            const val = e.target.value;
+                            setServiceData({
+                              ...serviceData,
+                              repairType: val,
+                              isOutsideRepair: val === 'Vendor Repair' ? true : serviceData.isOutsideRepair,
+                            });
+                          }}
+                          className="form-select"
+                          style={{ fontSize: '0.78rem' }}
+                        >
+                          <option value="Internal IT Repair">Internal IT Support</option>
+                          <option value="Vendor Repair">External Vendor Service (Outside)</option>
+                          <option value="Warranty Repair">Warranty Service</option>
+                          <option value="Replacement">Replacement</option>
+                        </select>
+                      </div>
+
+                      <div>
+                        <label className="form-label" style={{ fontSize: '0.72rem', marginBottom: '0.2rem' }}>
+                          Service Vendor / Partner
+                        </label>
+                        <input
+                          type="text"
+                          value={serviceData.vendor}
+                          onChange={(e) => setServiceData({ ...serviceData, vendor: e.target.value })}
+                          placeholder="Vendor Name"
+                          className="form-input"
+                          style={{ fontSize: '0.78rem' }}
+                        />
+                      </div>
+                    </div>
+
+                    {/* Outside repair checkbox */}
+                    <label
+                      style={{
+                        display: 'flex',
+                        alignItems: 'center',
+                        gap: '0.45rem',
+                        fontSize: '0.76rem',
+                        color: 'var(--text-primary)',
+                        cursor: 'pointer',
+                      }}
+                    >
+                      <input
+                        type="checkbox"
+                        checked={serviceData.isOutsideRepair || serviceData.repairType === 'Vendor Repair'}
+                        onChange={(e) => setServiceData({ ...serviceData, isOutsideRepair: e.target.checked })}
+                      />
+                      <span>Equipment Repaired Outside (Requires PO Attachment)</span>
+                    </label>
+
+                    {(serviceData.isOutsideRepair || serviceData.repairType === 'Vendor Repair') && (
+                      <div
+                        style={{
+                          padding: '0.65rem',
+                          borderRadius: 'var(--radius-md)',
+                          backgroundColor: 'rgba(245, 158, 11, 0.08)',
+                          border: '1px dashed #f59e0b',
+                          display: 'flex',
+                          flexDirection: 'column',
+                          gap: '0.5rem',
+                        }}
+                      >
+                        <div>
+                          <label className="form-label" style={{ fontSize: '0.72rem', marginBottom: '0.2rem' }}>
+                            Purchase Order (PO) Number <span style={{ color: '#ef4444' }}>*</span>
+                          </label>
+                          <input
+                            type="text"
+                            value={serviceData.poNumber}
+                            onChange={(e) => setServiceData({ ...serviceData, poNumber: e.target.value })}
+                            placeholder="e.g. PO-VIT-2026-0042"
+                            className="form-input"
+                            style={{ fontSize: '0.78rem' }}
+                          />
+                        </div>
+
+                        <div>
+                          <label className="form-label" style={{ fontSize: '0.72rem', marginBottom: '0.2rem' }}>
+                            PO Document Attachment (PDF / Image) <span style={{ color: '#ef4444' }}>*</span>
+                          </label>
+
+                          {poAttachment ? (
+                            <div
+                              style={{
+                                display: 'flex',
+                                alignItems: 'center',
+                                justifyContent: 'space-between',
+                                padding: '0.4rem 0.65rem',
+                                borderRadius: 'var(--radius-sm)',
+                                backgroundColor: 'var(--bg-canvas)',
+                                border: '1px solid var(--border-default)',
+                                fontSize: '0.72rem',
+                              }}
+                            >
+                              <div style={{ display: 'flex', alignItems: 'center', gap: '0.4rem', minWidth: 0, flex: 1 }}>
+                                <FileText size={14} color="#f59e0b" />
+                                <span style={{ fontWeight: 600, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                                  {poAttachment.fileName}
+                                </span>
+                              </div>
+                              <div style={{ display: 'flex', alignItems: 'center', gap: '0.35rem' }}>
+                                <button
+                                  type="button"
+                                  onClick={() => openAttachmentDocument(poAttachment)}
+                                  className="btn btn-ghost btn-xs btn-icon"
+                                  title="View Document"
+                                  style={{ color: '#0284c7' }}
+                                >
+                                  <ExternalLink size={13} />
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => setPoAttachment(null)}
+                                  className="btn btn-ghost btn-xs btn-icon"
+                                  title="Remove PO Attachment"
+                                  style={{ color: '#ef4444' }}
+                                >
+                                  <Trash2 size={13} />
+                                </button>
+                              </div>
+                            </div>
+                          ) : (
+                            <label
+                              style={{
+                                display: 'flex',
+                                alignItems: 'center',
+                                justifyContent: 'center',
+                                gap: '0.35rem',
+                                padding: '0.45rem',
+                                borderRadius: 'var(--radius-sm)',
+                                border: '1px dashed #f59e0b',
+                                cursor: 'pointer',
+                                color: '#f59e0b',
+                                fontSize: '0.72rem',
+                                fontWeight: 600,
+                              }}
+                            >
+                              <Upload size={13} />
+                              <span>Upload PO Copy (PDF / Image) *</span>
+                              <input
+                                type="file"
+                                accept=".pdf,image/*"
+                                onChange={handlePoFileUpload}
+                                style={{ display: 'none' }}
+                              />
+                            </label>
+                          )}
+                        </div>
+                      </div>
+                    )}
+
+                    <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0.5rem' }}>
+                      <div>
+                        <label className="form-label" style={{ fontSize: '0.72rem', marginBottom: '0.2rem' }}>
+                          Repair Cost (₹)
+                        </label>
+                        <input
+                          type="number"
+                          min="0"
+                          value={serviceData.repairCost}
+                          onChange={(e) => setServiceData({ ...serviceData, repairCost: e.target.value })}
+                          className="form-input"
+                          style={{ fontSize: '0.78rem' }}
+                        />
+                      </div>
+                      <div>
+                        <label className="form-label" style={{ fontSize: '0.72rem', marginBottom: '0.2rem' }}>
+                          Service Notes
+                        </label>
+                        <input
+                          type="text"
+                          value={serviceData.serviceNotes}
+                          onChange={(e) => setServiceData({ ...serviceData, serviceNotes: e.target.value })}
+                          placeholder="e.g. Screen replaced"
+                          className="form-input"
+                          style={{ fontSize: '0.78rem' }}
+                        />
+                      </div>
+                    </div>
+
+                    <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '0.45rem', marginTop: '0.35rem' }}>
+                      <button
+                        type="button"
+                        onClick={() => setIsEditingService(false)}
+                        className="btn btn-outline btn-xs"
+                      >
+                        Cancel
+                      </button>
+                      <button
+                        type="button"
+                        onClick={handleSaveService}
+                        disabled={serviceSaving}
+                        className="btn btn-primary btn-xs"
+                        style={{ backgroundColor: '#0284c7', borderColor: '#0284c7', color: '#fff' }}
+                      >
+                        {serviceSaving ? 'Saving...' : 'Save Details'}
+                      </button>
+                    </div>
+                  </div>
+                ) : (
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: '0.45rem' }}>
+                    <div style={{ display: 'flex', justifyContent: 'space-between' }}>
+                      <span style={{ color: 'var(--text-muted)' }}>Repair Pathway:</span>
+                      <span style={{ color: 'var(--text-primary)', fontWeight: 600 }}>{ticket.repairType || 'Internal IT'}</span>
+                    </div>
+
+                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                      <span style={{ color: 'var(--text-muted)' }}>Repair Source:</span>
+                      <span
+                        style={{
+                          fontWeight: 700,
+                          fontSize: '0.72rem',
+                          padding: '0.1rem 0.45rem',
+                          borderRadius: 'var(--radius-sm)',
+                          backgroundColor: (ticket.isOutsideRepair || ticket.repairType === 'Vendor Repair')
+                            ? 'rgba(245, 158, 11, 0.12)'
+                            : 'rgba(13, 148, 136, 0.12)',
+                          color: (ticket.isOutsideRepair || ticket.repairType === 'Vendor Repair')
+                            ? '#f59e0b'
+                            : '#0d9488',
+                        }}
+                      >
+                        {(ticket.isOutsideRepair || ticket.repairType === 'Vendor Repair')
+                          ? 'Outside Vendor Repair'
+                          : 'In-House IT Repair'}
+                      </span>
+                    </div>
+
+                    <div style={{ display: 'flex', justifyContent: 'space-between' }}>
+                      <span style={{ color: 'var(--text-muted)' }}>Service Vendor:</span>
+                      <span style={{ color: 'var(--text-primary)' }}>{ticket.vendor || ticket.serviceVendor || 'Internal IT'}</span>
+                    </div>
+
+                    {/* PO Number */}
+                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                      <span style={{ color: 'var(--text-muted)' }}>Purchase Order (PO):</span>
+                      {ticket.poNumber ? (
+                        <span style={{ fontFamily: 'var(--font-mono)', fontWeight: 700, color: 'var(--text-primary)' }}>
+                          {ticket.poNumber}
+                        </span>
+                      ) : (ticket.isOutsideRepair || ticket.repairType === 'Vendor Repair') ? (
+                        <span style={{ color: '#ef4444', fontWeight: 600, fontSize: '0.72rem' }}>
+                          PO Missing!
+                        </span>
+                      ) : (
+                        <span style={{ color: 'var(--text-muted)' }}>N/A (Internal)</span>
+                      )}
+                    </div>
+
+                    {/* Attached PO Document */}
+                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                      <span style={{ color: 'var(--text-muted)' }}>PO Document:</span>
+                      {ticket.poAttachment?.fileUrl ? (
+                        <button
+                          type="button"
+                          onClick={() => openAttachmentDocument(ticket.poAttachment)}
+                          style={{
+                            background: 'none',
+                            border: 'none',
+                            display: 'inline-flex',
+                            alignItems: 'center',
+                            gap: '0.35rem',
+                            color: '#0284c7',
+                            fontWeight: 700,
+                            cursor: 'pointer',
+                            fontSize: '0.74rem',
+                            padding: 0,
+                          }}
+                          title="Open attached PO file"
+                        >
+                          <Paperclip size={13} color="#0284c7" />
+                          <span>{ticket.poAttachment.fileName || 'View PO Document'}</span>
+                          <ExternalLink size={12} />
+                        </button>
+                      ) : (ticket.isOutsideRepair || ticket.repairType === 'Vendor Repair') ? (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setServiceData({
+                              repairType: ticket.repairType || 'Vendor Repair',
+                              isOutsideRepair: true,
+                              vendor: ticket.vendor || ticket.serviceVendor || '',
+                              poNumber: ticket.poNumber || '',
+                              repairCost: ticket.repairCost || ticket.cost || 0,
+                              serviceNotes: ticket.serviceNotes || '',
+                            });
+                            setPoAttachment(null);
+                            setIsEditingService(true);
+                          }}
+                          style={{
+                            background: 'none',
+                            border: 'none',
+                            color: '#ef4444',
+                            fontWeight: 700,
+                            fontSize: '0.72rem',
+                            cursor: 'pointer',
+                            textDecoration: 'underline',
+                          }}
+                        >
+                          + Attach PO Now
+                        </button>
+                      ) : (
+                        <span style={{ color: 'var(--text-muted)' }}>None</span>
+                      )}
+                    </div>
+
+                    <div style={{ display: 'flex', justifyContent: 'space-between' }}>
+                      <span style={{ color: 'var(--text-muted)' }}>Repair Cost:</span>
+                      <strong style={{ color: '#0d9488' }}>₹{ticket.repairCost || ticket.cost || 0}</strong>
+                    </div>
+                  </div>
+                )}
               </div>
 
               <div

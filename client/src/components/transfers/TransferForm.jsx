@@ -1,5 +1,5 @@
 import React, { useState, useMemo } from 'react';
-import { X, ArrowRightLeft, Laptop, User, CheckCircle2, AlertCircle, Building2, MapPin, Tag } from 'lucide-react';
+import { X, ArrowRightLeft, Tag } from 'lucide-react';
 import { api } from '../../services/api';
 import { useToast } from '../common/Toast';
 import { useAuth } from '../../context/AuthContext';

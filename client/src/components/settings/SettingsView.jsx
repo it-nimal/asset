@@ -5,15 +5,15 @@ import {
   MapPin,
   Layers,
   Tag,
-  Shield,
   Plus,
   Trash2,
   Save,
-  CheckCircle2,
   RefreshCw,
-  AlertCircle,
-  Sliders,
   Cpu,
+  Mail,
+  Send,
+  Eye,
+  EyeOff,
 } from 'lucide-react';
 import { api } from '../../services/api';
 import { useToast } from '../common/Toast';
@@ -97,6 +97,24 @@ export default function SettingsView({ onRefreshMaster }) {
   const [newCat, setNewCat] = useState({ name: '', group: 'Computing', description: '' });
   const [newMake, setNewMake] = useState('');
 
+  // SMTP Email Server State
+  const [smtpConfig, setSmtpConfig] = useState({
+    host: '',
+    port: 587,
+    secure: false,
+    user: '',
+    pass: '',
+    from: '',
+    enabled: true,
+    configured: false,
+    hasPassword: false,
+    source: 'none',
+  });
+  const [smtpTestEmail, setSmtpTestEmail] = useState('');
+  const [showSmtpPass, setShowSmtpPass] = useState(false);
+  const [savingSmtp, setSavingSmtp] = useState(false);
+  const [testingSmtp, setTestingSmtp] = useState(false);
+
   // Fetch Master Settings
   const loadSettings = async () => {
     setLoading(true);
@@ -108,6 +126,27 @@ export default function SettingsView({ onRefreshMaster }) {
         if (data.statuses && data.statuses.length > 0) setStatuses(data.statuses);
         if (data.categories && data.categories.length > 0) setCategories(data.categories);
         if (data.makes && data.makes.length > 0) setMakes(data.makes);
+      }
+      if (api.getSmtpSettings) {
+        try {
+          const smtp = await api.getSmtpSettings();
+          setSmtpConfig((prev) => ({
+            ...prev,
+            host: smtp.host || '',
+            port: smtp.port || 587,
+            secure: Boolean(smtp.secure),
+            user: smtp.user || '',
+            pass: smtp.hasPassword ? '••••••••' : '',
+            from: smtp.from || '',
+            enabled: smtp.enabled !== false,
+            configured: Boolean(smtp.configured),
+            hasPassword: Boolean(smtp.hasPassword),
+            source: smtp.source || 'none',
+          }));
+          if (smtp.user) setSmtpTestEmail(smtp.user);
+        } catch {
+          // Non-Super Admin users cannot read SMTP settings
+        }
       }
     } catch (err) {
       console.warn('Using default master settings:', err);
@@ -177,6 +216,53 @@ export default function SettingsView({ onRefreshMaster }) {
     toast.success(`Added manufacturer "${newMake.trim()}"`);
   };
 
+  const handleSaveSmtp = async (e) => {
+    e.preventDefault();
+    setSavingSmtp(true);
+    try {
+      const res = await api.updateSmtpSettings({
+        host: smtpConfig.host,
+        port: Number(smtpConfig.port) || 587,
+        secure: Boolean(smtpConfig.secure),
+        user: smtpConfig.user,
+        pass: smtpConfig.pass,
+        from: smtpConfig.from || smtpConfig.user,
+        enabled: smtpConfig.enabled,
+      });
+      const saved = res.data || {};
+      setSmtpConfig((prev) => ({
+        ...prev,
+        ...saved,
+        pass: saved.hasPassword ? '••••••••' : '',
+      }));
+      toast.success(res.message || 'SMTP settings saved!');
+    } catch (err) {
+      toast.error(err.message || 'Failed to save SMTP settings');
+    } finally {
+      setSavingSmtp(false);
+    }
+  };
+
+  const handleTestSmtp = async () => {
+    setTestingSmtp(true);
+    try {
+      const res = await api.testSmtpSettings({
+        host: smtpConfig.host,
+        port: Number(smtpConfig.port) || 587,
+        secure: Boolean(smtpConfig.secure),
+        user: smtpConfig.user,
+        pass: smtpConfig.pass,
+        from: smtpConfig.from || smtpConfig.user,
+        testEmail: smtpTestEmail || smtpConfig.user,
+      });
+      toast.success(res.message || 'SMTP verified and test email sent!');
+    } catch (err) {
+      toast.error(err.message || 'SMTP test failed');
+    } finally {
+      setTestingSmtp(false);
+    }
+  };
+
   return (
     <div className="page-container" style={{ maxWidth: '1400px', margin: '0 auto', padding: '1.5rem 2rem 4rem' }}>
       {/* Header */}
@@ -199,25 +285,27 @@ export default function SettingsView({ onRefreshMaster }) {
           </p>
         </div>
 
-        <button
-          type="button"
-          disabled={saving}
-          onClick={handleSaveAll}
-          className="btn btn-primary btn-sm"
-          style={{ minWidth: '130px' }}
-        >
-          {saving ? (
-            <>
-              <RefreshCw size={14} className="spin" />
-              <span>Saving...</span>
-            </>
-          ) : (
-            <>
-              <Save size={14} />
-              <span>Save Changes</span>
-            </>
-          )}
-        </button>
+        {activeTab !== 'smtp' && (
+          <button
+            type="button"
+            disabled={saving}
+            onClick={handleSaveAll}
+            className="btn btn-primary btn-sm"
+            style={{ minWidth: '130px' }}
+          >
+            {saving ? (
+              <>
+                <RefreshCw size={14} className="spin" />
+                <span>Saving...</span>
+              </>
+            ) : (
+              <>
+                <Save size={14} />
+                <span>Save Changes</span>
+              </>
+            )}
+          </button>
+        )}
       </div>
 
       {/* Tabs Row */}
@@ -236,6 +324,7 @@ export default function SettingsView({ onRefreshMaster }) {
           { id: 'categories', label: 'Asset Categories', icon: Layers, count: categories.length },
           { id: 'makes', label: 'Manufacturers & Brands', icon: Cpu, count: makes.length },
           { id: 'statuses', label: 'Asset Statuses', icon: Tag, count: statuses.length },
+          { id: 'smtp', label: 'SMTP Email (OTP)', icon: Mail, count: smtpConfig.configured ? 'ON' : 'OFF' },
         ].map((tab) => {
           const Icon = tab.icon;
           const isActive = activeTab === tab.id;
@@ -669,6 +758,214 @@ export default function SettingsView({ onRefreshMaster }) {
               ))}
             </tbody>
           </table>
+        </div>
+      )}
+
+      {/* TAB 6: SMTP EMAIL SERVER (FOR PASSWORD RESET OTP) */}
+      {activeTab === 'smtp' && (
+        <div className="grid-2" style={{ alignItems: 'start', gap: '1.5rem' }}>
+          <form onSubmit={handleSaveSmtp} className="card" style={{ padding: '1.35rem', display: 'flex', flexDirection: 'column', gap: '0.9rem' }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '0.5rem' }}>
+              <h3 style={{ fontSize: '0.98rem', fontWeight: 700, color: 'var(--text-primary)', margin: 0 }}>
+                SMTP Server Configuration
+              </h3>
+              <span
+                style={{
+                  fontSize: '0.72rem',
+                  fontWeight: 700,
+                  padding: '0.2rem 0.6rem',
+                  borderRadius: 'var(--radius-full)',
+                  backgroundColor: smtpConfig.configured ? 'rgba(16, 185, 129, 0.15)' : 'rgba(245, 158, 11, 0.15)',
+                  color: smtpConfig.configured ? '#34d399' : '#fbbf24',
+                }}
+              >
+                {smtpConfig.configured ? `Active (${smtpConfig.source})` : 'Not Configured'}
+              </span>
+            </div>
+
+            {/* Quick Presets */}
+            <div style={{ display: 'flex', gap: '0.45rem', flexWrap: 'wrap' }}>
+              <button
+                type="button"
+                className="btn btn-outline btn-xs"
+                onClick={() => setSmtpConfig((p) => ({ ...p, host: 'smtp.gmail.com', port: 587, secure: false }))}
+              >
+                Gmail (587 TLS)
+              </button>
+              <button
+                type="button"
+                className="btn btn-outline btn-xs"
+                onClick={() => setSmtpConfig((p) => ({ ...p, host: 'smtp.office365.com', port: 587, secure: false }))}
+              >
+                Office 365 / Outlook (587)
+              </button>
+              <button
+                type="button"
+                className="btn btn-outline btn-xs"
+                onClick={() => setSmtpConfig((p) => ({ ...p, host: 'smtp.zoho.in', port: 465, secure: true }))}
+              >
+                Zoho Mail (465 SSL)
+              </button>
+            </div>
+
+            <div className="grid-2" style={{ gap: '0.75rem' }}>
+              <div>
+                <label className="form-label">SMTP Host *</label>
+                <input
+                  type="text"
+                  required
+                  placeholder="smtp.gmail.com"
+                  value={smtpConfig.host}
+                  onChange={(e) => setSmtpConfig({ ...smtpConfig, host: e.target.value })}
+                  className="input-field"
+                />
+              </div>
+              <div>
+                <label className="form-label">Port *</label>
+                <input
+                  type="number"
+                  required
+                  value={smtpConfig.port}
+                  onChange={(e) => {
+                    const portVal = Number(e.target.value) || 587;
+                    setSmtpConfig({ ...smtpConfig, port: portVal, secure: portVal === 465 });
+                  }}
+                  className="input-field"
+                />
+              </div>
+            </div>
+
+            <div className="grid-2" style={{ gap: '0.75rem' }}>
+              <div>
+                <label className="form-label">SMTP Username / Email *</label>
+                <input
+                  type="text"
+                  required
+                  placeholder="it-alerts@vitromed.com"
+                  value={smtpConfig.user}
+                  onChange={(e) => setSmtpConfig({ ...smtpConfig, user: e.target.value })}
+                  className="input-field"
+                />
+              </div>
+              <div>
+                <label className="form-label">SMTP Password / App Password *</label>
+                <div style={{ position: 'relative' }}>
+                  <input
+                    type={showSmtpPass ? 'text' : 'password'}
+                    placeholder="Enter SMTP or App Password"
+                    value={smtpConfig.pass}
+                    onChange={(e) => setSmtpConfig({ ...smtpConfig, pass: e.target.value })}
+                    className="input-field"
+                    style={{ paddingRight: '2.2rem' }}
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setShowSmtpPass(!showSmtpPass)}
+                    style={{
+                      position: 'absolute',
+                      right: '8px',
+                      top: '50%',
+                      transform: 'translateY(-50%)',
+                      background: 'none',
+                      border: 'none',
+                      color: 'var(--text-faint)',
+                      cursor: 'pointer',
+                    }}
+                  >
+                    {showSmtpPass ? <EyeOff size={14} /> : <Eye size={14} />}
+                  </button>
+                </div>
+              </div>
+            </div>
+
+            <div>
+              <label className="form-label">Sender From Address</label>
+              <input
+                type="text"
+                placeholder='Vitromed ITAM <it-alerts@vitromed.com>'
+                value={smtpConfig.from}
+                onChange={(e) => setSmtpConfig({ ...smtpConfig, from: e.target.value })}
+                className="input-field"
+              />
+            </div>
+
+            <div style={{ display: 'flex', gap: '1.25rem', flexWrap: 'wrap', alignItems: 'center' }}>
+              <label style={{ display: 'flex', alignItems: 'center', gap: '0.45rem', fontSize: '0.82rem', cursor: 'pointer' }}>
+                <input
+                  type="checkbox"
+                  checked={smtpConfig.secure}
+                  onChange={(e) => setSmtpConfig({ ...smtpConfig, secure: e.target.checked })}
+                />
+                <span>Use implicit SSL/TLS (port 465)</span>
+              </label>
+
+              <label style={{ display: 'flex', alignItems: 'center', gap: '0.45rem', fontSize: '0.82rem', cursor: 'pointer' }}>
+                <input
+                  type="checkbox"
+                  checked={smtpConfig.enabled}
+                  onChange={(e) => setSmtpConfig({ ...smtpConfig, enabled: e.target.checked })}
+                />
+                <span>Enable OTP Email Delivery</span>
+              </label>
+            </div>
+
+            <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '0.6rem', marginTop: '0.25rem' }}>
+              <button type="submit" disabled={savingSmtp} className="btn btn-primary btn-sm">
+                <Save size={14} />
+                <span>{savingSmtp ? 'Saving...' : 'Save SMTP Settings'}</span>
+              </button>
+            </div>
+          </form>
+
+          {/* Test & Guide Card */}
+          <div className="card" style={{ padding: '1.35rem', display: 'flex', flexDirection: 'column', gap: '0.9rem' }}>
+            <h3 style={{ fontSize: '0.98rem', fontWeight: 700, color: 'var(--text-primary)', margin: 0 }}>
+              Verify & Send Test Email
+            </h3>
+            <p style={{ fontSize: '0.8rem', color: 'var(--text-muted)', margin: 0, lineHeight: 1.5 }}>
+              Test your SMTP connection before enabling password reset OTPs for your team.
+            </p>
+            <div>
+              <label className="form-label">Send Test Email To</label>
+              <input
+                type="email"
+                placeholder="your-email@vitromed.com"
+                value={smtpTestEmail}
+                onChange={(e) => setSmtpTestEmail(e.target.value)}
+                className="input-field"
+              />
+            </div>
+            <button
+              type="button"
+              disabled={testingSmtp || !smtpConfig.host || !smtpConfig.user}
+              onClick={handleTestSmtp}
+              className="btn btn-outline btn-sm"
+              style={{ alignSelf: 'flex-start' }}
+            >
+              <Send size={14} />
+              <span>{testingSmtp ? 'Testing SMTP...' : 'Test Connection & Send Email'}</span>
+            </button>
+
+            <div
+              style={{
+                marginTop: '0.4rem',
+                padding: '0.85rem',
+                borderRadius: 'var(--radius-sm)',
+                backgroundColor: 'var(--bg-surface-raised)',
+                border: '1px solid var(--border-subtle)',
+                fontSize: '0.77rem',
+                color: 'var(--text-secondary)',
+                lineHeight: 1.55,
+              }}
+            >
+              <strong>Tips:</strong>
+              <ul style={{ margin: '0.35rem 0 0 1.1rem', padding: 0 }}>
+                <li>For <strong>Gmail</strong>, enable 2-Step Verification and use a 16-character <strong>App Password</strong>.</li>
+                <li>For <strong>Office 365 / Exchange</strong>, make sure Authenticated SMTP is enabled for the mailbox.</li>
+                <li>Passwords are encrypted with AES-256-GCM before being saved in PostgreSQL.</li>
+              </ul>
+            </div>
+          </div>
         </div>
       )}
     </div>

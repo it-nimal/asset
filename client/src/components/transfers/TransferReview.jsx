@@ -1,5 +1,10 @@
 import React from 'react';
-import { ArrowRightLeft, User, Laptop, CheckCircle2, Calendar, MapPin, Tag, Shield, AlertCircle, ArrowLeft } from 'lucide-react';
+import {
+  ArrowRightLeft,
+  Laptop,
+  CheckCircle2,
+  ArrowLeft,
+} from 'lucide-react';
 
 export default function TransferReview({
   transferData,

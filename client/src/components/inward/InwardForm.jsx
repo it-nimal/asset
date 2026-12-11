@@ -3,15 +3,9 @@ import {
   X,
   Plus,
   Truck,
-  Calendar,
-  FileText,
   Upload,
-  Layers,
   Laptop,
-  CheckCircle2,
-  AlertCircle,
   Paperclip,
-  Trash2,
 } from 'lucide-react';
 import { INWARD_CATEGORIES, DEVICE_TYPES_BY_CATEGORY } from '../../config/assetSpecificationConfig';
 import DynamicSpecifications from './DynamicSpecifications';

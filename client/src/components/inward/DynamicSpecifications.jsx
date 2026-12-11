@@ -1,6 +1,5 @@
 import React from 'react';
 import { getSpecificationsForDevice } from '../../config/assetSpecificationConfig';
-import { Cpu, HardDrive, Monitor, Layers, Settings, Radio } from 'lucide-react';
 
 export default function DynamicSpecifications({
   category = 'Computers & Laptops',

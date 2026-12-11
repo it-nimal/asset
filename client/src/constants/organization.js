@@ -27,4 +27,4 @@ export const COMPANY_DEPARTMENTS = [
   "Store (Duplex & MFG)"
 ];
 
-export const COMPANY_PLANTS = ['Vitromed'];
+export const COMPANY_PLANTS = ["Vitromed","Biotech","DTA Plant"];
