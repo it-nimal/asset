@@ -180,7 +180,7 @@ export default function AssetAllocationModal({
   }
 
   return (
-    <div className="modal-overlay" onClick={onClose}>
+    <div className="modal-overlay" onClick={onClose} style={initialEmployee ? { zIndex: 1200 } : undefined}>
       <div
         className="modal-content"
         onClick={(e) => e.stopPropagation()}
@@ -190,7 +190,7 @@ export default function AssetAllocationModal({
           maxHeight: '92vh',
           display: 'flex',
           flexDirection: 'column',
-          backgroundColor: 'var(--bg-surface, #ffffff)',
+          backgroundColor: 'var(--bg-surface)',
           borderRadius: '10px',
         }}
       >
@@ -200,11 +200,11 @@ export default function AssetAllocationModal({
           style={{
             padding: '1rem 1.5rem',
             borderBottom: '1px solid var(--border-default)',
-            backgroundColor: 'var(--bg-surface-raised, #f8fafc)',
+            backgroundColor: 'var(--bg-surface-raised)',
           }}
         >
           <div style={{ display: 'flex', alignItems: 'center', gap: '0.65rem' }}>
-            <UserCheck size={20} color="#0284c7" />
+            <UserCheck size={20} color="var(--primary)" />
             <div>
               <h3 style={{ fontSize: '1.1rem', fontWeight: 800, color: 'var(--text-primary)', margin: 0 }}>
                 {step === 1 ? 'Allocate Hardware to Employee' : 'Review & Confirm Allocation'}
@@ -219,6 +219,19 @@ export default function AssetAllocationModal({
           <button type="button" onClick={onClose} className="btn btn-ghost btn-icon btn-xs">
             <X size={16} />
           </button>
+        </div>
+
+        {/* 2-Step Sequence Bar */}
+        <div className="modal-steps-bar">
+          <div className={`modal-step-pill ${step === 1 ? 'active' : 'done'}`}>
+            <span className="modal-step-num">{step > 1 ? '✓' : '1'}</span>
+            <span>Select Employee, Assets & Details</span>
+          </div>
+          <div className="modal-step-divider" />
+          <div className={`modal-step-pill ${step === 2 ? 'active' : ''}`}>
+            <span className="modal-step-num">2</span>
+            <span>Review & Confirm Allocation</span>
+          </div>
         </div>
 
         {/* Modal Body */}

@@ -11,6 +11,16 @@ import { recordAuditLog } from '../utils/auditService.js';
 // TRANSFERCONTROLLER
 // ==========================================
 
+const findTransferByIdOrCode = async (id) => {
+  if (!id) return null;
+  if (String(id).startsWith('TRF-')) {
+    return Transfer.findOne({ transferId: id });
+  }
+  return Transfer.findOne({
+    $or: [{ _id: id }, { transferId: id }],
+  });
+};
+
 // @desc    Get all transfers with filters and search
 // @route   GET /api/transfers or /api/assets/transfers
 export const getTransfers = async (req, res) => {
@@ -82,16 +92,7 @@ export const getTransfers = async (req, res) => {
 // @route   GET /api/transfers/:id
 export const getTransferById = async (req, res) => {
   try {
-    const { id } = req.params;
-    let transfer = null;
-
-    if (id.startsWith('TRF-')) {
-      transfer = await Transfer.findOne({ transferId: id });
-    } else if (id.match(/^[0-9a-fA-F]{24}$/)) {
-      transfer = await Transfer.findById(id);
-    } else {
-      transfer = await Transfer.findOne({ transferId: id });
-    }
+    const transfer = await findTransferByIdOrCode(req.params.id);
 
     if (!transfer) {
       return res.status(404).json({ success: false, message: 'Transfer record not found' });
@@ -163,7 +164,7 @@ export const createTransfer = async (req, res) => {
     if (toEmployeeId) {
       destEmp = await Employee.findOne({
         $or: [
-          { _id: toEmployeeId.match(/^[0-9a-fA-F]{24}$/) ? toEmployeeId : null },
+          { _id: toEmployeeId },
           { employeeId: toEmployeeId },
           { name: toEmployeeId },
         ],
@@ -304,9 +305,7 @@ export const approveTransfer = async (req, res) => {
     const { id } = req.params;
     const { actorName, notes } = req.body;
 
-    const transfer = await Transfer.findOne({
-      $or: [{ _id: id.match(/^[0-9a-fA-F]{24}$/) ? id : null }, { transferId: id }],
-    });
+    const transfer = await findTransferByIdOrCode(id);
     if (!transfer) return res.status(404).json({ success: false, message: 'Transfer record not found' });
 
     if (transfer.status !== 'Pending') {
@@ -364,9 +363,7 @@ export const handoverTransfer = async (req, res) => {
     const { id } = req.params;
     const { actorName, assetCondition, accessoriesTransferred, accessoryNotes, notes } = req.body;
 
-    const transfer = await Transfer.findOne({
-      $or: [{ _id: id.match(/^[0-9a-fA-F]{24}$/) ? id : null }, { transferId: id }],
-    });
+    const transfer = await findTransferByIdOrCode(id);
     if (!transfer) return res.status(404).json({ success: false, message: 'Transfer record not found' });
 
     if (transfer.status !== 'Approved' && transfer.status !== 'Handover Pending') {
@@ -422,9 +419,7 @@ export const acknowledgeTransfer = async (req, res) => {
     const { id } = req.params;
     const { actorName, notes, acknowledgementNotes } = req.body;
 
-    const transfer = await Transfer.findOne({
-      $or: [{ _id: id.match(/^[0-9a-fA-F]{24}$/) ? id : null }, { transferId: id }],
-    });
+    const transfer = await findTransferByIdOrCode(id);
     if (!transfer) return res.status(404).json({ success: false, message: 'Transfer record not found' });
 
     if (transfer.status === 'Completed') {
@@ -539,9 +534,7 @@ export const cancelTransfer = async (req, res) => {
     const { id } = req.params;
     const { actorName, cancellationReason, reason } = req.body;
 
-    const transfer = await Transfer.findOne({
-      $or: [{ _id: id.match(/^[0-9a-fA-F]{24}$/) ? id : null }, { transferId: id }],
-    });
+    const transfer = await findTransferByIdOrCode(id);
     if (!transfer) return res.status(404).json({ success: false, message: 'Transfer record not found' });
 
     if (transfer.status === 'Completed') {
@@ -609,7 +602,7 @@ export const getAssetTransfers = async (req, res) => {
     const { id } = req.params;
     const transfers = await Transfer.find({
       $or: [
-        { assetId: id.match(/^[0-9a-fA-F]{24}$/) ? id : null },
+        { assetId: id },
         { assetTag: id },
         { assetSerial: id },
       ],

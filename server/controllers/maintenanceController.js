@@ -38,7 +38,7 @@ export const getMaintenance = async (req, res) => {
 
     if (search && search.trim()) {
       const q = search.trim();
-      query.$or = [
+      const searchConditions = [
         { maintenanceId: { $regex: q, $options: 'i' } },
         { ticketId: { $regex: q, $options: 'i' } },
         { assetTag: { $regex: q, $options: 'i' } },
@@ -51,6 +51,12 @@ export const getMaintenance = async (req, res) => {
         { issue: { $regex: q, $options: 'i' } },
         { vendor: { $regex: q, $options: 'i' } },
       ];
+      if (query.$or) {
+        query.$and = [{ $or: query.$or }, { $or: searchConditions }];
+        delete query.$or;
+      } else {
+        query.$or = searchConditions;
+      }
     }
 
     const tickets = await Maintenance.find(query)
@@ -658,23 +664,6 @@ export const reportAssetIssue = async (req, res) => {
 export const getAssetMaintenanceHistory = async (req, res) => {
   try {
     const tickets = await Maintenance.find({ assetId: req.params.id }).sort({ reportedDate: -1, createdAt: -1 });
-    res.status(200).json({ success: true, count: tickets.length, data: tickets });
-  } catch (err) {
-    res.status(500).json({ success: false, message: err.message });
-  }
-};
-
-export const getEmployeeMaintenanceHistory = async (req, res) => {
-  try {
-    const emp = await Employee.findById(req.params.id);
-    const filter = {
-      $or: [
-        { employeeId: req.params.id },
-        { empCode: emp?.employeeId || req.params.id },
-        { employeeName: emp?.name || '' },
-      ].filter(Boolean),
-    };
-    const tickets = await Maintenance.find(filter).sort({ reportedDate: -1, createdAt: -1 });
     res.status(200).json({ success: true, count: tickets.length, data: tickets });
   } catch (err) {
     res.status(500).json({ success: false, message: err.message });

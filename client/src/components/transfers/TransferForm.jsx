@@ -144,16 +144,16 @@ export default function TransferForm({
   };
 
   return (
-    <div className="modal-overlay" onClick={onClose} style={{ zIndex: 100 }}>
+    <div className="modal-overlay" onClick={onClose}>
       <div
         className="modal-content"
         onClick={(e) => e.stopPropagation()}
-        style={{ maxWidth: '680px', width: '95vw', maxHeight: '92vh', overflowY: 'auto' }}
+        style={{ maxWidth: '680px', width: '95vw', maxHeight: '92vh' }}
       >
         <div className="modal-header">
           <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
-            <ArrowRightLeft size={18} color="#38bdf8" />
-            <h3 style={{ fontSize: '1.05rem', fontWeight: 700 }}>
+            <ArrowRightLeft size={18} color="var(--primary)" />
+            <h3 style={{ fontSize: '1.05rem', fontWeight: 700, margin: 0 }}>
               {step === 1 ? 'Initiate Asset Custody Transfer' : 'Review & Confirm Transfer'}
             </h3>
           </div>
@@ -162,9 +162,22 @@ export default function TransferForm({
           </button>
         </div>
 
-        <div className="modal-body" style={{ padding: '1.25rem 1.5rem' }}>
-          {step === 1 ? (
-            <form onSubmit={handleNextStep} style={{ display: 'flex', flexDirection: 'column', gap: '1.1rem' }}>
+        {/* 2-Step Sequence Bar */}
+        <div className="modal-steps-bar">
+          <div className={`modal-step-pill ${step === 1 ? 'active' : 'done'}`}>
+            <span className="modal-step-num">{step > 1 ? '✓' : '1'}</span>
+            <span>Select Asset, Recipient & Details</span>
+          </div>
+          <div className="modal-step-divider" />
+          <div className={`modal-step-pill ${step === 2 ? 'active' : ''}`}>
+            <span className="modal-step-num">2</span>
+            <span>Review & Confirm Transfer</span>
+          </div>
+        </div>
+
+        {step === 1 ? (
+          <form id="transfer-step1-form" onSubmit={handleNextStep}>
+            <div className="modal-body" style={{ display: 'flex', flexDirection: 'column', gap: '1.1rem' }}>
               {/* 1. Asset Selection */}
               <div>
                 <label className="form-label" style={{ fontWeight: 700, marginBottom: '0.35rem' }}>
@@ -217,12 +230,12 @@ export default function TransferForm({
                 <div
                   style={{
                     padding: '0.85rem 1rem',
-                    backgroundColor: 'rgba(0, 0, 0, 0.2)',
+                    backgroundColor: 'var(--bg-surface-raised)',
                     border: '1px solid var(--border-default)',
                     borderRadius: 'var(--radius-md)',
                   }}
                 >
-                  <div style={{ fontSize: '0.7rem', fontWeight: 700, color: '#94a3b8', textTransform: 'uppercase', letterSpacing: '0.05em' }}>
+                  <div style={{ fontSize: '0.7rem', fontWeight: 700, color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '0.05em' }}>
                     Current Custodian (Read-Only from Asset Master)
                   </div>
                   <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginTop: '0.35rem', flexWrap: 'wrap', gap: '0.5rem' }}>
@@ -230,7 +243,7 @@ export default function TransferForm({
                       <span style={{ fontWeight: 800, color: 'var(--text-primary)', fontSize: '0.92rem' }}>
                         {selectedAsset.userName || 'Unassigned'}
                       </span>
-                      <span style={{ fontSize: '0.75rem', color: '#38bdf8', fontFamily: 'var(--font-mono)', marginLeft: '0.5rem' }}>
+                      <span style={{ fontSize: '0.75rem', color: 'var(--primary)', fontFamily: 'var(--font-mono)', marginLeft: '0.5rem' }}>
                         {selectedAsset.empCode || 'NO-CODE'}
                       </span>
                     </div>
@@ -267,7 +280,6 @@ export default function TransferForm({
                     value={transferDate}
                     onChange={(e) => setTransferDate(e.target.value)}
                     className="form-control"
-                    style={{ colorScheme: 'dark' }}
                   />
                 </div>
 
@@ -320,8 +332,8 @@ export default function TransferForm({
               <div
                 style={{
                   padding: '0.85rem',
-                  backgroundColor: 'rgba(255, 255, 255, 0.02)',
-                  border: '1px solid var(--border-subtle)',
+                  backgroundColor: 'var(--bg-surface-raised)',
+                  border: '1px solid var(--border-default)',
                   borderRadius: 'var(--radius-md)',
                   display: 'flex',
                   flexDirection: 'column',
@@ -360,18 +372,20 @@ export default function TransferForm({
                   className="form-control"
                 />
               </div>
+            </div>
 
-              {/* Form Footer */}
-              <div className="modal-footer" style={{ marginTop: '0.5rem', padding: '0.75rem 0 0 0' }}>
-                <button type="button" onClick={onClose} className="btn btn-outline btn-sm">
-                  Cancel
-                </button>
-                <button type="submit" className="btn btn-primary btn-sm">
-                  Review Transfer →
-                </button>
-              </div>
-            </form>
-          ) : (
+            {/* Pinned Form Footer */}
+            <div className="modal-footer" style={{ justifyContent: 'space-between' }}>
+              <button type="button" onClick={onClose} className="btn btn-outline btn-sm">
+                Cancel
+              </button>
+              <button type="submit" className="btn btn-primary btn-sm">
+                Review Transfer →
+              </button>
+            </div>
+          </form>
+        ) : (
+          <div className="modal-body">
             <TransferReview
               transferData={{
                 transferDate,
@@ -397,8 +411,8 @@ export default function TransferForm({
               onConfirm={handleFinalSubmit}
               loading={loading}
             />
-          )}
-        </div>
+          </div>
+        )}
       </div>
     </div>
   );

@@ -594,7 +594,7 @@ export default function UserDashboard({ onNavigate, onRefresh }) {
 
       {/* Password Change Modal */}
       {showPasswordModal && (
-        <div className="modal-backdrop" onClick={() => setShowPasswordModal(false)}>
+        <div className="modal-overlay" onClick={() => setShowPasswordModal(false)}>
           <div className="modal-content" style={{ maxWidth: '420px' }} onClick={(e) => e.stopPropagation()}>
             <div className="modal-header">
               <h3 style={{ fontSize: '1.05rem', fontWeight: 700, color: 'var(--text-primary)', margin: 0 }}>
@@ -667,7 +667,7 @@ export default function UserDashboard({ onNavigate, onRefresh }) {
 
       {/* Report Issue Modal */}
       {selectedAssetForIssue && (
-        <div className="modal-backdrop" onClick={() => setSelectedAssetForIssue(null)}>
+        <div className="modal-overlay" onClick={() => setSelectedAssetForIssue(null)}>
           <div className="modal-content" style={{ maxWidth: '460px' }} onClick={(e) => e.stopPropagation()}>
             <div className="modal-header">
               <h3 style={{ fontSize: '1.05rem', fontWeight: 700, color: 'var(--text-primary)', margin: 0 }}>

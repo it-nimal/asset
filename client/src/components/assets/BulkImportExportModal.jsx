@@ -23,6 +23,7 @@ import {
   FolderUp,
 } from 'lucide-react';
 import { api } from '../../services/api';
+import { useAuth } from '../../context/AuthContext';
 import { useToast } from '../common/Toast';
 import {
   MASTER_38_COLUMNS,
@@ -46,6 +47,7 @@ export default function BulkImportExportModal({
 }) {
   const fileInputRef = useRef(null);
   const workbookRef = useRef(null);
+  const { user } = useAuth();
   const toast = useToast();
 
   // Mode: 'assets' (Hardware Fleet / Inward) | 'employees' (Workforce Users)
@@ -93,12 +95,15 @@ export default function BulkImportExportModal({
     const worksheet = workbook.Sheets[sheetName];
     if (!worksheet) return [];
 
-    const rawAoa = XLSX.utils.sheet_to_json(worksheet, { header: 1, defval: '' });
+    // Use raw: false so Excel dates and formatted numbers preserve their display strings
+    const rawAoa = XLSX.utils.sheet_to_json(worksheet, { header: 1, defval: '', raw: false });
     if (!Array.isArray(rawAoa) || rawAoa.length === 0) return [];
 
     let headerRowIdx = -1;
+    let bestMatchCount = 0;
     const headerKeywords = [
       'asset',
+      'assest',
       'serial',
       'make',
       'model',
@@ -120,27 +125,28 @@ export default function BulkImportExportModal({
       'email',
       'designation',
       'phone',
+      'sap',
     ];
 
-    for (let r = 0; r < Math.min(rawAoa.length, 6); r++) {
+    for (let r = 0; r < Math.min(rawAoa.length, 15); r++) {
       const row = rawAoa[r];
       if (!Array.isArray(row)) continue;
       const matchCount = row.filter((c) => {
         if (!c) return false;
         const s = String(c).toLowerCase().replace(/[^a-z0-9]/g, '');
-        return headerKeywords.some((kw) => s.includes(kw));
+        return s.length > 0 && headerKeywords.some((kw) => s.includes(kw));
       }).length;
 
-      if (matchCount >= 2) {
+      if (matchCount >= 2 && matchCount > bestMatchCount) {
+        bestMatchCount = matchCount;
         headerRowIdx = r;
-        break;
       }
     }
 
     if (headerRowIdx === -1) {
-      const standard = XLSX.utils.sheet_to_json(worksheet, { defval: '' });
+      const standard = XLSX.utils.sheet_to_json(worksheet, { defval: '', raw: false });
       return standard.filter(
-        (r) => r && Object.values(r).some((v) => v !== '' && v !== null && v !== undefined)
+        (r) => r && Object.values(r).some((v) => v !== '' && v !== null && v !== undefined && String(v).trim() !== '')
       );
     }
 
@@ -159,10 +165,8 @@ export default function BulkImportExportModal({
     for (let r = headerRowIdx + 1; r < rawAoa.length; r++) {
       const row = rawAoa[r];
       if (!Array.isArray(row)) continue;
-      const nonEmptyCells = row.filter((c) => c !== '' && c !== null && c !== undefined);
+      const nonEmptyCells = row.filter((c) => c !== '' && c !== null && c !== undefined && String(c).trim() !== '');
       if (nonEmptyCells.length === 0) continue;
-      // Filter out company title/banner rows (e.g. only 1 cell filled with "VITROMED" and no asset or custodian data)
-      if (nonEmptyCells.length <= 1 && !row[1] && !row[2] && !row[4]) continue;
 
       const obj = {};
       headers.forEach((h, colIdx) => {
@@ -183,7 +187,7 @@ export default function BulkImportExportModal({
     const keys = Object.keys(sample).map((k) => k.toLowerCase().replace(/[^a-z0-9]/g, ''));
 
     const employeeMatches = keys.filter((k) =>
-      ['fullname', 'employeename', 'employeeid', 'empid', 'sapid', 'designation', 'empcode'].some((p) =>
+      ['fullname', 'employeename', 'staffname', 'empname', 'employeeid', 'empid', 'sapid', 'designation', 'empcode'].some((p) =>
         k.includes(p)
       )
     ).length;
@@ -201,9 +205,16 @@ export default function BulkImportExportModal({
 
   const processFile = (file) => {
     if (!file) return;
+    const ext = file.name.split('.').pop()?.toLowerCase() || '';
+    if (!['xlsx', 'xls', 'csv', 'tsv', 'txt'].includes(ext)) {
+      toast.error(`Unsupported file ".${ext}". Please upload an .xlsx, .xls, or .csv spreadsheet.`);
+      return;
+    }
     setFileName(file.name);
     setFileSize(file.size);
     setImportSummary(null);
+    setSearchQuery('');
+    setFilterType('all');
     setCurrentPage(1);
 
     const reader = new FileReader();
@@ -310,8 +321,21 @@ export default function BulkImportExportModal({
     setCurrentSheet('');
     setImportSummary(null);
     setDetectedType(null);
+    setSearchQuery('');
+    setFilterType('all');
+    setCurrentPage(1);
+    setShowAllRows(false);
     if (fileInputRef.current) fileInputRef.current.value = '';
     toast.info('File cleared.');
+  };
+
+  const handleRemoveParsedRow = (rowObj) => {
+    setParsedRows((prev) => {
+      const next = prev.filter((item) => item !== rowObj);
+      const maxPage = Math.max(1, Math.ceil(next.length / PAGE_SIZE));
+      if (currentPage > maxPage) setCurrentPage(maxPage);
+      return next;
+    });
   };
 
   // Flexible cell value lookup helper
@@ -386,7 +410,7 @@ export default function BulkImportExportModal({
     if (mode === 'assets') {
       const expected = [
         { key: 'Plant', label: 'Plant Location', patterns: ['plant', 'location', 'site'] },
-        { key: 'Asset Tag', label: 'Asset Number', patterns: ['assestno', 'assetno', 'tag', 'barcode'] },
+        { key: 'Asset Tag', label: 'Asset Number', patterns: ['assetno', 'assestno', 'tag', 'barcode'] },
         { key: 'Device Type', label: 'System Type', patterns: ['systemtype', 'devicetype', 'category', 'type'] },
         { key: 'Brand', label: 'System Brand', patterns: ['systembrand', 'brand', 'make', 'manufacturer'] },
         { key: 'Model', label: 'Model No', patterns: ['modelno', 'model'] },
@@ -447,7 +471,7 @@ export default function BulkImportExportModal({
 
     parsedRows.forEach((r, idx) => {
       if (mode === 'assets') {
-        const custodian = getRowCell(r, 'username', 'custodian', 'employeename', 'assignedto', 'user');
+        const custodian = getRowCell(r, 'custodian', 'employeename', 'assignedto', 'staffname', 'username', 'user');
         if (!custodian || custodian.toLowerCase() === 'unassigned' || custodian.toLowerCase() === 'n/a') {
           unassigned++;
         }
@@ -493,12 +517,12 @@ export default function BulkImportExportModal({
       if (mode === 'assets') {
         if (filterType === 'assigned') {
           list = list.filter((r) => {
-            const c = getRowCell(r, 'username', 'custodian', 'employeename', 'user');
+            const c = getRowCell(r, 'custodian', 'employeename', 'assignedto', 'username', 'user');
             return c && !['unassigned', 'n/a', 'none', ''].includes(c.toLowerCase());
           });
         } else if (filterType === 'unassigned') {
           list = list.filter((r) => {
-            const c = getRowCell(r, 'username', 'custodian', 'employeename', 'user');
+            const c = getRowCell(r, 'custodian', 'employeename', 'assignedto', 'username', 'user');
             return !c || ['unassigned', 'n/a', 'none', ''].includes(c.toLowerCase());
           });
         }
@@ -548,9 +572,10 @@ export default function BulkImportExportModal({
   const handleConfirmImport = async () => {
     if (parsedRows.length === 0) return;
     setIsImporting(true);
+    const actorName = user?.name || 'IT Admin';
     try {
       if (mode === 'assets') {
-        const res = await api.bulkImportAssets(parsedRows, overwrite, 'IT Admin');
+        const res = await api.bulkImportAssets(parsedRows, overwrite, actorName);
         const summary = res.summary || res.data || res;
         setImportSummary(summary);
 
@@ -566,10 +591,22 @@ export default function BulkImportExportModal({
           toast.success(res.message || `Successfully inwarded ${created} hardware assets!`);
         }
       } else {
-        // Employees Mode
-        const res = await api.createEmployeesBulk(parsedRows, {
+        // Employees Mode: normalize flexible Excel column headers before submitting
+        const normalizedEmployees = parsedRows.map((r) => ({
+          employeeId: getRowCell(r, 'employeeid', 'empid', 'empcode', 'employeecode', 'badge', 'staffid'),
+          sapId: getRowCell(r, 'sapid', 'sapuserid', 'sapcode', 'sap'),
+          name: getRowCell(r, 'fullname', 'employeename', 'staffname', 'empname', 'name'),
+          email: getRowCell(r, 'emailaddress', 'corporateemail', 'email', 'mailid', 'mailids', 'mail'),
+          department: getRowCell(r, 'department', 'dept', 'division', 'unit'),
+          location: getRowCell(r, 'plantlocation', 'plant', 'location', 'site', 'facility', 'branch'),
+          designation: getRowCell(r, 'designation', 'desig', 'jobtitle', 'role', 'position', 'title'),
+          phone: getRowCell(r, 'phone', 'phonenumber', 'mobile', 'mobileno', 'mobno', 'contact', 'contactno', 'officialnumber'),
+          status: getRowCell(r, 'status', 'state', 'empstatus') || 'Active',
+        }));
+
+        const res = await api.createEmployeesBulk(normalizedEmployees, {
           updateExisting: overwrite,
-          actorName: 'IT Admin',
+          actorName,
         });
         const summaryData = res.data || res;
         const createdCount = summaryData.created?.length || 0;
@@ -586,7 +623,13 @@ export default function BulkImportExportModal({
           errorDetails: summaryData.errors?.map((e) => `Row ${e.row}: ${e.message}`) || [],
         });
 
-        toast.success(res.message || `Successfully enrolled ${createdCount} employees (${updatedCount} updated)!`);
+        if (errorCount > 0 && createdCount === 0 && updatedCount === 0) {
+          toast.error(`Employee import encountered ${errorCount} errors. See details below.`);
+        } else if (errorCount > 0) {
+          toast.warning(`Enrolled ${createdCount} employees, updated ${updatedCount}, with ${errorCount} errors.`);
+        } else {
+          toast.success(res.message || `Successfully enrolled ${createdCount} employees (${updatedCount} updated)!`);
+        }
       }
 
       if (onImportSuccess) onImportSuccess();
@@ -636,11 +679,12 @@ export default function BulkImportExportModal({
                 width: '42px',
                 height: '42px',
                 borderRadius: '10px',
-                backgroundColor: mode === 'assets' ? 'rgba(56, 189, 248, 0.15)' : 'rgba(16, 185, 129, 0.15)',
+                backgroundColor: mode === 'assets' ? 'var(--status-assigned-bg)' : 'var(--status-available-bg)',
+                border: `1px solid ${mode === 'assets' ? 'var(--status-assigned-border)' : 'var(--status-available-border)'}`,
                 display: 'flex',
                 alignItems: 'center',
                 justifyContent: 'center',
-                color: mode === 'assets' ? '#38bdf8' : '#10b981',
+                color: mode === 'assets' ? 'var(--status-assigned-text)' : 'var(--status-available-text)',
                 transition: 'all 0.2s ease',
               }}
             >
@@ -648,7 +692,7 @@ export default function BulkImportExportModal({
             </div>
             <div>
               <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
-                <h2 style={{ fontSize: '1.2rem', fontWeight: 800, color: 'var(--text-primary)', margin: 0 }}>
+                <h2 style={{ fontSize: '1.15rem', fontWeight: 800, color: 'var(--text-primary)', margin: 0 }}>
                   Excel Ingestion Hub & Bulk Importer
                 </h2>
                 <span
@@ -657,8 +701,9 @@ export default function BulkImportExportModal({
                     fontWeight: 700,
                     padding: '0.12rem 0.55rem',
                     borderRadius: 'var(--radius-full)',
-                    backgroundColor: mode === 'assets' ? 'rgba(56, 189, 248, 0.15)' : 'rgba(16, 185, 129, 0.15)',
-                    color: mode === 'assets' ? '#38bdf8' : '#34d399',
+                    backgroundColor: mode === 'assets' ? 'var(--status-assigned-bg)' : 'var(--status-available-bg)',
+                    border: `1px solid ${mode === 'assets' ? 'var(--status-assigned-border)' : 'var(--status-available-border)'}`,
+                    color: mode === 'assets' ? 'var(--status-assigned-text)' : 'var(--status-available-text)',
                   }}
                 >
                   {mode === 'assets' ? 'Fleet Inward' : 'Workforce Users'}
@@ -675,10 +720,10 @@ export default function BulkImportExportModal({
             <div
               style={{
                 display: 'flex',
-                backgroundColor: 'rgba(0,0,0,0.25)',
+                backgroundColor: 'var(--bg-surface-elevated)',
                 padding: '3px',
                 borderRadius: '8px',
-                border: '1px solid var(--border-subtle)',
+                border: '1px solid var(--border-default)',
               }}
             >
               <button
@@ -686,6 +731,8 @@ export default function BulkImportExportModal({
                 onClick={() => {
                   setMode('assets');
                   setImportSummary(null);
+                  setFilterType('all');
+                  setCurrentPage(1);
                 }}
                 className="btn btn-xs"
                 style={{
@@ -697,8 +744,9 @@ export default function BulkImportExportModal({
                   border: 'none',
                   cursor: 'pointer',
                   fontWeight: mode === 'assets' ? 700 : 500,
-                  backgroundColor: mode === 'assets' ? 'rgba(56, 189, 248, 0.22)' : 'transparent',
-                  color: mode === 'assets' ? '#38bdf8' : 'var(--text-muted)',
+                  backgroundColor: mode === 'assets' ? 'var(--bg-surface)' : 'transparent',
+                  color: mode === 'assets' ? 'var(--primary)' : 'var(--text-muted)',
+                  boxShadow: mode === 'assets' ? 'var(--shadow-sm)' : 'none',
                 }}
               >
                 <Laptop size={13} />
@@ -710,6 +758,8 @@ export default function BulkImportExportModal({
                 onClick={() => {
                   setMode('employees');
                   setImportSummary(null);
+                  setFilterType('all');
+                  setCurrentPage(1);
                 }}
                 className="btn btn-xs"
                 style={{
@@ -721,8 +771,9 @@ export default function BulkImportExportModal({
                   border: 'none',
                   cursor: 'pointer',
                   fontWeight: mode === 'employees' ? 700 : 500,
-                  backgroundColor: mode === 'employees' ? 'rgba(16, 185, 129, 0.22)' : 'transparent',
-                  color: mode === 'employees' ? '#34d399' : 'var(--text-muted)',
+                  backgroundColor: mode === 'employees' ? 'var(--bg-surface)' : 'transparent',
+                  color: mode === 'employees' ? 'var(--status-available-text)' : 'var(--text-muted)',
+                  boxShadow: mode === 'employees' ? 'var(--shadow-sm)' : 'none',
                 }}
               >
                 <Users size={13} />
@@ -786,9 +837,9 @@ export default function BulkImportExportModal({
                 style={{
                   fontSize: '0.75rem',
                   padding: '0.35rem 0.75rem',
-                  backgroundColor: 'rgba(16, 185, 129, 0.12)',
-                  color: '#059669',
-                  border: '1px solid rgba(16, 185, 129, 0.28)',
+                  backgroundColor: 'var(--status-available-bg)',
+                  color: 'var(--status-available-text)',
+                  border: '1px solid var(--status-available-border)',
                   cursor: 'pointer',
                   borderRadius: '6px',
                   display: 'flex',
@@ -808,9 +859,9 @@ export default function BulkImportExportModal({
                 style={{
                   fontSize: '0.75rem',
                   padding: '0.35rem 0.65rem',
-                  backgroundColor: 'rgba(2, 132, 199, 0.12)',
-                  color: 'var(--primary)',
-                  border: '1px solid rgba(2, 132, 199, 0.28)',
+                  backgroundColor: 'var(--status-assigned-bg)',
+                  color: 'var(--status-assigned-text)',
+                  border: '1px solid var(--status-assigned-border)',
                   cursor: 'pointer',
                   borderRadius: '6px',
                   display: 'flex',
@@ -830,8 +881,8 @@ export default function BulkImportExportModal({
                 style={{
                   fontSize: '0.75rem',
                   padding: '0.35rem 0.65rem',
-                  backgroundColor: 'rgba(100, 116, 139, 0.12)',
-                  color: 'var(--text-muted)',
+                  backgroundColor: 'var(--bg-surface)',
+                  color: 'var(--text-secondary)',
                   border: '1px solid var(--border-default)',
                   cursor: 'pointer',
                   borderRadius: '6px',
@@ -864,9 +915,9 @@ export default function BulkImportExportModal({
                   style={{
                     fontSize: '0.75rem',
                     padding: '0.35rem 0.65rem',
-                    backgroundColor: 'rgba(99, 102, 241, 0.12)',
-                    color: '#818cf8',
-                    border: '1px solid rgba(99, 102, 241, 0.28)',
+                    backgroundColor: 'var(--primary-light)',
+                    color: 'var(--primary)',
+                    border: '1px solid var(--status-assigned-border)',
                     cursor: 'pointer',
                     borderRadius: '6px',
                     display: 'flex',
@@ -874,7 +925,7 @@ export default function BulkImportExportModal({
                     gap: '0.35rem',
                     fontWeight: 600,
                   }}
-                  title="Export currently registered active fleet"
+                  title="Export currently registered active fleet (full 38-col master + Asset Status)"
                 >
                   <Database size={13} /> Export Current Fleet
                 </button>
@@ -905,29 +956,31 @@ export default function BulkImportExportModal({
           {showHelpGuide && (
             <div
               style={{
-                backgroundColor: 'rgba(0,0,0,0.22)',
-                border: '1px solid var(--border-subtle)',
+                backgroundColor: 'var(--bg-surface-elevated)',
+                border: '1px solid var(--border-default)',
                 borderRadius: '8px',
-                padding: '0.85rem 1.15rem',
+                padding: '0.9rem 1.15rem',
                 fontSize: '0.76rem',
                 color: 'var(--text-secondary)',
               }}
             >
-              <div style={{ fontWeight: 700, color: 'var(--text-primary)', marginBottom: '0.4rem' }}>
-                📋 Expected Columns for {mode === 'assets' ? 'Asset Hardware Inward' : 'Workforce Users'}:
+              <div style={{ fontWeight: 700, color: 'var(--text-primary)', marginBottom: '0.45rem' }}>
+                Expected Columns for {mode === 'assets' ? 'Asset Hardware Inward (38-Column Master)' : 'Workforce Users'}:
               </div>
               {mode === 'assets' ? (
                 <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: '0.5rem' }}>
                   <div><strong>Plant</strong>: Vitromed, Biotech, Sitapura...</div>
-                  <div><strong>Assest No.</strong>: AST-VIT-0130 (or auto)</div>
-                  <div><strong>System Type</strong>: Laptop, Desktop, Server, IP Phone</div>
+                  <div><strong>Asset No.</strong>: AST-VIT-0130 (or auto-assigned)</div>
+                  <div><strong>System Type</strong>: Laptop, Desktop, Server, Switch, Printer...</div>
                   <div><strong>System Brand</strong>: Dell, HP, Lenovo, Cisco...</div>
                   <div><strong>Model No.</strong>: Latitude 5440, ProDesk 400...</div>
                   <div><strong>Serial Number</strong>: Hardware S/N (or N/A)</div>
-                  <div><strong>User Name</strong>: Staff custodian or Unassigned</div>
+                  <div><strong>User Name / Custodian</strong>: Staff name or Unassigned</div>
                   <div><strong>Emp. Code</strong>: Custodian ID (e.g. VIT-1001)</div>
                   <div><strong>User Status</strong>: Active, Available, In Stock</div>
+                  <div><strong>Asset Status</strong>: Available, Assigned, Under Maintenance (optional)</div>
                   <div><strong>Department</strong>: IT, Accounts, Production...</div>
+                  <div><strong>Purchase / Warranty</strong>: Dates (`DD-MM-YYYY`), Vendor, PO (optional)</div>
                 </div>
               ) : (
                 <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: '0.5rem' }}>
@@ -949,8 +1002,8 @@ export default function BulkImportExportModal({
           {detectedType && detectedType !== mode && (
             <div
               style={{
-                backgroundColor: 'rgba(245, 158, 11, 0.1)',
-                border: '1px solid rgba(245, 158, 11, 0.3)',
+                backgroundColor: 'var(--status-pending-bg)',
+                border: '1px solid var(--status-pending-border)',
                 borderRadius: '8px',
                 padding: '0.75rem 1rem',
                 display: 'flex',
@@ -960,7 +1013,7 @@ export default function BulkImportExportModal({
                 gap: '0.75rem',
               }}
             >
-              <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', color: '#fbbf24', fontSize: '0.8rem' }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', color: 'var(--status-pending-text)', fontSize: '0.8rem' }}>
                 <AlertTriangle size={16} />
                 <span>
                   Notice: This spreadsheet looks like a{' '}
@@ -969,14 +1022,18 @@ export default function BulkImportExportModal({
               </div>
               <button
                 type="button"
-                onClick={() => setMode(detectedType)}
+                onClick={() => {
+                  setMode(detectedType);
+                  setFilterType('all');
+                  setCurrentPage(1);
+                }}
                 className="btn btn-xs"
                 style={{
-                  backgroundColor: '#f59e0b',
-                  color: '#000',
+                  backgroundColor: 'var(--status-pending-accent)',
+                  color: '#ffffff',
                   fontWeight: 700,
                   borderRadius: '5px',
-                  padding: '0.3rem 0.75rem',
+                  padding: '0.35rem 0.8rem',
                   border: 'none',
                   cursor: 'pointer',
                 }}
@@ -993,15 +1050,15 @@ export default function BulkImportExportModal({
             onDragLeave={handleDrag}
             onDrop={handleDrop}
             style={{
-              border: `2px dashed ${dragActive ? 'var(--primary)' : fileName ? 'rgba(16, 185, 129, 0.4)' : 'var(--border-default)'}`,
+              border: `2px dashed ${dragActive ? 'var(--primary)' : fileName ? 'var(--status-available-accent)' : 'var(--border-strong)'}`,
               borderRadius: '12px',
-              padding: fileName ? '1.5rem' : '2.5rem 1.5rem',
+              padding: fileName ? '1.25rem 1.5rem' : '2.25rem 1.5rem',
               textAlign: 'center',
               backgroundColor: dragActive
-                ? 'rgba(56, 189, 248, 0.08)'
+                ? 'var(--primary-light)'
                 : fileName
-                ? 'rgba(16, 185, 129, 0.03)'
-                : 'rgba(255, 255, 255, 0.01)',
+                ? 'var(--status-available-bg)'
+                : 'var(--bg-surface-raised)',
               transition: 'all 0.2s ease',
               position: 'relative',
             }}
@@ -1025,13 +1082,14 @@ export default function BulkImportExportModal({
                     width: '56px',
                     height: '56px',
                     borderRadius: '50%',
-                    backgroundColor: mode === 'assets' ? 'rgba(56, 189, 248, 0.15)' : 'rgba(16, 185, 129, 0.15)',
-                    color: mode === 'assets' ? '#38bdf8' : '#34d399',
+                    backgroundColor: mode === 'assets' ? 'var(--status-assigned-bg)' : 'var(--status-available-bg)',
+                    border: `1px solid ${mode === 'assets' ? 'var(--status-assigned-border)' : 'var(--status-available-border)'}`,
+                    color: mode === 'assets' ? 'var(--status-assigned-text)' : 'var(--status-available-text)',
                     display: 'flex',
                     alignItems: 'center',
                     justifyContent: 'center',
                     marginBottom: '0.75rem',
-                    boxShadow: dragActive ? '0 0 20px rgba(56, 189, 248, 0.4)' : 'none',
+                    boxShadow: dragActive ? '0 0 0 4px var(--primary-glow)' : 'none',
                     transition: 'all 0.2s ease',
                   }}
                 >
@@ -1045,13 +1103,13 @@ export default function BulkImportExportModal({
                   Handles title banners, auto-detects column names, and supports shared mailboxes or N/A serials.
                 </p>
                 <div style={{ display: 'flex', gap: '0.45rem', alignItems: 'center' }}>
-                  <span style={{ fontSize: '0.68rem', padding: '0.15rem 0.5rem', borderRadius: '4px', backgroundColor: 'rgba(16, 185, 129, 0.15)', color: '#34d399', fontWeight: 600 }}>
+                  <span style={{ fontSize: '0.68rem', padding: '0.15rem 0.5rem', borderRadius: '4px', backgroundColor: 'var(--status-available-bg)', color: 'var(--status-available-text)', border: '1px solid var(--status-available-border)', fontWeight: 600 }}>
                     .XLSX
                   </span>
-                  <span style={{ fontSize: '0.68rem', padding: '0.15rem 0.5rem', borderRadius: '4px', backgroundColor: 'rgba(56, 189, 248, 0.15)', color: '#38bdf8', fontWeight: 600 }}>
+                  <span style={{ fontSize: '0.68rem', padding: '0.15rem 0.5rem', borderRadius: '4px', backgroundColor: 'var(--status-assigned-bg)', color: 'var(--status-assigned-text)', border: '1px solid var(--status-assigned-border)', fontWeight: 600 }}>
                     .XLS
                   </span>
-                  <span style={{ fontSize: '0.68rem', padding: '0.15rem 0.5rem', borderRadius: '4px', backgroundColor: 'rgba(148, 163, 184, 0.15)', color: '#94a3b8', fontWeight: 600 }}>
+                  <span style={{ fontSize: '0.68rem', padding: '0.15rem 0.5rem', borderRadius: '4px', backgroundColor: 'var(--bg-surface)', color: 'var(--text-secondary)', border: '1px solid var(--border-default)', fontWeight: 600 }}>
                     .CSV
                   </span>
                 </div>
@@ -1065,7 +1123,7 @@ export default function BulkImportExportModal({
                   justifyContent: 'space-between',
                   flexWrap: 'wrap',
                   gap: '1rem',
-                  padding: '0.5rem',
+                  padding: '0.25rem',
                 }}
               >
                 <div style={{ display: 'flex', alignItems: 'center', gap: '1rem' }}>
@@ -1074,8 +1132,9 @@ export default function BulkImportExportModal({
                       width: '48px',
                       height: '48px',
                       borderRadius: '10px',
-                      backgroundColor: 'rgba(16, 185, 129, 0.15)',
-                      color: '#10b981',
+                      backgroundColor: 'var(--bg-surface)',
+                      border: '1px solid var(--status-available-border)',
+                      color: 'var(--status-available-text)',
                       display: 'flex',
                       alignItems: 'center',
                       justifyContent: 'center',
@@ -1094,17 +1153,18 @@ export default function BulkImportExportModal({
                           fontWeight: 700,
                           padding: '0.1rem 0.45rem',
                           borderRadius: '4px',
-                          backgroundColor: 'rgba(56, 189, 248, 0.15)',
-                          color: '#38bdf8',
+                          backgroundColor: 'var(--status-assigned-bg)',
+                          color: 'var(--status-assigned-text)',
+                          border: '1px solid var(--status-assigned-border)',
                         }}
                       >
                         {formatBytes(fileSize)}
                       </span>
                     </div>
                     <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem', marginTop: '0.25rem', fontSize: '0.75rem', color: 'var(--text-muted)' }}>
-                      <span>Active Sheet: <strong>{currentSheet || 'Default'}</strong></span>
+                      <span>Active Sheet: <strong style={{ color: 'var(--text-primary)' }}>{currentSheet || 'Default'}</strong></span>
                       <span>•</span>
-                      <span style={{ color: '#34d399', fontWeight: 600 }}>
+                      <span style={{ color: 'var(--status-available-text)', fontWeight: 700 }}>
                         {parsedRows.length} rows loaded
                       </span>
                     </div>
@@ -1124,7 +1184,7 @@ export default function BulkImportExportModal({
                     type="button"
                     onClick={handleClearFile}
                     className="btn btn-ghost btn-xs"
-                    style={{ color: '#f87171', display: 'flex', alignItems: 'center', gap: '0.35rem', fontSize: '0.75rem' }}
+                    style={{ color: 'var(--status-lost-text)', display: 'flex', alignItems: 'center', gap: '0.35rem', fontSize: '0.75rem' }}
                     title="Remove file"
                   >
                     <Trash2 size={12} /> Remove
@@ -1161,9 +1221,9 @@ export default function BulkImportExportModal({
                       onClick={() => handleSelectSheet(s)}
                       className="btn btn-xs"
                       style={{
-                        backgroundColor: isCurrent ? 'rgba(56, 189, 248, 0.18)' : 'rgba(255, 255, 255, 0.04)',
-                        color: isCurrent ? '#38bdf8' : 'var(--text-muted)',
-                        border: isCurrent ? '1px solid #38bdf8' : '1px solid var(--border-default)',
+                        backgroundColor: isCurrent ? 'var(--primary-light)' : 'var(--bg-surface)',
+                        color: isCurrent ? 'var(--primary)' : 'var(--text-secondary)',
+                        border: isCurrent ? '1px solid var(--primary)' : '1px solid var(--border-default)',
                         fontWeight: isCurrent ? 700 : 500,
                         borderRadius: '6px',
                         cursor: 'pointer',
@@ -1176,8 +1236,8 @@ export default function BulkImportExportModal({
                   );
                 })}
               </div>
-              <span style={{ fontSize: '0.74rem', color: 'var(--text-faint)', marginLeft: 'auto' }}>
-                Selected: <strong>{currentSheet}</strong> ({parsedRows.length} records)
+              <span style={{ fontSize: '0.74rem', color: 'var(--text-muted)', marginLeft: 'auto' }}>
+                Selected: <strong style={{ color: 'var(--text-primary)' }}>{currentSheet}</strong> ({parsedRows.length} records)
               </span>
             </div>
           )}
@@ -1186,8 +1246,8 @@ export default function BulkImportExportModal({
           {importSummary && (
             <div
               style={{
-                backgroundColor: importSummary.errors > 0 && !importSummary.inserted ? 'rgba(239, 68, 68, 0.08)' : 'rgba(16, 185, 129, 0.08)',
-                border: `1px solid ${importSummary.errors > 0 && !importSummary.inserted ? 'rgba(239, 68, 68, 0.3)' : 'rgba(16, 185, 129, 0.3)'}`,
+                backgroundColor: importSummary.errors > 0 && !importSummary.inserted ? 'var(--status-lost-bg)' : 'var(--status-available-bg)',
+                border: `1px solid ${importSummary.errors > 0 && !importSummary.inserted ? 'var(--status-lost-border)' : 'var(--status-available-border)'}`,
                 borderRadius: '10px',
                 padding: '1.25rem',
                 display: 'flex',
@@ -1195,7 +1255,7 @@ export default function BulkImportExportModal({
                 gap: '0.75rem',
               }}
             >
-              <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', color: importSummary.errors > 0 && !importSummary.inserted ? '#f87171' : '#34d399', fontWeight: 700, fontSize: '0.95rem' }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', color: importSummary.errors > 0 && !importSummary.inserted ? 'var(--status-lost-text)' : 'var(--status-available-text)', fontWeight: 700, fontSize: '0.95rem' }}>
                 {importSummary.errors > 0 && !importSummary.inserted ? <AlertCircle size={20} /> : <CheckCircle2 size={20} />}
                 <span>
                   {importSummary.errors > 0 && !importSummary.inserted
@@ -1205,30 +1265,30 @@ export default function BulkImportExportModal({
               </div>
               <div style={{ display: 'flex', gap: '1.5rem', fontSize: '0.84rem', color: 'var(--text-primary)', flexWrap: 'wrap' }}>
                 <span>Total Processed: <strong>{importSummary.total || parsedRows.length}</strong></span>
-                <span>Created: <strong style={{ color: '#34d399' }}>{importSummary.inserted || 0}</strong></span>
-                <span>Updated: <strong style={{ color: '#38bdf8' }}>{importSummary.updated || 0}</strong></span>
+                <span>Created: <strong style={{ color: 'var(--status-available-text)' }}>{importSummary.inserted || 0}</strong></span>
+                <span>Updated: <strong style={{ color: 'var(--status-assigned-text)' }}>{importSummary.updated || 0}</strong></span>
                 {importSummary.skipped > 0 && (
-                  <span>Skipped: <strong style={{ color: '#fbbf24' }}>{importSummary.skipped}</strong></span>
+                  <span>Skipped: <strong style={{ color: 'var(--status-pending-text)' }}>{importSummary.skipped}</strong></span>
                 )}
                 {importSummary.errors > 0 && (
-                  <span>Errors: <strong style={{ color: '#f87171' }}>{importSummary.errors}</strong></span>
+                  <span>Errors: <strong style={{ color: 'var(--status-lost-text)' }}>{importSummary.errors}</strong></span>
                 )}
               </div>
 
               {importSummary.errorDetails && importSummary.errorDetails.length > 0 && (
-                <div style={{ marginTop: '0.5rem', backgroundColor: 'rgba(0,0,0,0.2)', padding: '0.75rem', borderRadius: '6px', maxHeight: '140px', overflowY: 'auto' }}>
-                  <div style={{ fontSize: '0.75rem', fontWeight: 700, color: '#f87171', marginBottom: '0.35rem' }}>
+                <div style={{ marginTop: '0.25rem', backgroundColor: 'var(--bg-surface)', border: '1px solid var(--status-lost-border)', padding: '0.75rem', borderRadius: '6px', maxHeight: '150px', overflowY: 'auto' }}>
+                  <div style={{ fontSize: '0.75rem', fontWeight: 700, color: 'var(--status-lost-text)', marginBottom: '0.35rem' }}>
                     Specific Row Errors:
                   </div>
                   {importSummary.errorDetails.map((errStr, idx) => (
-                    <div key={idx} style={{ fontSize: '0.72rem', color: 'var(--text-secondary)', fontFamily: 'monospace', padding: '0.15rem 0' }}>
+                    <div key={idx} style={{ fontSize: '0.72rem', color: 'var(--text-secondary)', fontFamily: 'var(--font-mono)', padding: '0.15rem 0' }}>
                       • {errStr}
                     </div>
                   ))}
                 </div>
               )}
 
-              <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '0.5rem', marginTop: '0.5rem' }}>
+              <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '0.5rem', marginTop: '0.25rem' }}>
                 <button
                   type="button"
                   onClick={handleClearFile}
@@ -1253,39 +1313,39 @@ export default function BulkImportExportModal({
               {/* Analytics Pills Bar */}
               <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: '0.75rem' }}>
                 <div style={{ padding: '0.75rem 1rem', borderRadius: '8px', backgroundColor: 'var(--bg-surface-raised)', border: '1px solid var(--border-default)' }}>
-                  <div style={{ fontSize: '0.72rem', color: 'var(--text-muted)' }}>Total Records</div>
+                  <div style={{ fontSize: '0.72rem', color: 'var(--text-muted)', fontWeight: 600 }}>Total Records</div>
                   <div style={{ fontSize: '1.25rem', fontWeight: 800, color: 'var(--text-primary)' }}>
                     {preflightStats.total}
                   </div>
                 </div>
 
-                <div style={{ padding: '0.75rem 1rem', borderRadius: '8px', backgroundColor: 'rgba(16, 185, 129, 0.08)', border: '1px solid rgba(16, 185, 129, 0.25)' }}>
-                  <div style={{ fontSize: '0.72rem', color: '#34d399' }}>Ready for Ingestion</div>
-                  <div style={{ fontSize: '1.25rem', fontWeight: 800, color: '#34d399' }}>
+                <div style={{ padding: '0.75rem 1rem', borderRadius: '8px', backgroundColor: 'var(--status-available-bg)', border: '1px solid var(--status-available-border)' }}>
+                  <div style={{ fontSize: '0.72rem', color: 'var(--status-available-text)', fontWeight: 600 }}>Ready for Ingestion</div>
+                  <div style={{ fontSize: '1.25rem', fontWeight: 800, color: 'var(--status-available-text)' }}>
                     {preflightStats.ready}
                   </div>
                 </div>
 
-                <div style={{ padding: '0.75rem 1rem', borderRadius: '8px', backgroundColor: 'rgba(56, 189, 248, 0.08)', border: '1px solid rgba(56, 189, 248, 0.25)' }}>
-                  <div style={{ fontSize: '0.72rem', color: '#38bdf8' }}>Column Mapping</div>
-                  <div style={{ fontSize: '1.25rem', fontWeight: 800, color: '#38bdf8', display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
+                <div style={{ padding: '0.75rem 1rem', borderRadius: '8px', backgroundColor: 'var(--status-assigned-bg)', border: '1px solid var(--status-assigned-border)' }}>
+                  <div style={{ fontSize: '0.72rem', color: 'var(--status-assigned-text)', fontWeight: 600 }}>Column Mapping</div>
+                  <div style={{ fontSize: '1.25rem', fontWeight: 800, color: 'var(--status-assigned-text)', display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
                     <span>{columnAnalysis.ratio} matched</span>
                     <button
                       type="button"
                       onClick={() => setShowMappingDrawer(!showMappingDrawer)}
                       className="btn btn-ghost btn-xs"
-                      style={{ fontSize: '0.7rem', padding: '0.15rem 0.4rem', color: '#38bdf8' }}
+                      style={{ fontSize: '0.72rem', padding: '0.15rem 0.5rem', color: 'var(--primary)', fontWeight: 700 }}
                     >
                       {showMappingDrawer ? 'Hide' : 'Inspect'}
                     </button>
                   </div>
                 </div>
 
-                <div style={{ padding: '0.75rem 1rem', borderRadius: '8px', backgroundColor: 'rgba(245, 158, 11, 0.08)', border: '1px solid rgba(245, 158, 11, 0.25)' }}>
-                  <div style={{ fontSize: '0.72rem', color: '#fbbf24' }}>
-                    {mode === 'assets' ? 'Unassigned / In Stock' : 'Notices / Suffixes'}
+                <div style={{ padding: '0.75rem 1rem', borderRadius: '8px', backgroundColor: 'var(--status-pending-bg)', border: '1px solid var(--status-pending-border)' }}>
+                  <div style={{ fontSize: '0.72rem', color: 'var(--status-pending-text)', fontWeight: 600 }}>
+                    {mode === 'assets' ? 'Unassigned / In Stock' : 'Notices / Exited'}
                   </div>
-                  <div style={{ fontSize: '1.25rem', fontWeight: 800, color: '#fbbf24' }}>
+                  <div style={{ fontSize: '1.25rem', fontWeight: 800, color: 'var(--status-pending-text)' }}>
                     {mode === 'assets' ? preflightStats.unassigned : preflightStats.notices}
                   </div>
                 </div>
@@ -1295,14 +1355,14 @@ export default function BulkImportExportModal({
               {showMappingDrawer && (
                 <div
                   style={{
-                    backgroundColor: 'rgba(0,0,0,0.25)',
-                    border: '1px solid var(--border-subtle)',
+                    backgroundColor: 'var(--bg-surface-elevated)',
+                    border: '1px solid var(--border-default)',
                     borderRadius: '8px',
                     padding: '0.85rem 1rem',
                   }}
                 >
                   <div style={{ fontSize: '0.78rem', fontWeight: 700, color: 'var(--text-primary)', marginBottom: '0.5rem' }}>
-                    🔍 Detected Column Mappings:
+                    Detected Column Mappings:
                   </div>
                   <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.4rem' }}>
                     {columnAnalysis.matched.map((m, idx) => (
@@ -1310,14 +1370,15 @@ export default function BulkImportExportModal({
                         key={idx}
                         style={{
                           fontSize: '0.72rem',
-                          padding: '0.2rem 0.5rem',
+                          padding: '0.2rem 0.55rem',
                           borderRadius: '4px',
-                          backgroundColor: 'rgba(16, 185, 129, 0.15)',
-                          color: '#34d399',
-                          border: '1px solid rgba(16, 185, 129, 0.25)',
+                          backgroundColor: 'var(--status-available-bg)',
+                          color: 'var(--status-available-text)',
+                          border: '1px solid var(--status-available-border)',
+                          fontWeight: 600,
                         }}
                       >
-                        ✓ {m.label} $\leftarrow$ "{m.foundColumn}"
+                        ✓ {m.label} ← "{m.foundColumn}"
                       </span>
                     ))}
                     {columnAnalysis.missing.map((m, idx) => (
@@ -1325,9 +1386,9 @@ export default function BulkImportExportModal({
                         key={idx}
                         style={{
                           fontSize: '0.72rem',
-                          padding: '0.2rem 0.5rem',
+                          padding: '0.2rem 0.55rem',
                           borderRadius: '4px',
-                          backgroundColor: 'rgba(148, 163, 184, 0.1)',
+                          backgroundColor: 'var(--bg-surface)',
                           color: 'var(--text-muted)',
                           border: '1px solid var(--border-default)',
                         }}
@@ -1375,14 +1436,14 @@ export default function BulkImportExportModal({
                         fontSize: '0.75rem',
                         borderRadius: '6px',
                         border: '1px solid var(--border-default)',
-                        backgroundColor: 'var(--bg-surface-raised)',
+                        backgroundColor: 'var(--bg-surface)',
                         color: 'var(--text-primary)',
                       }}
                     />
                   </div>
 
                   {/* Filter Pills */}
-                  <div style={{ display: 'flex', gap: '0.3rem' }}>
+                  <div style={{ display: 'flex', gap: '0.3rem', backgroundColor: 'var(--bg-surface-elevated)', padding: '2px', borderRadius: '6px', border: '1px solid var(--border-default)' }}>
                     <button
                       type="button"
                       onClick={() => {
@@ -1391,11 +1452,11 @@ export default function BulkImportExportModal({
                       }}
                       className="btn btn-xs"
                       style={{
-                        padding: '0.3rem 0.55rem',
+                        padding: '0.28rem 0.6rem',
                         fontSize: '0.72rem',
-                        borderRadius: '5px',
-                        backgroundColor: filterType === 'all' ? 'var(--primary)' : 'rgba(255,255,255,0.04)',
-                        color: filterType === 'all' ? '#000' : 'var(--text-muted)',
+                        borderRadius: '4px',
+                        backgroundColor: filterType === 'all' ? 'var(--primary)' : 'transparent',
+                        color: filterType === 'all' ? '#ffffff' : 'var(--text-secondary)',
                         fontWeight: filterType === 'all' ? 700 : 500,
                         border: 'none',
                         cursor: 'pointer',
@@ -1413,11 +1474,11 @@ export default function BulkImportExportModal({
                           }}
                           className="btn btn-xs"
                           style={{
-                            padding: '0.3rem 0.55rem',
+                            padding: '0.28rem 0.6rem',
                             fontSize: '0.72rem',
-                            borderRadius: '5px',
-                            backgroundColor: filterType === 'assigned' ? 'var(--primary)' : 'rgba(255,255,255,0.04)',
-                            color: filterType === 'assigned' ? '#000' : 'var(--text-muted)',
+                            borderRadius: '4px',
+                            backgroundColor: filterType === 'assigned' ? 'var(--primary)' : 'transparent',
+                            color: filterType === 'assigned' ? '#ffffff' : 'var(--text-secondary)',
                             fontWeight: filterType === 'assigned' ? 700 : 500,
                             border: 'none',
                             cursor: 'pointer',
@@ -1433,11 +1494,11 @@ export default function BulkImportExportModal({
                           }}
                           className="btn btn-xs"
                           style={{
-                            padding: '0.3rem 0.55rem',
+                            padding: '0.28rem 0.6rem',
                             fontSize: '0.72rem',
-                            borderRadius: '5px',
-                            backgroundColor: filterType === 'unassigned' ? 'var(--primary)' : 'rgba(255,255,255,0.04)',
-                            color: filterType === 'unassigned' ? '#000' : 'var(--text-muted)',
+                            borderRadius: '4px',
+                            backgroundColor: filterType === 'unassigned' ? 'var(--primary)' : 'transparent',
+                            color: filterType === 'unassigned' ? '#ffffff' : 'var(--text-secondary)',
                             fontWeight: filterType === 'unassigned' ? 700 : 500,
                             border: 'none',
                             cursor: 'pointer',
@@ -1456,11 +1517,11 @@ export default function BulkImportExportModal({
                           }}
                           className="btn btn-xs"
                           style={{
-                            padding: '0.3rem 0.55rem',
+                            padding: '0.28rem 0.6rem',
                             fontSize: '0.72rem',
-                            borderRadius: '5px',
-                            backgroundColor: filterType === 'active' ? 'var(--primary)' : 'rgba(255,255,255,0.04)',
-                            color: filterType === 'active' ? '#000' : 'var(--text-muted)',
+                            borderRadius: '4px',
+                            backgroundColor: filterType === 'active' ? 'var(--primary)' : 'transparent',
+                            color: filterType === 'active' ? '#ffffff' : 'var(--text-secondary)',
                             fontWeight: filterType === 'active' ? 700 : 500,
                             border: 'none',
                             cursor: 'pointer',
@@ -1476,11 +1537,11 @@ export default function BulkImportExportModal({
                           }}
                           className="btn btn-xs"
                           style={{
-                            padding: '0.3rem 0.55rem',
+                            padding: '0.28rem 0.6rem',
                             fontSize: '0.72rem',
-                            borderRadius: '5px',
-                            backgroundColor: filterType === 'exited' ? 'var(--primary)' : 'rgba(255,255,255,0.04)',
-                            color: filterType === 'exited' ? '#000' : 'var(--text-muted)',
+                            borderRadius: '4px',
+                            backgroundColor: filterType === 'exited' ? 'var(--primary)' : 'transparent',
+                            color: filterType === 'exited' ? '#ffffff' : 'var(--text-secondary)',
                             fontWeight: filterType === 'exited' ? 700 : 500,
                             border: 'none',
                             cursor: 'pointer',
@@ -1500,15 +1561,16 @@ export default function BulkImportExportModal({
                       gap: '0.4rem',
                       fontSize: '0.75rem',
                       color: 'var(--text-secondary)',
+                      fontWeight: 500,
                       cursor: 'pointer',
-                      marginLeft: '0.5rem',
+                      marginLeft: '0.25rem',
                     }}
                   >
                     <input
                       type="checkbox"
                       checked={overwrite}
                       onChange={(e) => setOverwrite(e.target.checked)}
-                      style={{ accentColor: '#38bdf8', cursor: 'pointer' }}
+                      style={{ accentColor: 'var(--primary)', cursor: 'pointer' }}
                     />
                     <span>Update if matching ID exists</span>
                   </label>
@@ -1521,8 +1583,8 @@ export default function BulkImportExportModal({
                   overflowX: 'auto',
                   border: '1px solid var(--border-default)',
                   borderRadius: '8px',
-                  backgroundColor: 'rgba(0,0,0,0.2)',
-                  maxHeight: '300px',
+                  backgroundColor: 'var(--bg-surface)',
+                  maxHeight: '320px',
                 }}
               >
                 <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '0.75rem' }}>
@@ -1530,27 +1592,29 @@ export default function BulkImportExportModal({
                     <tr style={{ backgroundColor: 'var(--bg-surface-raised)', textAlign: 'left', position: 'sticky', top: 0, zIndex: 1 }}>
                       {mode === 'assets' ? (
                         <>
-                          <th style={{ padding: '0.6rem 0.75rem', borderBottom: '1px solid var(--border-default)', color: '#38bdf8' }}>#</th>
-                          <th style={{ padding: '0.6rem 0.75rem', borderBottom: '1px solid var(--border-default)', color: '#38bdf8' }}>Plant</th>
-                          <th style={{ padding: '0.6rem 0.75rem', borderBottom: '1px solid var(--border-default)', color: '#38bdf8' }}>Asset Tag</th>
-                          <th style={{ padding: '0.6rem 0.75rem', borderBottom: '1px solid var(--border-default)', color: '#38bdf8' }}>Device Type</th>
-                          <th style={{ padding: '0.6rem 0.75rem', borderBottom: '1px solid var(--border-default)', color: '#38bdf8' }}>Make / Model</th>
-                          <th style={{ padding: '0.6rem 0.75rem', borderBottom: '1px solid var(--border-default)', color: '#38bdf8' }}>Serial No</th>
-                          <th style={{ padding: '0.6rem 0.75rem', borderBottom: '1px solid var(--border-default)', color: '#38bdf8' }}>Custodian</th>
-                          <th style={{ padding: '0.6rem 0.75rem', borderBottom: '1px solid var(--border-default)', color: '#38bdf8' }}>Department</th>
-                          <th style={{ padding: '0.6rem 0.75rem', borderBottom: '1px solid var(--border-default)', color: '#38bdf8' }}>Status</th>
+                          <th style={{ padding: '0.6rem 0.75rem', borderBottom: '1px solid var(--border-default)', color: 'var(--text-secondary)', fontWeight: 700 }}>#</th>
+                          <th style={{ padding: '0.6rem 0.75rem', borderBottom: '1px solid var(--border-default)', color: 'var(--text-secondary)', fontWeight: 700 }}>Plant</th>
+                          <th style={{ padding: '0.6rem 0.75rem', borderBottom: '1px solid var(--border-default)', color: 'var(--text-secondary)', fontWeight: 700 }}>Asset Tag</th>
+                          <th style={{ padding: '0.6rem 0.75rem', borderBottom: '1px solid var(--border-default)', color: 'var(--text-secondary)', fontWeight: 700 }}>Device Type</th>
+                          <th style={{ padding: '0.6rem 0.75rem', borderBottom: '1px solid var(--border-default)', color: 'var(--text-secondary)', fontWeight: 700 }}>Make / Model</th>
+                          <th style={{ padding: '0.6rem 0.75rem', borderBottom: '1px solid var(--border-default)', color: 'var(--text-secondary)', fontWeight: 700 }}>Serial No</th>
+                          <th style={{ padding: '0.6rem 0.75rem', borderBottom: '1px solid var(--border-default)', color: 'var(--text-secondary)', fontWeight: 700 }}>Custodian</th>
+                          <th style={{ padding: '0.6rem 0.75rem', borderBottom: '1px solid var(--border-default)', color: 'var(--text-secondary)', fontWeight: 700 }}>Department</th>
+                          <th style={{ padding: '0.6rem 0.75rem', borderBottom: '1px solid var(--border-default)', color: 'var(--text-secondary)', fontWeight: 700 }}>Status</th>
+                          <th style={{ padding: '0.6rem 0.5rem', borderBottom: '1px solid var(--border-default)', width: '36px' }}></th>
                         </>
                       ) : (
                         <>
-                          <th style={{ padding: '0.6rem 0.75rem', borderBottom: '1px solid var(--border-default)', color: '#34d399' }}>#</th>
-                          <th style={{ padding: '0.6rem 0.75rem', borderBottom: '1px solid var(--border-default)', color: '#34d399' }}>Emp ID</th>
-                          <th style={{ padding: '0.6rem 0.75rem', borderBottom: '1px solid var(--border-default)', color: '#34d399' }}>Full Name</th>
-                          <th style={{ padding: '0.6rem 0.75rem', borderBottom: '1px solid var(--border-default)', color: '#34d399' }}>Corporate Email</th>
-                          <th style={{ padding: '0.6rem 0.75rem', borderBottom: '1px solid var(--border-default)', color: '#34d399' }}>Department</th>
-                          <th style={{ padding: '0.6rem 0.75rem', borderBottom: '1px solid var(--border-default)', color: '#34d399' }}>Plant</th>
-                          <th style={{ padding: '0.6rem 0.75rem', borderBottom: '1px solid var(--border-default)', color: '#34d399' }}>SAP ID</th>
-                          <th style={{ padding: '0.6rem 0.75rem', borderBottom: '1px solid var(--border-default)', color: '#34d399' }}>Phone</th>
-                          <th style={{ padding: '0.6rem 0.75rem', borderBottom: '1px solid var(--border-default)', color: '#34d399' }}>Status</th>
+                          <th style={{ padding: '0.6rem 0.75rem', borderBottom: '1px solid var(--border-default)', color: 'var(--text-secondary)', fontWeight: 700 }}>#</th>
+                          <th style={{ padding: '0.6rem 0.75rem', borderBottom: '1px solid var(--border-default)', color: 'var(--text-secondary)', fontWeight: 700 }}>Emp ID</th>
+                          <th style={{ padding: '0.6rem 0.75rem', borderBottom: '1px solid var(--border-default)', color: 'var(--text-secondary)', fontWeight: 700 }}>Full Name</th>
+                          <th style={{ padding: '0.6rem 0.75rem', borderBottom: '1px solid var(--border-default)', color: 'var(--text-secondary)', fontWeight: 700 }}>Corporate Email</th>
+                          <th style={{ padding: '0.6rem 0.75rem', borderBottom: '1px solid var(--border-default)', color: 'var(--text-secondary)', fontWeight: 700 }}>Department</th>
+                          <th style={{ padding: '0.6rem 0.75rem', borderBottom: '1px solid var(--border-default)', color: 'var(--text-secondary)', fontWeight: 700 }}>Plant</th>
+                          <th style={{ padding: '0.6rem 0.75rem', borderBottom: '1px solid var(--border-default)', color: 'var(--text-secondary)', fontWeight: 700 }}>SAP ID</th>
+                          <th style={{ padding: '0.6rem 0.75rem', borderBottom: '1px solid var(--border-default)', color: 'var(--text-secondary)', fontWeight: 700 }}>Phone</th>
+                          <th style={{ padding: '0.6rem 0.75rem', borderBottom: '1px solid var(--border-default)', color: 'var(--text-secondary)', fontWeight: 700 }}>Status</th>
+                          <th style={{ padding: '0.6rem 0.5rem', borderBottom: '1px solid var(--border-default)', width: '36px' }}></th>
                         </>
                       )}
                     </tr>
@@ -1558,38 +1622,45 @@ export default function BulkImportExportModal({
                   <tbody>
                     {paginatedRows.length === 0 ? (
                       <tr>
-                        <td colSpan={9} style={{ padding: '1.5rem', textAlign: 'center', color: 'var(--text-muted)' }}>
+                        <td colSpan={10} style={{ padding: '1.5rem', textAlign: 'center', color: 'var(--text-muted)' }}>
                           No records match your filter criteria.
                         </td>
                       </tr>
                     ) : (
                       paginatedRows.map((r, idx) => {
-                        const globalIndex = (currentPage - 1) * PAGE_SIZE + idx + 1;
+                        const globalIndex = showAllRows ? idx + 1 : (currentPage - 1) * PAGE_SIZE + idx + 1;
 
                         if (mode === 'assets') {
                           const plant = getRowCell(r, 'plant', 'location', 'site') || 'Vitromed';
                           const devType = getRowCell(r, 'systemtype', 'devicetype', 'category', 'type') || 'Laptop';
                           const dept = getRowCell(r, 'department', 'dept', 'division') || 'IT';
-                          const rawTag = getRowCell(r, 'assestno', 'assetno', 'tag', 'barcode');
-                          const tag = rawTag && !['n/a', 'na', 'none', '-'].includes(rawTag.toLowerCase())
-                            ? rawTag
-                            : formatDepartmentAssetTag(devType, dept, globalIndex);
+                          const rawTag = getRowCell(r, 'assetno', 'assestno', 'tag', 'barcode');
+                          const isAutoTag = !rawTag || ['n/a', 'na', 'none', '-'].includes(rawTag.toLowerCase());
+                          const tag = !isAutoTag ? rawTag : formatDepartmentAssetTag(devType, dept, globalIndex);
                           const make = getRowCell(r, 'systembrand', 'brand', 'make') || 'Standard';
                           const model = getRowCell(r, 'modelno', 'model') || 'Standard';
-                          const sr = getRowCell(r, 'serialnumber', 'serialno', 'srno', 'sr', 'serial') || 'Auto-generated';
-                          const custodian = getRowCell(r, 'username', 'custodian', 'employeename', 'assignedto', 'user') || 'Unassigned';
-                          const statusVal = getRowCell(r, 'userstatus', 'status') || (custodian !== 'Unassigned' ? 'Active' : 'Available');
+                          const rawSr = getRowCell(r, 'serialnumber', 'serialno', 'srno', 'sr', 'serial');
+                          const isAutoSr = !rawSr || ['n/a', 'na', 'none', '-'].includes(rawSr.toLowerCase());
+                          const sr = !isAutoSr ? rawSr : 'Auto-generated';
+                          const custodian = getRowCell(r, 'custodian', 'employeename', 'assignedto', 'staffname', 'username', 'user') || 'Unassigned';
+                          const explicitStatus = getRowCell(r, 'assetstatus', 'status', 'devicestatus', 'hardwarestatus');
+                          const statusVal = explicitStatus || (custodian !== 'Unassigned' ? 'Assigned' : 'Available');
+                          const isAssignedStatus = statusVal.toLowerCase().includes('assign') || statusVal.toLowerCase().includes('active');
 
                           return (
-                            <tr key={idx} style={{ borderBottom: '1px solid rgba(255, 255, 255, 0.05)' }}>
+                            <tr key={idx} style={{ borderBottom: '1px solid var(--border-subtle)' }}>
                               <td style={{ padding: '0.55rem 0.75rem', fontWeight: 600, color: 'var(--text-faint)' }}>{globalIndex}</td>
-                              <td style={{ padding: '0.55rem 0.75rem' }}>{plant}</td>
-                              <td style={{ padding: '0.55rem 0.75rem', color: '#38bdf8', fontFamily: 'monospace', fontWeight: 600 }}>{tag}</td>
-                              <td style={{ padding: '0.55rem 0.75rem' }}>{devType}</td>
-                              <td style={{ padding: '0.55rem 0.75rem' }}>{make} {model}</td>
-                              <td style={{ padding: '0.55rem 0.75rem', fontFamily: 'monospace', color: '#fbbf24' }}>{sr}</td>
-                              <td style={{ padding: '0.55rem 0.75rem', fontWeight: 600 }}>{custodian}</td>
-                              <td style={{ padding: '0.55rem 0.75rem' }}>{dept}</td>
+                              <td style={{ padding: '0.55rem 0.75rem', color: 'var(--text-secondary)' }}>{plant}</td>
+                              <td style={{ padding: '0.55rem 0.75rem', color: isAutoTag ? 'var(--text-muted)' : 'var(--primary)', fontFamily: 'var(--font-mono)', fontWeight: 600 }}>
+                                {tag}{isAutoTag ? ' *' : ''}
+                              </td>
+                              <td style={{ padding: '0.55rem 0.75rem', color: 'var(--text-primary)' }}>{devType}</td>
+                              <td style={{ padding: '0.55rem 0.75rem', color: 'var(--text-primary)' }}>{make} {model}</td>
+                              <td style={{ padding: '0.55rem 0.75rem', fontFamily: 'var(--font-mono)', color: isAutoSr ? 'var(--status-pending-text)' : 'var(--text-primary)', fontWeight: isAutoSr ? 600 : 500 }}>
+                                {sr}
+                              </td>
+                              <td style={{ padding: '0.55rem 0.75rem', fontWeight: 600, color: custodian === 'Unassigned' ? 'var(--text-muted)' : 'var(--text-primary)' }}>{custodian}</td>
+                              <td style={{ padding: '0.55rem 0.75rem', color: 'var(--text-secondary)' }}>{dept}</td>
                               <td style={{ padding: '0.55rem 0.75rem' }}>
                                 <span
                                   style={{
@@ -1597,23 +1668,31 @@ export default function BulkImportExportModal({
                                     borderRadius: '4px',
                                     fontSize: '0.72rem',
                                     fontWeight: 700,
-                                    backgroundColor: statusVal.toLowerCase().includes('assign') || statusVal.toLowerCase().includes('active')
-                                      ? 'rgba(56, 189, 248, 0.15)'
-                                      : 'rgba(16, 185, 129, 0.15)',
-                                    color: statusVal.toLowerCase().includes('assign') || statusVal.toLowerCase().includes('active')
-                                      ? '#38bdf8'
-                                      : '#34d399',
+                                    backgroundColor: isAssignedStatus ? 'var(--status-assigned-bg)' : 'var(--status-available-bg)',
+                                    color: isAssignedStatus ? 'var(--status-assigned-text)' : 'var(--status-available-text)',
+                                    border: `1px solid ${isAssignedStatus ? 'var(--status-assigned-border)' : 'var(--status-available-border)'}`,
                                   }}
                                 >
                                   {statusVal}
                                 </span>
+                              </td>
+                              <td style={{ padding: '0.45rem 0.5rem', textAlign: 'center' }}>
+                                <button
+                                  type="button"
+                                  onClick={() => handleRemoveParsedRow(r)}
+                                  className="btn btn-ghost btn-icon btn-xs"
+                                  style={{ color: 'var(--text-faint)' }}
+                                  title="Exclude this row from import"
+                                >
+                                  <X size={13} />
+                                </button>
                               </td>
                             </tr>
                           );
                         } else {
                           // Employee Row
                           const empId = getRowCell(r, 'employeeid', 'empid', 'empcode') || `VIT-${1000 + globalIndex}`;
-                          const name = getRowCell(r, 'fullname', 'name', 'employeename') || 'Unnamed';
+                          const name = getRowCell(r, 'fullname', 'employeename', 'staffname', 'empname', 'name') || 'Unnamed';
                           const formatContact = (val) => {
                             if (!val) return '-';
                             const s = val.trim();
@@ -1626,18 +1705,18 @@ export default function BulkImportExportModal({
                           const sapId = getRowCell(r, 'sapid', 'sap') || 'N/A';
                           const phone = formatContact(getRowCell(r, 'phone', 'mobile', 'mobno', 'contact'));
                           const status = getRowCell(r, 'status', 'state') || 'Active';
-                          const isExited = status.toLowerCase().includes('left') || status.toLowerCase().includes('exit');
+                          const isExited = status.toLowerCase().includes('left') || status.toLowerCase().includes('exit') || status.toLowerCase().includes('inactive');
 
                           return (
-                            <tr key={idx} style={{ borderBottom: '1px solid rgba(255, 255, 255, 0.05)' }}>
+                            <tr key={idx} style={{ borderBottom: '1px solid var(--border-subtle)' }}>
                               <td style={{ padding: '0.55rem 0.75rem', fontWeight: 600, color: 'var(--text-faint)' }}>{globalIndex}</td>
-                              <td style={{ padding: '0.55rem 0.75rem', color: '#34d399', fontFamily: 'monospace', fontWeight: 600 }}>{empId}</td>
-                              <td style={{ padding: '0.55rem 0.75rem', fontWeight: 600 }}>{name}</td>
+                              <td style={{ padding: '0.55rem 0.75rem', color: 'var(--status-available-text)', fontFamily: 'var(--font-mono)', fontWeight: 600 }}>{empId}</td>
+                              <td style={{ padding: '0.55rem 0.75rem', fontWeight: 600, color: 'var(--text-primary)' }}>{name}</td>
                               <td style={{ padding: '0.55rem 0.75rem', color: 'var(--text-secondary)' }}>{email}</td>
-                              <td style={{ padding: '0.55rem 0.75rem' }}>{dept}</td>
-                              <td style={{ padding: '0.55rem 0.75rem' }}>{plant}</td>
-                              <td style={{ padding: '0.55rem 0.75rem', fontFamily: 'monospace' }}>{sapId}</td>
-                              <td style={{ padding: '0.55rem 0.75rem' }}>{phone}</td>
+                              <td style={{ padding: '0.55rem 0.75rem', color: 'var(--text-secondary)' }}>{dept}</td>
+                              <td style={{ padding: '0.55rem 0.75rem', color: 'var(--text-secondary)' }}>{plant}</td>
+                              <td style={{ padding: '0.55rem 0.75rem', fontFamily: 'var(--font-mono)', color: 'var(--text-secondary)' }}>{sapId}</td>
+                              <td style={{ padding: '0.55rem 0.75rem', color: 'var(--text-secondary)' }}>{phone}</td>
                               <td style={{ padding: '0.55rem 0.75rem' }}>
                                 <span
                                   style={{
@@ -1645,12 +1724,24 @@ export default function BulkImportExportModal({
                                     borderRadius: '4px',
                                     fontSize: '0.72rem',
                                     fontWeight: 700,
-                                    backgroundColor: isExited ? 'rgba(239, 68, 68, 0.15)' : 'rgba(16, 185, 129, 0.15)',
-                                    color: isExited ? '#f87171' : '#34d399',
+                                    backgroundColor: isExited ? 'var(--status-lost-bg)' : 'var(--status-available-bg)',
+                                    color: isExited ? 'var(--status-lost-text)' : 'var(--status-available-text)',
+                                    border: `1px solid ${isExited ? 'var(--status-lost-border)' : 'var(--status-available-border)'}`,
                                   }}
                                 >
                                   {isExited ? 'Exited' : 'Active'}
                                 </span>
+                              </td>
+                              <td style={{ padding: '0.45rem 0.5rem', textAlign: 'center' }}>
+                                <button
+                                  type="button"
+                                  onClick={() => handleRemoveParsedRow(r)}
+                                  className="btn btn-ghost btn-icon btn-xs"
+                                  style={{ color: 'var(--text-faint)' }}
+                                  title="Exclude this row from import"
+                                >
+                                  <X size={13} />
+                                </button>
                               </td>
                             </tr>
                           );
@@ -1662,30 +1753,49 @@ export default function BulkImportExportModal({
               </div>
 
               {/* Pagination Controls */}
-              {totalPages > 1 && (
-                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', fontSize: '0.75rem', color: 'var(--text-muted)' }}>
+              {filteredRows.length > PAGE_SIZE && (
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', fontSize: '0.75rem', color: 'var(--text-muted)', flexWrap: 'wrap', gap: '0.5rem' }}>
                   <div>
-                    Page <strong>{currentPage}</strong> of <strong>{totalPages}</strong> ({filteredRows.length} total filtered items)
+                    {showAllRows ? (
+                      <>Showing all <strong>{filteredRows.length}</strong> filtered records</>
+                    ) : (
+                      <>Page <strong>{currentPage}</strong> of <strong>{totalPages}</strong> ({filteredRows.length} total filtered items)</>
+                    )}
                   </div>
                   <div style={{ display: 'flex', gap: '0.35rem', alignItems: 'center' }}>
                     <button
                       type="button"
-                      disabled={currentPage <= 1}
-                      onClick={() => setCurrentPage((p) => Math.max(1, p - 1))}
+                      onClick={() => {
+                        setShowAllRows((v) => !v);
+                        setCurrentPage(1);
+                      }}
                       className="btn btn-xs btn-outline"
-                      style={{ padding: '0.2rem 0.5rem', display: 'flex', alignItems: 'center', gap: '0.2rem' }}
+                      style={{ padding: '0.2rem 0.55rem' }}
                     >
-                      <ChevronLeft size={12} /> Prev
+                      {showAllRows ? 'Paginate (8/page)' : `Show All (${filteredRows.length})`}
                     </button>
-                    <button
-                      type="button"
-                      disabled={currentPage >= totalPages}
-                      onClick={() => setCurrentPage((p) => Math.min(totalPages, p + 1))}
-                      className="btn btn-xs btn-outline"
-                      style={{ padding: '0.2rem 0.5rem', display: 'flex', alignItems: 'center', gap: '0.2rem' }}
-                    >
-                      Next <ChevronRight size={12} />
-                    </button>
+                    {!showAllRows && totalPages > 1 && (
+                      <>
+                        <button
+                          type="button"
+                          disabled={currentPage <= 1}
+                          onClick={() => setCurrentPage((p) => Math.max(1, p - 1))}
+                          className="btn btn-xs btn-outline"
+                          style={{ padding: '0.2rem 0.5rem', display: 'flex', alignItems: 'center', gap: '0.2rem' }}
+                        >
+                          <ChevronLeft size={12} /> Prev
+                        </button>
+                        <button
+                          type="button"
+                          disabled={currentPage >= totalPages}
+                          onClick={() => setCurrentPage((p) => Math.min(totalPages, p + 1))}
+                          className="btn btn-xs btn-outline"
+                          style={{ padding: '0.2rem 0.5rem', display: 'flex', alignItems: 'center', gap: '0.2rem' }}
+                        >
+                          Next <ChevronRight size={12} />
+                        </button>
+                      </>
+                    )}
                   </div>
                 </div>
               )}

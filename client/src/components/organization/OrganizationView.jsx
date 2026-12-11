@@ -61,11 +61,21 @@ export default function OrganizationView({
     if (initialOpenBulkModal) setShowBulkAddModal(true);
   }, [initialOpenBulkModal]);
 
+  // Precompute employee -> assigned assets map once (O(E + A)) instead of scanning per card/filter
+  const employeeAssetsMap = useMemo(() => {
+    const map = new Map();
+    employees.forEach((e) => {
+      const key = e._id || e.employeeId || e.name;
+      if (key) map.set(key, getEmployeeAssets(e, assets));
+    });
+    return map;
+  }, [employees, assets]);
+
   // Filtered employees list
   const filteredEmployees = useMemo(() => {
+    const q = searchTerm.trim().toLowerCase();
     return employees.filter((e) => {
-      const q = searchTerm.trim().toLowerCase();
-      const empAssets = getEmployeeAssets(e, assets);
+      const empAssets = employeeAssetsMap.get(e._id || e.employeeId || e.name) || [];
       const assignedCount = empAssets.length;
 
       const matchesSearch =
@@ -91,10 +101,13 @@ export default function OrganizationView({
 
       return matchesSearch && matchesDept && matchesStatus && matchesFleet;
     });
-  }, [employees, assets, searchTerm, departmentFilter, statusFilter, fleetFilter]);
+  }, [employees, employeeAssetsMap, searchTerm, departmentFilter, statusFilter, fleetFilter]);
 
   const totalEmployees = employees.length;
-  const withHardwareCount = useMemo(() => employees.filter((e) => getEmployeeAssets(e, assets).length > 0).length, [employees, assets]);
+  const withHardwareCount = useMemo(
+    () => employees.filter((e) => (employeeAssetsMap.get(e._id || e.employeeId || e.name) || []).length > 0).length,
+    [employees, employeeAssetsMap]
+  );
   const withIdCount = useMemo(() => employees.filter((e) => Boolean(e.employeeId && e.employeeId.trim())).length, [employees]);
 
   const deptList = useMemo(() => {
@@ -215,7 +228,7 @@ export default function OrganizationView({
           {viewMode === 'grid' ? (
             <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(320px, 1fr))', gap: '1.25rem' }}>
               {filteredEmployees.map((emp) => {
-                const assignedAssets = getEmployeeAssets(emp, assets);
+                const assignedAssets = employeeAssetsMap.get(emp._id || emp.employeeId || emp.name) || [];
                 const assignedCount = assignedAssets.length;
                 return (
                   <div key={emp._id || emp.employeeId} className="card card-hoverable" style={{ padding: '1.25rem', display: 'flex', flexDirection: 'column', justifyContent: 'space-between' }}>
@@ -277,7 +290,7 @@ export default function OrganizationView({
                 </thead>
                 <tbody>
                   {filteredEmployees.map((emp) => {
-                    const assignedAssets = getEmployeeAssets(emp, assets);
+                    const assignedAssets = employeeAssetsMap.get(emp._id || emp.employeeId || emp.name) || [];
                     return (
                       <tr key={emp._id || emp.employeeId}>
                         <td><strong style={{ fontFamily: 'monospace' }}>{emp.employeeId || 'N/A'}</strong></td>

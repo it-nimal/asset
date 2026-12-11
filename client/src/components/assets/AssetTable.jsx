@@ -85,7 +85,7 @@ export default function AssetTable({
         const catMap = {
           'assets-laptops': ['Laptop'],
           'assets-desktops': ['Desktop', 'All in One Desktop', 'Workstation'],
-          'assets-servers': ['Server', 'Storage Server / NAS', 'Blade Server'],
+          'assets-servers': ['Server', 'Rack Server', 'Tower Server', 'Blade Server', 'Storage Server', 'Storage Server / NAS'],
           'assets-monitors': ['Monitor', 'Interactive Display / Signage'],
           'assets-network': ['Network Switch', 'Router / Gateway', 'Firewall', 'Wireless Access Point', 'Switch', 'Router', 'Access Point', 'Network Appliance', 'Network Infrastructure'],
           'assets-cctv': ['IP Camera', 'CCTV Camera', 'NVR', 'DVR', 'CCTV Monitor', 'CCTV Storage', 'Video Doorbell', 'CCTV', 'CCTV & Surveillance'],
@@ -95,7 +95,7 @@ export default function AssetTable({
           // Direct deviceType aliases
           'Laptop': ['Laptop'],
           'Desktop': ['Desktop', 'All in One Desktop', 'Workstation'],
-          'Server': ['Server', 'Storage Server / NAS', 'Blade Server'],
+          'Server': ['Server', 'Rack Server', 'Tower Server', 'Blade Server', 'Storage Server', 'Storage Server / NAS'],
           'Monitor': ['Monitor', 'Interactive Display / Signage'],
           'Network Switch': ['Network Switch', 'Router / Gateway', 'Firewall', 'Wireless Access Point', 'Switch', 'Router', 'Access Point', 'Network Appliance', 'Network Infrastructure'],
           'CCTV Camera': ['IP Camera', 'CCTV Camera', 'NVR', 'DVR', 'CCTV Monitor', 'CCTV Storage', 'Video Doorbell', 'CCTV', 'CCTV & Surveillance'],
@@ -104,7 +104,15 @@ export default function AssetTable({
           'Power & Infrastructure': ['UPS / Inverter', 'UPS / Inverter Battery', 'Battery Bank / Rack', 'PDU / Power Distribution', 'Voltage Stabilizer / Servo', 'Biometric Attendance Device', 'UPS', 'Inverter', 'Battery Bank', 'PDU', 'Stabilizer', 'Power & Infrastructure'],
         };
 
-        if (categoryFilter === 'assets-cctv' || categoryFilter === 'CCTV Camera') {
+        if (categoryFilter === 'assets-servers' || categoryFilter === 'Server') {
+          const isServerCat = (item.category || '').toLowerCase().includes('server');
+          const isServerType = catMap['assets-servers'].some((t) => (item.deviceType || '').toLowerCase().includes(t.toLowerCase()));
+          const isServerDept = (item.department || '').toLowerCase().includes('server');
+          const isServerText =
+            (item.hostName || '').toLowerCase().includes('server') ||
+            (item.userName || '').toLowerCase().includes('server');
+          if (!isServerCat && !isServerType && !isServerDept && !isServerText) return false;
+        } else if (categoryFilter === 'assets-cctv' || categoryFilter === 'CCTV Camera') {
           const isCctvCategory = (item.category || '').toLowerCase().includes('cctv') || (item.category || '').toLowerCase().includes('surveillance');
           const isCctvType = catMap['assets-cctv'].some((t) => (item.deviceType || '').toLowerCase().includes(t.toLowerCase()));
           const isCctvPcGroup = (item.pcGroup || '').toUpperCase() === 'CCTV' || (item.pcGroup || '').toLowerCase().includes('cctv');

@@ -555,7 +555,7 @@ export default function EmployeeSelfService({ onRefresh }) {
 
             <form onSubmit={handleSubmitIssue}>
               <div className="modal-body" style={{ display: 'flex', flexDirection: 'column', gap: '1rem' }}>
-                <div style={{ padding: '0.75rem', backgroundColor: 'rgba(255,255,255,0.03)', borderRadius: 'var(--radius-sm)', fontSize: '0.8rem' }}>
+                <div style={{ padding: '0.75rem', backgroundColor: 'var(--bg-surface-raised)', border: '1px solid var(--border-default)', borderRadius: 'var(--radius-sm)', fontSize: '0.8rem' }}>
                   <div style={{ fontWeight: 700, color: 'var(--text-primary)' }}>
                     {selectedAssetForIssue.make} {selectedAssetForIssue.model} ({selectedAssetForIssue.assetNo})
                   </div>

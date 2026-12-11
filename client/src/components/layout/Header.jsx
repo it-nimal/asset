@@ -6,6 +6,8 @@ import {
   Plus,
   RefreshCw,
   Menu,
+  PanelLeftClose,
+  PanelLeftOpen,
   X,
   Users,
   Laptop,
@@ -29,6 +31,8 @@ export default function Header({
   onOpenBulkInward,
   notifications = [],
   dbConnected = false,
+  sidebarOpen = true,
+  onToggleSidebar,
   onToggleMobile,
   assets = [],
   employees = [],
@@ -238,14 +242,24 @@ export default function Header({
         gap: '0.75rem',
       }}
     >
-      {/* Left Area: Mobile Hamburger + Breadcrumbs */}
+      {/* Left Area: Desktop Sidebar Toggle + Mobile Hamburger + Breadcrumbs */}
       <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem', flexShrink: 0 }}>
+        {onToggleSidebar && (
+          <button
+            type="button"
+            onClick={onToggleSidebar}
+            className="btn btn-ghost btn-icon desktop-sidebar-toggle"
+            title={sidebarOpen ? 'Hide Sidebar' : 'Open Sidebar'}
+          >
+            {sidebarOpen ? <PanelLeftClose size={18} /> : <PanelLeftOpen size={18} />}
+          </button>
+        )}
+
         {onToggleMobile && (
           <button
             type="button"
             onClick={onToggleMobile}
-            className="btn btn-ghost btn-icon"
-            style={{ display: 'none' }}
+            className="btn btn-ghost btn-icon mobile-nav-toggle"
             id="mobile-nav-toggle"
             title="Toggle Menu"
           >

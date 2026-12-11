@@ -232,7 +232,7 @@ export const api = {
     return res.data || [];
   },
   async getEmployeeTransfers(id) {
-    const res = await http.get(`/transfers/employee/${id}`);
+    const res = await http.get(`/employees/${id}/transfers`);
     return res.data || [];
   },
 
@@ -248,23 +248,19 @@ export const api = {
   deleteInvoice: (id) => http.delete(`/procurement/invoices/${id}`),
 
   // 11. Audit Logs
-  async getAuditLogs() {
-    const res = await http.get('/assets/audit-logs');
-    return res.data || [];
-  },
-  createAuditLog: (data) => http.post('/assets/audit-logs', data),
-  clearAuditLogs: () => http.delete('/assets/audit-logs/clear'),
+  createAuditLog: (data) => http.post('/audit-logs', data),
+  clearAuditLogs: () => http.delete('/audit-logs/clear'),
 
   // 12. Notifications
   async getNotifications() {
-    const res = await http.get('/assets/notifications');
+    const res = await http.get('/notifications');
     return res.data || [];
   },
-  createNotification: (data) => http.post('/assets/notifications', data),
-  markNotificationRead: (id) => http.put(`/assets/notifications/${id}/read`),
-  markAllNotificationsRead: () => http.put('/assets/notifications/read-all'),
-  deleteNotification: (id) => http.delete(`/assets/notifications/${id}`),
-  clearNotifications: () => http.delete('/assets/notifications/clear-all'),
+  createNotification: (data) => http.post('/notifications', data),
+  markNotificationRead: (id) => http.put(`/notifications/${id}/read`),
+  markAllNotificationsRead: () => http.put('/notifications/read-all'),
+  deleteNotification: (id) => http.delete(`/notifications/${id}`),
+  clearNotifications: () => http.delete('/notifications/clear-all'),
 
   // 13. Settings & Master Config
   async getMasterSettings() {
@@ -331,134 +327,6 @@ export const api = {
   bulkImportEmployees(employees, options) { return this.createEmployeesBulk(employees, options); },
   employeeExit(id, exitData) { return this.offboardEmployee(id, exitData); },
   verifyInward(id, data) { return this.verifyInwardAssets(id, data); },
-};
-
-// Domain API Wrappers for direct modular import
-export const assetApi = {
-  getStats: (...args) => api.getStats(...args),
-  getStatsSummary: (...args) => api.getStatsSummary(...args),
-  getWarrantySummary: (...args) => api.getWarrantySummary(...args),
-  getAssets: (...args) => api.getAssets(...args),
-  getAssetById: (...args) => api.getAssetById(...args),
-  createAsset: (...args) => api.createAsset(...args),
-  updateAsset: (...args) => api.updateAsset(...args),
-  deleteAsset: (...args) => api.deleteAsset(...args),
-  getAvailableAssets: (...args) => api.getAvailableAssets(...args),
-  allocateAssets: (...args) => api.allocateAssets(...args),
-  assignAsset: (...args) => api.assignAsset(...args),
-  returnAsset: (...args) => api.returnAsset(...args),
-  retireAsset: (...args) => api.retireAsset(...args),
-  acknowledgeAsset: (...args) => api.acknowledgeAssetReceipt(...args),
-  bulkImport: (...args) => api.bulkImportAssets(...args),
-  seedSampleMaster: (...args) => api.seedSampleMasterRow(...args),
-  getExportMasterCSVUrl: (...args) => api.getExportMasterCSVUrl(...args),
-  exportAssetsCsv: (...args) => api.exportAssetsCsv(...args),
-};
-
-export const employeeApi = {
-  getEmployees: (...args) => api.getEmployees(...args),
-  getEmployeeById: (...args) => api.getEmployeeById(...args),
-  createEmployee: (...args) => api.createEmployee(...args),
-  bulkImportEmployees: (...args) => api.createEmployeesBulk(...args),
-  updateEmployee: (...args) => api.updateEmployee(...args),
-  deleteEmployee: (...args) => api.deleteEmployee(...args),
-  getEmployeeAssets: (...args) => api.getEmployeeAssets(...args),
-  getEmployeeHistory: (...args) => api.getEmployeeHistory(...args),
-  employeeExit: (...args) => api.offboardEmployee(...args),
-};
-
-export const transferApi = {
-  getTransfers: (...args) => api.getTransfers(...args),
-  getTransferById: (...args) => api.getTransferById(...args),
-  createTransfer: (...args) => api.createTransfer(...args),
-  approveTransfer: (...args) => api.approveTransfer(...args),
-  handoverTransfer: (...args) => api.handoverTransfer(...args),
-  acknowledgeTransfer: (...args) => api.acknowledgeTransfer(...args),
-  cancelTransfer: (...args) => api.cancelTransfer(...args),
-  getAssetTransfers: (...args) => api.getAssetTransfers(...args),
-  getEmployeeTransfers: (...args) => api.getEmployeeTransfers(...args),
-};
-
-export const maintenanceApi = {
-  getMaintenance: (...args) => api.getMaintenance(...args),
-  getMaintenanceById: (...args) => api.getMaintenanceById(...args),
-  createMaintenance: (...args) => api.createMaintenance(...args),
-  updateMaintenance: (...args) => api.updateMaintenance(...args),
-  diagnoseMaintenance: (...args) => api.diagnoseMaintenance(...args),
-  startRepairMaintenance: (...args) => api.startRepairMaintenance(...args),
-  qcMaintenance: (...args) => api.qcMaintenance(...args),
-  completeMaintenance: (...args) => api.completeMaintenance(...args),
-  cancelMaintenance: (...args) => api.cancelMaintenance(...args),
-  reportAssetIssue: (...args) => api.reportAssetIssue(...args),
-  getAssetMaintenanceHistory: (...args) => api.getAssetMaintenanceHistory(...args),
-  getEmployeeMaintenanceHistory: (...args) => api.getEmployeeMaintenanceHistory(...args),
-  resolveMaintenance: (...args) => api.resolveMaintenance(...args),
-  deleteMaintenance: (...args) => api.deleteMaintenance(...args),
-};
-
-export const inwardApi = {
-  getInwards: (...args) => api.getInwards(...args),
-  getInwardById: (...args) => api.getInwardById(...args),
-  createInward: (...args) => api.createInward(...args),
-  updateInward: (...args) => api.updateInward(...args),
-  verifyInward: (...args) => api.verifyInwardAssets(...args),
-  createAssetsFromInward: (...args) => api.createAssetsFromInward(...args),
-  deleteInward: (...args) => api.deleteInward(...args),
-};
-
-export const orgApi = {
-  getDepartments: (...args) => api.getDepartments(...args),
-  createDepartment: (...args) => api.createDepartment(...args),
-  updateDepartment: (...args) => api.updateDepartment(...args),
-  deleteDepartment: (...args) => api.deleteDepartment(...args),
-  getLocations: (...args) => api.getLocations(...args),
-  createLocation: (...args) => api.createLocation(...args),
-  updateLocation: (...args) => api.updateLocation(...args),
-  deleteLocation: (...args) => api.deleteLocation(...args),
-  getVendors: (...args) => api.getVendors(...args),
-  createVendor: (...args) => api.createVendor(...args),
-  updateVendor: (...args) => api.updateVendor(...args),
-  deleteVendor: (...args) => api.deleteVendor(...args),
-};
-
-export const softwareApi = {
-  getSoftware: (...args) => api.getSoftware(...args),
-  createSoftware: (...args) => api.createSoftware(...args),
-  updateSoftware: (...args) => api.updateSoftware(...args),
-  deleteSoftware: (...args) => api.deleteSoftware(...args),
-  getNetworkDevices: (...args) => api.getNetworkDevices(...args),
-  createNetworkDevice: (...args) => api.createNetworkDevice(...args),
-  updateNetworkDevice: (...args) => api.updateNetworkDevice(...args),
-  deleteNetworkDevice: (...args) => api.deleteNetworkDevice(...args),
-};
-
-export const procurementApi = {
-  getPurchaseOrders: (...args) => api.getPurchaseOrders(...args),
-  createPurchaseOrder: (...args) => api.createPurchaseOrder(...args),
-  updatePurchaseOrder: (...args) => api.updatePurchaseOrder(...args),
-  deletePurchaseOrder: (...args) => api.deletePurchaseOrder(...args),
-  getInvoices: (...args) => api.getInvoices(...args),
-  createInvoice: (...args) => api.createInvoice(...args),
-  updateInvoice: (...args) => api.updateInvoice(...args),
-  deleteInvoice: (...args) => api.deleteInvoice(...args),
-};
-
-export const systemApi = {
-  getHealth: (...args) => api.getHealth(...args),
-  getAuditLogs: (...args) => api.getAuditLogs(...args),
-  createAuditLog: (...args) => api.createAuditLog(...args),
-  clearAuditLogs: (...args) => api.clearAuditLogs(...args),
-  getNotifications: (...args) => api.getNotifications(...args),
-  createNotification: (...args) => api.createNotification(...args),
-  markNotificationRead: (...args) => api.markNotificationRead(...args),
-  markAllNotificationsRead: (...args) => api.markAllNotificationsRead(...args),
-  deleteNotification: (...args) => api.deleteNotification(...args),
-  clearNotifications: (...args) => api.clearNotifications(...args),
-  getMasterSettings: (...args) => api.getMasterSettings(...args),
-  updateMasterSettings: (...args) => api.updateMasterSettings(...args),
-  clearAllData: (...args) => api.clearAllData(...args),
-  seedDemoData: (...args) => api.seedDemoData(...args),
-  feedUserData: (...args) => api.feedUserData(...args),
 };
 
 export default api;

@@ -8,6 +8,16 @@ import {
 } from '../models/Asset.js';
 import { recordAuditLog, calculateDiff, sanitizeData } from '../utils/auditService.js';
 import { normalizeRole } from '../middleware/auth.js';
+import { escapeRegex } from '../utils/textHelpers.js';
+
+const findEmployeeByIdentifier = async (id, { includeName = true } = {}) => {
+  if (!id) return null;
+  const byId = await Employee.findById(id);
+  if (byId) return byId;
+  const conditions = [{ employeeId: id }, { email: id.toLowerCase() }];
+  if (includeName) conditions.push({ name: id });
+  return Employee.findOne({ $or: conditions });
+};
 
 // Normalize optional email/phone without fabricating placeholder values:
 // blank/dash/null -> '', explicit N/A -> 'N/A', otherwise trimmed value.
@@ -153,14 +163,15 @@ export const bulkImportEmployees = async (req, res) => {
       return res.status(400).json({ success: false, message: 'No employee records provided for bulk import' });
     }
 
-    const highestEmp = await Employee.findOne({ employeeId: /^VIT-\d+$/ }).sort({ employeeId: -1 });
-    let nextNum = 1001;
-    if (highestEmp && highestEmp.employeeId) {
-      const num = parseInt(highestEmp.employeeId.replace('VIT-', ''), 10);
-      if (!isNaN(num)) nextNum = num + 1;
-    }
-
     const existingEmployees = await Employee.find({}, { employeeId: 1, email: 1, name: 1, department: 1, location: 1, designation: 1, phone: 1, status: 1 });
+    let nextNum = 1001;
+    existingEmployees.forEach((e) => {
+      const m = String(e.employeeId || '').trim().match(/^VIT-(\d+)$/i);
+      if (m) {
+        const num = parseInt(m[1], 10);
+        if (!isNaN(num) && num >= nextNum) nextNum = num + 1;
+      }
+    });
     const existingIdMap = new Map();
     const existingNameMap = new Map();
     const existingNameListMap = new Map();
@@ -202,20 +213,44 @@ export const bulkImportEmployees = async (req, res) => {
       return 'Active';
     };
 
+    const getEmpVal = (item, ...possibleKeys) => {
+      for (const key of possibleKeys) {
+        if (item[key] !== undefined && item[key] !== null) {
+          const s = String(item[key]).trim();
+          if (s !== '') return s;
+        }
+      }
+      const itemKeys = Object.keys(item);
+      for (const targetKey of possibleKeys) {
+        const normTarget = targetKey.toLowerCase().replace(/[^a-z0-9]/g, '');
+        const matched = itemKeys.find((k) => k.toLowerCase().replace(/[^a-z0-9]/g, '') === normTarget);
+        if (matched && item[matched] !== undefined && item[matched] !== null) {
+          const s = String(item[matched]).trim();
+          if (s !== '') return s;
+        }
+      }
+      return '';
+    };
+
     const results = { created: [], updated: [], skipped: [], errors: [] };
     const toInsert = [];
 
     for (let i = 0; i < rawEmployees.length; i++) {
       const item = rawEmployees[i];
       const rowNum = i + 1;
-      const name = String(item.name || item['Full Name'] || item['Name'] || '').trim();
+      if (!item || typeof item !== 'object') {
+        results.errors.push({ row: rowNum, message: 'Invalid row object' });
+        continue;
+      }
+
+      const name = getEmpVal(item, 'name', 'Full Name', 'Employee Name', 'Staff Name', 'Emp Name', 'Name');
       if (!name || isBlankOrNA(name)) {
         results.errors.push({ row: rowNum, message: 'Missing employee name' });
         continue;
       }
 
-      let rawId = String(item.employeeId || item['Employee id '] || item['Employee ID'] || item.empCode || '').trim();
-      let sapId = String(item.sapId || item['SAP ID'] || item['SAP User ID'] || item['SAP'] || '').trim();
+      let rawId = getEmpVal(item, 'employeeId', 'Employee ID', 'Emp ID', 'Emp. Code', 'Emp Code', 'Employee Code', 'empCode', 'Staff ID', 'Badge');
+      let sapId = getEmpVal(item, 'sapId', 'SAP ID', 'SAP User ID', 'SAP Code', 'SAP');
       if (isBlankOrNA(sapId)) sapId = '';
 
       const { hasColumn: hasEmailColumn, value: email } = extractOptionalField(
@@ -224,14 +259,14 @@ export const bulkImportEmployees = async (req, res) => {
         { lowercase: true }
       );
 
-      const department = String(item.department || item['Department'] || '').trim() || 'General';
-      const location = String(item.location || item['Plant Location'] || item['Plant'] || item['Location'] || '').trim() || 'Vitromed';
-      const designation = String(item.designation || item['Designation'] || '').trim() || 'Staff Associate';
+      const department = getEmpVal(item, 'department', 'Department', 'Dept', 'Division', 'Unit') || 'General';
+      const location = getEmpVal(item, 'location', 'Plant Location', 'Plant', 'Location', 'Site', 'Facility', 'Branch') || 'Vitromed';
+      const designation = getEmpVal(item, 'designation', 'Designation', 'Job Title', 'Title', 'Role', 'Position') || 'Staff Associate';
       const { hasColumn: hasPhoneColumn, value: phone } = extractOptionalField(
         item,
         ['phone', 'phonenumber', 'mobile', 'mobileno', 'mobilenumber', 'mobno', 'mob', 'officialnumber', 'contact', 'contactno', 'contactnumber', 'cell']
       );
-      const status = normalizeStatus(String(item.status || item[' Status'] || item['Status'] || ''));
+      const status = normalizeStatus(getEmpVal(item, 'status', 'Status', 'Emp Status', 'State'));
 
       const normName = name.toLowerCase().replace(/\s+/g, ' ');
       const normDept = department.toLowerCase().replace(/\s+/g, ' ');
@@ -261,6 +296,28 @@ export const bulkImportEmployees = async (req, res) => {
       }
 
       if (existingRecord) {
+        // If this record was queued earlier in the same batch (not yet persisted to DB), update in-place or skip
+        if (!existingRecord._id) {
+          if (updateExisting) {
+            existingRecord.sapId = sapId || existingRecord.sapId || '';
+            if (hasEmailColumn) existingRecord.email = email;
+            existingRecord.department = department || existingRecord.department;
+            existingRecord.location = location || existingRecord.location;
+            existingRecord.plant = location || existingRecord.plant;
+            existingRecord.designation = designation || existingRecord.designation;
+            if (hasPhoneColumn) existingRecord.phone = phone;
+            existingRecord.status = status;
+          } else {
+            results.skipped.push({
+              row: rowNum,
+              name,
+              employeeId: existingRecord.employeeId,
+              reason: `Duplicate employee "${name}" in import file`,
+            });
+          }
+          continue;
+        }
+
         if (updateExisting) {
           try {
             let updatedEmpId = existingRecord.employeeId;
@@ -331,6 +388,7 @@ export const bulkImportEmployees = async (req, res) => {
       usedIds.add(finalId.toLowerCase());
 
       const newDoc = {
+        _batchRow: rowNum,
         employeeId: finalId,
         empCode: finalId,
         sapId,
@@ -346,13 +404,25 @@ export const bulkImportEmployees = async (req, res) => {
 
       existingIdMap.set(finalId.toLowerCase(), newDoc);
       existingNameMap.set(normName, newDoc);
+      if (!existingNameListMap.has(normName)) existingNameListMap.set(normName, []);
+      existingNameListMap.get(normName).push(newDoc);
       existingNameDeptMap.set(`${normName}|${normDept}`, newDoc);
       toInsert.push(newDoc);
     }
 
     if (toInsert.length > 0) {
-      const inserted = await Employee.insertMany(toInsert);
-      results.created = inserted;
+      for (const doc of toInsert) {
+        const { _batchRow, ...payload } = doc;
+        try {
+          const created = await Employee.create(payload);
+          results.created.push(created);
+        } catch (insertErr) {
+          results.errors.push({
+            row: _batchRow || 0,
+            message: `Failed to create ${payload.name} (${payload.employeeId}): ${insertErr.message}`,
+          });
+        }
+      }
     }
 
     await recordAuditLog({
@@ -492,13 +562,7 @@ export const deleteEmployee = async (req, res) => {
 export const getEmployeeAssets = async (req, res) => {
   try {
     const { id } = req.params;
-    let emp = null;
-    if (id.match(/^[0-9a-fA-F]{24}$/)) {
-      emp = await Employee.findById(id);
-    }
-    if (!emp) {
-      emp = await Employee.findOne({ $or: [{ employeeId: id }, { email: id.toLowerCase() }, { name: id }] });
-    }
+    const emp = await findEmployeeByIdentifier(id);
 
     if (!emp) {
       return res.status(404).json({ success: false, message: 'Employee not found' });
@@ -518,8 +582,8 @@ export const getEmployeeAssets = async (req, res) => {
       }
     }
 
-    const escapedName = emp.name ? emp.name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') : '';
-    const escapedCode = emp.employeeId ? emp.employeeId.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') : '';
+    const escapedName = emp.name ? escapeRegex(emp.name) : '';
+    const escapedCode = emp.employeeId ? escapeRegex(emp.employeeId) : '';
 
     const orConditions = [
       { assignedEmployeeId: emp._id },
@@ -558,20 +622,14 @@ export const getEmployeeAssets = async (req, res) => {
 export const getEmployeeHistory = async (req, res) => {
   try {
     const { id } = req.params;
-    let emp = null;
-    if (id.match(/^[0-9a-fA-F]{24}$/)) {
-      emp = await Employee.findById(id);
-    }
-    if (!emp) {
-      emp = await Employee.findOne({ $or: [{ employeeId: id }, { email: id.toLowerCase() }, { name: id }] });
-    }
+    const emp = await findEmployeeByIdentifier(id);
 
     if (!emp) {
       return res.status(404).json({ success: false, message: 'Employee not found' });
     }
 
-    const escapedName = emp.name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-    const escapedCode = emp.employeeId.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    const escapedName = escapeRegex(emp.name);
+    const escapedCode = escapeRegex(emp.employeeId);
 
     const assets = await Asset.find({
       $or: [
@@ -628,13 +686,7 @@ export const employeeExit = async (req, res) => {
     const { id } = req.params;
     const { exitDate, exitRemarks, workingCondition, assetIds, actorName } = req.body;
 
-    let emp = null;
-    if (id.match(/^[0-9a-fA-F]{24}$/)) {
-      emp = await Employee.findById(id);
-    }
-    if (!emp) {
-      emp = await Employee.findOne({ $or: [{ employeeId: id }, { email: id.toLowerCase() }] });
-    }
+    const emp = await findEmployeeByIdentifier(id, { includeName: false });
 
     if (!emp) {
       return res.status(404).json({ success: false, message: 'Employee not found' });
@@ -643,8 +695,8 @@ export const employeeExit = async (req, res) => {
     emp.status = 'Resigned';
     await emp.save();
 
-    const escapedName = emp.name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-    const escapedCode = emp.employeeId.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    const escapedName = escapeRegex(emp.name);
+    const escapedCode = escapeRegex(emp.employeeId);
 
     const assetQuery = {
       status: { $in: ['Assigned', 'Under Maintenance'] },

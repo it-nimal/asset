@@ -38,9 +38,19 @@ export default function Sidebar({
   countsByCategory,
   employeesCount,
   onCloseMobile,
+  onCloseSidebar,
   onOpenBulkInward,
 }) {
   const { user, isSuperAdmin, isAdmin, isUserOnly, canManageUsers, canViewAuditLogs } = useAuth();
+
+  const handleCloseMenu = () => {
+    if (typeof window !== 'undefined' && window.innerWidth <= 1024) {
+      if (onCloseMobile) onCloseMobile();
+    } else {
+      if (onCloseSidebar) onCloseSidebar();
+      else if (onCloseMobile) onCloseMobile();
+    }
+  };
 
   const handleSelect = (id) => {
     if (id === 'assets-bulk') {
@@ -86,7 +96,7 @@ export default function Sidebar({
             { id: 'assets-all', label: 'Hardware Master Fleet', icon: FolderTree, count: stats?.total },
             { id: 'assets-laptops', label: 'Laptops', icon: Laptop, count: countsByCategory?.Laptop },
             { id: 'assets-desktops', label: 'Desktops', icon: Monitor, count: (countsByCategory?.Desktop || 0) + (countsByCategory?.['All in One Desktop'] || 0) },
-            { id: 'assets-servers', label: 'Servers', icon: Server, count: countsByCategory?.Server },
+            { id: 'assets-servers', label: 'Servers', icon: Server, count: countsByCategory?.ServerTotal ?? countsByCategory?.Server ?? 0 },
             { id: 'assets-monitors', label: 'Monitors', icon: Monitor, count: countsByCategory?.Monitor },
             { id: 'assets-network', label: 'Network', icon: Radio, count: (countsByCategory?.['Network'] || countsByCategory?.['Network Switch'] || 0) },
             { id: 'assets-cctv', label: 'CCTV & Surveillance', icon: Video, count: countsByCategory?.['CCTV'] || 0 },
@@ -171,14 +181,13 @@ export default function Sidebar({
           </div>
         </div>
 
-        {/* Mobile Close Button */}
-        {onCloseMobile && (
+        {/* Sidebar Hide / Close Button (works on both Desktop and Mobile) */}
+        {(onCloseSidebar || onCloseMobile) && (
           <button
             type="button"
-            onClick={onCloseMobile}
-            className="btn btn-ghost btn-icon"
-            style={{ display: 'inline-flex' }}
-            title="Close Menu"
+            onClick={handleCloseMenu}
+            className="btn btn-ghost btn-icon sidebar-close-btn"
+            title="Hide Sidebar"
           >
             <X size={18} />
           </button>

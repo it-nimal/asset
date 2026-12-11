@@ -37,18 +37,24 @@ export const COMPANY_DEPARTMENTS = [
   'Store (Duplex & MFG)',
 ];
 
+let departmentsEnsured = false;
+let locationsEnsured = false;
+
 export const getDepartments = async (req, res) => {
   try {
-    const existingCount = await Department.countDocuments();
-    if (existingCount < 25) {
-      for (let i = 0; i < COMPANY_DEPARTMENTS.length; i++) {
-        const name = COMPANY_DEPARTMENTS[i];
-        await Department.findOneAndUpdate(
-          { name },
-          { name, code: `DEPT-${String(i + 1).padStart(2, '0')}`, location: 'Vitromed' },
-          { upsert: true }
-        );
+    if (!departmentsEnsured) {
+      const existingCount = await Department.countDocuments();
+      if (existingCount < 25) {
+        for (let i = 0; i < COMPANY_DEPARTMENTS.length; i++) {
+          const name = COMPANY_DEPARTMENTS[i];
+          await Department.findOneAndUpdate(
+            { name },
+            { name, code: `DEPT-${String(i + 1).padStart(2, '0')}`, location: 'Vitromed' },
+            { upsert: true }
+          );
+        }
       }
+      departmentsEnsured = true;
     }
     const departments = await Department.find().sort({ name: 1 });
     res.status(200).json({ success: true, data: departments });
@@ -112,16 +118,19 @@ export const deleteDepartment = async (req, res) => {
 
 export const getLocations = async (req, res) => {
   try {
-    const defaultPlants = ['Vitromed', 'Biotech'];
-    for (const p of defaultPlants) {
-      const exists = await Location.findOne({ name: p });
-      if (!exists) {
-        await Location.create({
-          name: p,
-          address: `${p} Operations & Facility`,
-          building: 'Main Facility',
-        });
+    if (!locationsEnsured) {
+      const defaultPlants = ['Vitromed', 'Biotech'];
+      for (const p of defaultPlants) {
+        const exists = await Location.findOne({ name: p });
+        if (!exists) {
+          await Location.create({
+            name: p,
+            address: `${p} Operations & Facility`,
+            building: 'Main Facility',
+          });
+        }
       }
+      locationsEnsured = true;
     }
     const locations = await Location.find().sort({ name: 1 });
     res.status(200).json({ success: true, data: locations });

@@ -161,7 +161,7 @@ export default function MaintenanceForm({ isOpen, onClose, onSuccess, initialAss
   });
 
   return (
-    <div className="modal-overlay" onClick={onClose} style={{ zIndex: 100 }}>
+    <div className="modal-overlay" onClick={onClose}>
       <div
         className="modal-content"
         onClick={(e) => e.stopPropagation()}
@@ -221,8 +221,9 @@ export default function MaintenanceForm({ isOpen, onClose, onSuccess, initialAss
 
             {/* Asset Selection */}
             <div>
-              <label className="form-label" style={{ fontWeight: 700, marginBottom: '0.35rem' }}>
-                Target Equipment <span style={{ color: '#ef4444' }}>*</span>
+              <label className="form-label" style={{ fontWeight: 700, marginBottom: '0.35rem', display: 'flex', alignItems: 'center', gap: '0.45rem' }}>
+                <span className="modal-step-num" style={{ width: '18px', height: '18px', fontSize: '0.68rem', backgroundColor: 'var(--primary)', borderColor: 'var(--primary)', color: '#fff' }}>1</span>
+                <span>Target Equipment <span style={{ color: '#ef4444' }}>*</span></span>
               </label>
 
               {selectedAsset ? (
@@ -440,8 +441,9 @@ export default function MaintenanceForm({ isOpen, onClose, onSuccess, initialAss
 
             {/* Issue Description */}
             <div>
-              <label className="form-label" style={{ fontWeight: 600, marginBottom: '0.35rem' }}>
-                Issue Symptoms & Description <span style={{ color: '#ef4444' }}>*</span>
+              <label className="form-label" style={{ fontWeight: 700, marginBottom: '0.35rem', display: 'flex', alignItems: 'center', gap: '0.45rem' }}>
+                <span className="modal-step-num" style={{ width: '18px', height: '18px', fontSize: '0.68rem', backgroundColor: 'var(--primary)', borderColor: 'var(--primary)', color: '#fff' }}>2</span>
+                <span>Issue Symptoms & Description <span style={{ color: '#ef4444' }}>*</span></span>
               </label>
               <textarea
                 rows={3}
@@ -454,6 +456,10 @@ export default function MaintenanceForm({ isOpen, onClose, onSuccess, initialAss
             </div>
 
             {/* Repair Pathway & Outside Toggle */}
+            <div style={{ display: 'flex', alignItems: 'center', gap: '0.45rem', marginTop: '0.25rem' }}>
+              <span className="modal-step-num" style={{ width: '18px', height: '18px', fontSize: '0.68rem', backgroundColor: 'var(--primary)', borderColor: 'var(--primary)', color: '#fff' }}>3</span>
+              <span className="form-label" style={{ fontWeight: 700, margin: 0 }}>Repair Pathway & Assignment</span>
+            </div>
             <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: '0.85rem' }}>
               <div>
                 <label className="form-label" style={{ fontWeight: 600, marginBottom: '0.35rem' }}>

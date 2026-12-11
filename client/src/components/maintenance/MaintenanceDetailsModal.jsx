@@ -137,7 +137,7 @@ export default function MaintenanceDetailsModal({ isOpen, onClose, ticket, onUpd
 
   return (
     <>
-      <div className="modal-overlay" onClick={onClose} style={{ zIndex: 100 }}>
+      <div className="modal-overlay" onClick={onClose}>
         <div
           className="modal-content"
           onClick={(e) => e.stopPropagation()}

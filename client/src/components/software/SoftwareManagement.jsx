@@ -330,7 +330,6 @@ export default function SoftwareManagement({ software = [], onRefresh }) {
                       value={newSoft.expiryDate}
                       onChange={(e) => setNewSoft({ ...newSoft, expiryDate: e.target.value })}
                       className="form-control"
-                      style={{ colorScheme: 'dark' }}
                     />
                   </div>
                 </div>

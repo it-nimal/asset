@@ -21,6 +21,7 @@ import { generateToken, normalizeRole, getJwtSecret } from '../middleware/auth.j
 import { resolveUserPermissions } from '../middleware/permissionMiddleware.js';
 import { getClientIp } from '../utils/clientIp.js';
 import { recordAuditLog, calculateDiff } from '../utils/auditService.js';
+import { escapeRegex } from '../utils/textHelpers.js';
 import {
   getPublicSmtpConfig,
   saveSmtpConfig,
@@ -46,16 +47,17 @@ export const loginUser = async (req, res) => {
       $or: [
         { email: searchEmail },
         { username: cleanInput },
-        { name: { $regex: new RegExp(`^${cleanInput}$`, 'i') } },
+        { name: { $regex: new RegExp(`^${escapeRegex(cleanInput)}$`, 'i') } },
       ],
     });
 
-    // Default built-in Administrator credential bootstrap
-    const isAdminMatch =
+    // Default built-in Administrator credential bootstrap (initial setup only when account does not exist yet)
+    const isBootstrapAdmin =
+      !user &&
       (cleanInput === 'admin' || cleanInput === 'admin@vitromed.com') &&
       (cleanPass === 'Admin@123' || cleanPass === 'admin123');
 
-    if (!user && isAdminMatch) {
+    if (isBootstrapAdmin) {
       user = await User.create({
         name: 'IT Administrator',
         username: 'admin',
@@ -68,7 +70,7 @@ export const loginUser = async (req, res) => {
       });
     }
 
-    const isPasswordValid = user ? (await user.comparePassword(cleanPass)) || (isAdminMatch && user.email === 'admin@vitromed.com') : false;
+    const isPasswordValid = user ? await user.comparePassword(cleanPass) : false;
 
     if (!user || !isPasswordValid) {
       // Record failed login attempt in audit trail without storing passwords
@@ -314,7 +316,7 @@ const findUserByIdentifier = async (rawIdentifier) => {
   const cleanInput = String(rawIdentifier || '').trim().toLowerCase();
   if (!cleanInput) return null;
   const searchEmail = cleanInput === 'admin' ? 'admin@vitromed.com' : cleanInput;
-  const escaped = cleanInput.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const escaped = escapeRegex(cleanInput);
   return User.findOne({
     $or: [
       { email: searchEmail },
@@ -640,12 +642,14 @@ export const getUserActivityStats = async (req, res) => {
     const targetUser = await User.findById(targetUserId).select('-password');
     if (!targetUser) return res.status(404).json({ success: false, message: 'User not found' });
 
-    const usernameRegex = new RegExp(`^${targetUser.name}$|^${targetUser.username}$|^${targetUser.email}$`, 'i');
+    const usernamePatterns = [targetUser.name, targetUser.username, targetUser.email]
+      .filter(Boolean)
+      .map((v) => `^${escapeRegex(v)}$`);
+    const usernameRegex = usernamePatterns.length > 0 ? new RegExp(usernamePatterns.join('|'), 'i') : null;
     const userQuery = {
       $or: [
         { userId: String(targetUser._id) },
-        { username: usernameRegex },
-        { user: usernameRegex },
+        ...(usernameRegex ? [{ username: usernameRegex }, { user: usernameRegex }] : []),
       ],
     };
 
@@ -1055,16 +1059,20 @@ export const getAuditLogs = async (req, res) => {
 
     // Normal Users can only view their own activity history
     if (callerRole === 'User') {
+      const callerRegex = new RegExp(
+        `^${escapeRegex(callerUsername)}$|^${escapeRegex(req.user?.email || '')}$`,
+        'i'
+      );
       query.$or = [
         { userId: callerId },
-        { username: new RegExp(`^${callerUsername}$|^${req.user?.email}$`, 'i') },
-        { user: new RegExp(`^${callerUsername}$|^${req.user?.email}$`, 'i') },
+        { username: callerRegex },
+        { user: callerRegex },
       ];
     }
 
     if (search && search.trim()) {
       const s = search.trim();
-      const searchRegex = new RegExp(s, 'i');
+      const searchRegex = new RegExp(escapeRegex(s), 'i');
       const searchConditions = [
         { username: searchRegex },
         { user: searchRegex },
@@ -1092,7 +1100,7 @@ export const getAuditLogs = async (req, res) => {
     }
 
     if (action && action !== 'All') {
-      query.action = new RegExp(`^${action}$`, 'i');
+      query.action = new RegExp(`^${escapeRegex(action)}$`, 'i');
     }
 
     if (mod && mod !== 'All') {

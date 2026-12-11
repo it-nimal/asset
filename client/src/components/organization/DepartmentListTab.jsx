@@ -164,58 +164,60 @@ export default function DepartmentListTab({ departments = [], employees = [], as
       </div>
 
       {showAddModal && (
-        <div className="modal-backdrop">
-          <div className="modal-content" style={{ maxWidth: '440px' }}>
+        <div className="modal-overlay" onClick={() => setShowAddModal(false)}>
+          <div className="modal-content" style={{ maxWidth: '460px' }} onClick={(e) => e.stopPropagation()}>
             <div className="modal-header">
               <h3>{deptToEdit ? 'Edit Department' : 'Add New Department'}</h3>
-              <button type="button" className="btn btn-ghost" onClick={() => setShowAddModal(false)}>✕</button>
+              <button type="button" className="btn btn-ghost btn-icon btn-xs" onClick={() => setShowAddModal(false)}>✕</button>
             </div>
-            <form onSubmit={handleCreateOrUpdate} style={{ padding: '1.25rem' }}>
-              <div style={{ marginBottom: '1rem' }}>
-                <label className="form-label">Department Name *</label>
-                <input
-                  type="text"
-                  className="form-control"
-                  value={form.name}
-                  onChange={(e) => setForm({ ...form, name: e.target.value })}
-                  placeholder="e.g. Information Technology"
-                  required
-                />
+            <form onSubmit={handleCreateOrUpdate}>
+              <div className="modal-body" style={{ display: 'flex', flexDirection: 'column', gap: '0.9rem' }}>
+                <div className="form-group">
+                  <label className="form-label">Department Name *</label>
+                  <input
+                    type="text"
+                    className="form-control"
+                    value={form.name}
+                    onChange={(e) => setForm({ ...form, name: e.target.value })}
+                    placeholder="e.g. Information Technology"
+                    required
+                  />
+                </div>
+                <div className="form-group">
+                  <label className="form-label">Department Code *</label>
+                  <input
+                    type="text"
+                    className="form-control"
+                    value={form.code}
+                    onChange={(e) => setForm({ ...form, code: e.target.value })}
+                    placeholder="e.g. IT"
+                    required
+                  />
+                </div>
+                <div className="form-group">
+                  <label className="form-label">Department Manager</label>
+                  <input
+                    type="text"
+                    className="form-control"
+                    value={form.manager}
+                    onChange={(e) => setForm({ ...form, manager: e.target.value })}
+                    placeholder="e.g. John Doe"
+                  />
+                </div>
+                <div className="form-group">
+                  <label className="form-label">Plant / Location</label>
+                  <input
+                    type="text"
+                    className="form-control"
+                    value={form.location}
+                    onChange={(e) => setForm({ ...form, location: e.target.value })}
+                    placeholder="e.g. Vitromed"
+                  />
+                </div>
               </div>
-              <div style={{ marginBottom: '1rem' }}>
-                <label className="form-label">Department Code *</label>
-                <input
-                  type="text"
-                  className="form-control"
-                  value={form.code}
-                  onChange={(e) => setForm({ ...form, code: e.target.value })}
-                  placeholder="e.g. IT"
-                  required
-                />
-              </div>
-              <div style={{ marginBottom: '1rem' }}>
-                <label className="form-label">Department Manager</label>
-                <input
-                  type="text"
-                  className="form-control"
-                  value={form.manager}
-                  onChange={(e) => setForm({ ...form, manager: e.target.value })}
-                  placeholder="e.g. John Doe"
-                />
-              </div>
-              <div style={{ marginBottom: '1.25rem' }}>
-                <label className="form-label">Plant / Location</label>
-                <input
-                  type="text"
-                  className="form-control"
-                  value={form.location}
-                  onChange={(e) => setForm({ ...form, location: e.target.value })}
-                  placeholder="e.g. Vitromed"
-                />
-              </div>
-              <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '0.75rem' }}>
-                <button type="button" className="btn btn-secondary" onClick={() => setShowAddModal(false)}>Cancel</button>
-                <button type="submit" className="btn btn-primary" disabled={loading}>
+              <div className="modal-footer">
+                <button type="button" className="btn btn-secondary btn-sm" onClick={() => setShowAddModal(false)}>Cancel</button>
+                <button type="submit" className="btn btn-primary btn-sm" disabled={loading}>
                   {loading ? 'Saving...' : deptToEdit ? 'Update Department' : 'Create Department'}
                 </button>
               </div>

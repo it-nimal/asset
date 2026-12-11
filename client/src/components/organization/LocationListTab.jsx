@@ -1,5 +1,5 @@
 ﻿import React, { useState } from 'react';
-import { Plus, Building2 } from 'lucide-react';
+import { Plus, Building2, Edit3, X } from 'lucide-react';
 import { api } from '../../services/api';
 import { useToast } from '../common/Toast';
 
@@ -90,16 +90,36 @@ export default function LocationListTab({ locations = [], assets = [], onSuccess
                   >
                     <Building2 size={20} />
                   </div>
-                  <div>
-                    <h3 style={{ fontSize: '1.05rem', fontWeight: 700, margin: 0, color: 'var(--text-primary)' }}>
-                      {loc.name}
-                    </h3>
-                    <span style={{ fontSize: '0.72rem', color: 'var(--text-muted)' }}>
-                      {loc.building} • {loc.floor} • {loc.room}
-                    </span>
+                    <div>
+                      <h3 style={{ fontSize: '1.05rem', fontWeight: 700, margin: 0, color: 'var(--text-primary)' }}>
+                        {loc.name}
+                      </h3>
+                      <span style={{ fontSize: '0.72rem', color: 'var(--text-muted)' }}>
+                        {loc.building} • {loc.floor} • {loc.room}
+                      </span>
+                    </div>
                   </div>
+                  {loc._id && (
+                    <button
+                      type="button"
+                      className="btn btn-ghost btn-icon btn-xs"
+                      title="Edit Location"
+                      onClick={() => {
+                        setLocToEdit(loc);
+                        setForm({
+                          name: loc.name || '',
+                          building: loc.building || 'Tower A',
+                          floor: loc.floor || '1st Floor',
+                          room: loc.room || 'Room 101',
+                          address: loc.address || '',
+                        });
+                        setShowModal(true);
+                      }}
+                    >
+                      <Edit3 size={14} />
+                    </button>
+                  )}
                 </div>
-              </div>
 
               <div style={{ marginTop: '0.85rem', fontSize: '0.8rem', color: 'var(--text-muted)' }}>
                 {loc.address || 'Corporate Facility Site'}
@@ -113,6 +133,87 @@ export default function LocationListTab({ locations = [], assets = [], onSuccess
           );
         })}
       </div>
+
+      {showModal && (
+        <div className="modal-overlay" onClick={() => setShowModal(false)}>
+          <div className="modal-content" style={{ maxWidth: '480px' }} onClick={(e) => e.stopPropagation()}>
+            <div className="modal-header">
+              <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
+                <Building2 size={18} color="var(--primary)" />
+                <h3>{locToEdit ? 'Edit Plant / Location' : 'Add Plant / Location'}</h3>
+              </div>
+              <button type="button" className="btn btn-ghost btn-icon btn-xs" onClick={() => setShowModal(false)}>
+                <X size={16} />
+              </button>
+            </div>
+            <form onSubmit={handleSubmit}>
+              <div className="modal-body" style={{ display: 'flex', flexDirection: 'column', gap: '0.9rem' }}>
+                <div className="form-group">
+                  <label className="form-label">Location / Plant Name *</label>
+                  <input
+                    type="text"
+                    className="form-control"
+                    value={form.name}
+                    onChange={(e) => setForm({ ...form, name: e.target.value })}
+                    placeholder="e.g. Vitromed Plant 2"
+                    required
+                  />
+                </div>
+                <div className="grid-2">
+                  <div className="form-group">
+                    <label className="form-label">Building</label>
+                    <input
+                      type="text"
+                      className="form-control"
+                      value={form.building}
+                      onChange={(e) => setForm({ ...form, building: e.target.value })}
+                      placeholder="e.g. Tower A"
+                    />
+                  </div>
+                  <div className="form-group">
+                    <label className="form-label">Floor</label>
+                    <input
+                      type="text"
+                      className="form-control"
+                      value={form.floor}
+                      onChange={(e) => setForm({ ...form, floor: e.target.value })}
+                      placeholder="e.g. 1st Floor"
+                    />
+                  </div>
+                </div>
+                <div className="form-group">
+                  <label className="form-label">Room / Bay</label>
+                  <input
+                    type="text"
+                    className="form-control"
+                    value={form.room}
+                    onChange={(e) => setForm({ ...form, room: e.target.value })}
+                    placeholder="e.g. Room 101"
+                  />
+                </div>
+                <div className="form-group">
+                  <label className="form-label">Facility Address</label>
+                  <textarea
+                    rows={2}
+                    className="form-control"
+                    value={form.address}
+                    onChange={(e) => setForm({ ...form, address: e.target.value })}
+                    placeholder="e.g. 22 Godam Industrial Area, Jaipur"
+                  />
+                </div>
+              </div>
+              <div className="modal-footer">
+                <button type="button" className="btn btn-secondary btn-sm" onClick={() => setShowModal(false)}>
+                  Cancel
+                </button>
+                <button type="submit" className="btn btn-primary btn-sm" disabled={loading}>
+                  {loading ? 'Saving...' : locToEdit ? 'Update Location' : 'Create Location'}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

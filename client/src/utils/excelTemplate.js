@@ -3,7 +3,7 @@ import * as XLSX from 'xlsx';
 export const MASTER_38_COLUMNS = [
   'S/N',
   'Plant',
-  'Assest No.',
+  'Asset No.',
   'User Status',
   'User Name',
   'Emp. Code',
@@ -45,7 +45,7 @@ export const SAMPLE_MASTER_ROWS = [
   {
     'S/N': 1,
     'Plant': 'Vitromed',
-    'Assest No.': 'AST-VIT-0130',
+    'Asset No.': 'AST-VIT-0130',
     'User Status': 'Active',
     'User Name': 'Rajnath Singh',
     'Emp. Code': 'VIT-1001',
@@ -85,7 +85,7 @@ export const SAMPLE_MASTER_ROWS = [
   {
     'S/N': 2,
     'Plant': 'Vitromed',
-    'Assest No.': 'AST-VIT-0131',
+    'Asset No.': 'AST-VIT-0131',
     'User Status': 'Active',
     'User Name': 'Priya Sharma',
     'Emp. Code': 'VIT-1002',
@@ -125,7 +125,7 @@ export const SAMPLE_MASTER_ROWS = [
   {
     'S/N': 3,
     'Plant': 'Biotech',
-    'Assest No.': 'AST-BIO-0045',
+    'Asset No.': 'AST-BIO-0045',
     'User Status': 'Available',
     'User Name': 'Unassigned',
     'Emp. Code': 'N/A',
@@ -165,7 +165,7 @@ export const SAMPLE_MASTER_ROWS = [
   {
     'S/N': 4,
     'Plant': 'Vitromed',
-    'Assest No.': 'AST-VIT-0132',
+    'Asset No.': 'AST-VIT-0132',
     'User Status': 'Available',
     'User Name': 'Unassigned',
     'Emp. Code': 'N/A',
@@ -205,7 +205,7 @@ export const SAMPLE_MASTER_ROWS = [
   {
     'S/N': 5,
     'Plant': 'Biotech',
-    'Assest No.': 'AST-BIO-0046',
+    'Asset No.': 'AST-BIO-0046',
     'User Status': 'Available',
     'User Name': 'Unassigned',
     'Emp. Code': 'N/A',
@@ -246,7 +246,7 @@ export const SAMPLE_MASTER_ROWS = [
 
 export const INWARD_INSTRUCTIONS = [
   { 'Column / Field': 'Plant', 'Description': 'Facility / Location name (e.g. "Vitromed", "Biotech").', 'Required?': 'Recommended' },
-  { 'Column / Field': 'Assest No.', 'Description': 'Unique tag like AST-VIT-0130. If empty, the system automatically assigns AST-VIT-XXXX.', 'Required?': 'Recommended' },
+  { 'Column / Field': 'Asset No.', 'Description': 'Unique tag like AST-VIT-0130. If empty, the system automatically assigns AST-VIT-XXXX.', 'Required?': 'Recommended' },
   { 'Column / Field': 'User Name', 'Description': 'Custodian full name. If not assigned, put "Unassigned" or "N/A".', 'Required?': 'Optional' },
   { 'Column / Field': 'Emp. Code', 'Description': 'Employee ID (e.g. VIT-1001). For stock hardware, put "N/A" or leave empty.', 'Required?': 'Optional' },
   { 'Column / Field': 'Department', 'Description': 'Department e.g. IT, Production, Accounts, HRD, Quality Lab, Admin, etc.', 'Required?': 'Recommended' },

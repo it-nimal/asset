@@ -48,6 +48,59 @@ export default function Dashboard({
 }) {
   const { user, isSuperAdmin, isUserOnly } = useAuth();
   const [adminViewMode, setAdminViewMode] = useState('governance');
+  const [empSearchQuery, setEmpSearchQuery] = useState('');
+  const [ledgerMode, setLedgerMode] = useState('users'); // 'users' or 'assets'
+  const [deptFilter, setDeptFilter] = useState('All');
+  const [allocationFilter, setAllocationFilter] = useState('All'); // 'All', 'equipped', 'pending'
+  const [selectedEmployeeForModal, setSelectedEmployeeForModal] = useState(null);
+
+  // User-focused calculations (must run unconditionally before early returns)
+  const equippedEmployees = useMemo(() => {
+    return employees.filter((emp) => getEmployeeAssets(emp, assets).length > 0);
+  }, [employees, assets]);
+
+  const pendingEmployees = useMemo(() => {
+    return employees.filter((emp) => getEmployeeAssets(emp, assets).length === 0);
+  }, [employees, assets]);
+
+  const uniqueDepartments = useMemo(() => {
+    const set = new Set();
+    employees.forEach((e) => {
+      if (e.department) set.add(e.department);
+    });
+    return Array.from(set).sort();
+  }, [employees]);
+
+  const filteredEmployees = useMemo(() => {
+    return employees.filter((emp) => {
+      if (deptFilter !== 'All' && emp.department !== deptFilter) return false;
+
+      const empAssets = getEmployeeAssets(emp, assets);
+      const isEquipped = empAssets.length > 0;
+
+      if (allocationFilter === 'equipped' && !isEquipped) return false;
+      if (allocationFilter === 'pending' && isEquipped) return false;
+
+      const q = (empSearchQuery || globalSearch || '').trim().toLowerCase();
+      if (!q) return true;
+
+      const nameMatch = (emp.name || '').toLowerCase().includes(q);
+      const idMatch = (emp.employeeId || '').toLowerCase().includes(q);
+      const emailMatch = (emp.email || '').toLowerCase().includes(q);
+      const deptMatch = (emp.department || '').toLowerCase().includes(q);
+      const plantMatch = (emp.location || '').toLowerCase().includes(q);
+      const assetMatch = empAssets.some(
+        (a) =>
+          (a.assetNo || '').toLowerCase().includes(q) ||
+          (a.sr || '').toLowerCase().includes(q) ||
+          (a.make || '').toLowerCase().includes(q) ||
+          (a.model || '').toLowerCase().includes(q) ||
+          (a.deviceType || '').toLowerCase().includes(q)
+      );
+
+      return nameMatch || idMatch || emailMatch || deptMatch || plantMatch || assetMatch;
+    });
+  }, [employees, assets, deptFilter, allocationFilter, empSearchQuery, globalSearch]);
 
   // Role 1: USER Profile & Dashboard experience
   if (isUserOnly) {
@@ -82,21 +135,6 @@ export default function Dashboard({
       </div>
     );
   }
-
-  const [empSearchQuery, setEmpSearchQuery] = useState('');
-  const [ledgerMode, setLedgerMode] = useState('users'); // 'users' or 'assets'
-  const [deptFilter, setDeptFilter] = useState('All');
-  const [allocationFilter, setAllocationFilter] = useState('All'); // 'All', 'equipped', 'pending'
-  const [selectedEmployeeForModal, setSelectedEmployeeForModal] = useState(null);
-
-  // User-focused calculations
-  const equippedEmployees = useMemo(() => {
-    return employees.filter((emp) => getEmployeeAssets(emp, assets).length > 0);
-  }, [employees, assets]);
-
-  const pendingEmployees = useMemo(() => {
-    return employees.filter((emp) => getEmployeeAssets(emp, assets).length === 0);
-  }, [employees, assets]);
 
   const cards = [
     {
@@ -177,45 +215,6 @@ export default function Dashboard({
   const deptData = stats?.departmentBreakdown || [];
   const locData = stats?.locationBreakdown || [];
   const recentActs = stats?.recentActivities || [];
-
-  const uniqueDepartments = useMemo(() => {
-    const set = new Set();
-    employees.forEach((e) => {
-      if (e.department) set.add(e.department);
-    });
-    return Array.from(set).sort();
-  }, [employees]);
-
-  const filteredEmployees = useMemo(() => {
-    return employees.filter((emp) => {
-      if (deptFilter !== 'All' && emp.department !== deptFilter) return false;
-
-      const empAssets = getEmployeeAssets(emp, assets);
-      const isEquipped = empAssets.length > 0;
-
-      if (allocationFilter === 'equipped' && !isEquipped) return false;
-      if (allocationFilter === 'pending' && isEquipped) return false;
-
-      const q = (empSearchQuery || globalSearch || '').trim().toLowerCase();
-      if (!q) return true;
-
-      const nameMatch = (emp.name || '').toLowerCase().includes(q);
-      const idMatch = (emp.employeeId || '').toLowerCase().includes(q);
-      const emailMatch = (emp.email || '').toLowerCase().includes(q);
-      const deptMatch = (emp.department || '').toLowerCase().includes(q);
-      const plantMatch = (emp.location || '').toLowerCase().includes(q);
-      const assetMatch = empAssets.some(
-        (a) =>
-          (a.assetNo || '').toLowerCase().includes(q) ||
-          (a.sr || '').toLowerCase().includes(q) ||
-          (a.make || '').toLowerCase().includes(q) ||
-          (a.model || '').toLowerCase().includes(q) ||
-          (a.deviceType || '').toLowerCase().includes(q)
-      );
-
-      return nameMatch || idMatch || emailMatch || deptMatch || plantMatch || assetMatch;
-    });
-  }, [employees, assets, deptFilter, allocationFilter, empSearchQuery, globalSearch]);
 
   return (
     <div className="page-container">

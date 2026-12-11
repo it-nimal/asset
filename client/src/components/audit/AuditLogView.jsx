@@ -736,70 +736,45 @@ export default function AuditLogView() {
 
       {/* DETAILED AUDIT EVENT MODAL */}
       {selectedLog && (
-        <div
-          style={{
-            position: 'fixed',
-            inset: 0,
-            backgroundColor: 'rgba(0,0,0,0.75)',
-            backdropFilter: 'blur(4px)',
-            zIndex: 100,
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'center',
-            padding: '1rem',
-          }}
-        >
+        <div className="modal-overlay" onClick={() => setSelectedLog(null)}>
           <div
-            className="card"
-            style={{
-              width: '100%',
-              maxWidth: '680px',
-              maxHeight: '90vh',
-              overflowY: 'auto',
-              padding: '1.75rem',
-              position: 'relative',
-            }}
+            className="modal-content"
+            onClick={(e) => e.stopPropagation()}
+            style={{ maxWidth: '680px' }}
           >
-            <button
-              type="button"
-              onClick={() => setSelectedLog(null)}
-              style={{
-                position: 'absolute',
-                right: '1.25rem',
-                top: '1.25rem',
-                background: 'none',
-                border: 'none',
-                color: 'var(--text-muted)',
-                cursor: 'pointer',
-              }}
-            >
-              <X size={20} />
-            </button>
-
-            <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', marginBottom: '0.35rem' }}>
-              <span
-                style={{
-                  fontSize: '0.72rem',
-                  fontWeight: 700,
-                  padding: '0.2rem 0.55rem',
-                  borderRadius: '4px',
-                  backgroundColor: selectedLog.status === 'FAILED' ? 'rgba(239, 68, 68, 0.15)' : 'rgba(16, 185, 129, 0.15)',
-                  color: selectedLog.status === 'FAILED' ? '#ef4444' : '#10b981',
-                }}
+            <div className="modal-header">
+              <div style={{ display: 'flex', alignItems: 'center', gap: '0.55rem', flexWrap: 'wrap' }}>
+                <span
+                  style={{
+                    fontSize: '0.72rem',
+                    fontWeight: 700,
+                    padding: '0.2rem 0.55rem',
+                    borderRadius: '4px',
+                    backgroundColor: selectedLog.status === 'FAILED' ? 'var(--status-lost-bg)' : 'var(--status-available-bg)',
+                    color: selectedLog.status === 'FAILED' ? 'var(--status-lost-text)' : 'var(--status-available-text)',
+                    border: `1px solid ${selectedLog.status === 'FAILED' ? 'var(--status-lost-border)' : 'var(--status-available-border)'}`,
+                  }}
+                >
+                  {selectedLog.status || 'SUCCESS'}
+                </span>
+                <h3 style={{ margin: 0 }}>{selectedLog.action}</h3>
+                <span style={{ fontSize: '0.75rem', color: 'var(--text-muted)', fontWeight: 600 }}>
+                  • {selectedLog.module || 'Assets'}
+                </span>
+              </div>
+              <button
+                type="button"
+                onClick={() => setSelectedLog(null)}
+                className="btn btn-ghost btn-icon btn-xs"
               >
-                {selectedLog.status || 'SUCCESS'}
-              </span>
-              <span style={{ fontSize: '0.75rem', color: 'var(--text-muted)', fontWeight: 600 }}>
-                Module: {selectedLog.module || 'Assets'}
-              </span>
+                <X size={18} />
+              </button>
             </div>
 
-            <h2 style={{ fontSize: '1.25rem', fontWeight: 800, color: 'var(--text-primary)', marginBottom: '0.25rem' }}>
-              {selectedLog.action}
-            </h2>
-            <p style={{ fontSize: '0.82rem', color: 'var(--text-muted)', marginBottom: '1.25rem' }}>
-              {selectedLog.details || 'No additional event details.'}
-            </p>
+            <div className="modal-body">
+              <p style={{ fontSize: '0.82rem', color: 'var(--text-muted)', marginBottom: '1.1rem' }}>
+                {selectedLog.details || 'No additional event details.'}
+              </p>
 
             {/* Metadata Grid */}
             <div
@@ -956,8 +931,9 @@ export default function AuditLogView() {
                 </div>
               )}
             </div>
+            </div>
 
-            <div style={{ marginTop: '1.5rem', display: 'flex', justifyContent: 'flex-end' }}>
+            <div className="modal-footer">
               <button
                 type="button"
                 onClick={() => setSelectedLog(null)}

@@ -192,7 +192,7 @@ export const verifyJwtToken = (token) => {
 };
 
 /**
- * Extract token from request headers, query, or cookies
+ * Extract token from request headers
  */
 export const extractToken = (req) => {
   const authHeader = req.headers['authorization'] || req.headers['x-access-token'];
@@ -201,9 +201,6 @@ export const extractToken = (req) => {
       return authHeader.substring(7).trim();
     }
     return authHeader.trim();
-  }
-  if (req.query && req.query.token) {
-    return String(req.query.token).trim();
   }
   return null;
 };

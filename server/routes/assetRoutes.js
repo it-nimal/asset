@@ -151,8 +151,6 @@ router.route('/settings/smtp')
   .get(authenticateToken, requireSuperAdmin, getSmtpSettings)
   .put(authenticateToken, requireSuperAdmin, updateSmtpSettings);
 router.post('/settings/smtp/test', authenticateToken, requireSuperAdmin, testSmtpSettings);
-router.post('/bulk-import', authenticateToken, requireAdmin, checkPermission('Asset Master', 'IMPORT'), bulkImportAssets);
-router.get('/export-master-csv', authenticateToken, requireAdmin, checkPermission('Asset Master', 'EXPORT'), exportAssetsCSV);
 router.post('/seed/sample-master-row', authenticateToken, requireSuperAdmin, seedSampleMasterRow);
 
 // ----------------- AUTHENTICATION & PROFILE -----------------
@@ -311,18 +309,18 @@ router.delete(['/audit-logs', '/audit-logs/clear'], authenticateToken, clearAudi
 // ----------------- NOTIFICATIONS -----------------
 router.route('/notifications')
   .get(authenticateToken, getNotifications)
-  .post(authenticateToken, createNotification);
+  .post(authenticateToken, requireAdmin, createNotification);
 router.put('/notifications/read-all', authenticateToken, markAllNotificationsRead);
-router.delete('/notifications/clear-all', authenticateToken, clearNotifications);
+router.delete('/notifications/clear-all', authenticateToken, requireAdmin, clearNotifications);
 router.put('/notifications/:id/read', authenticateToken, markNotificationRead);
-router.delete('/notifications/:id', authenticateToken, deleteNotification);
+router.delete('/notifications/:id', authenticateToken, requireAdmin, deleteNotification);
 
 // ----------------- ASSETS ROOT COLLECTION & LIFECYCLE -----------------
 router.get(['/available', '/assets/available'], authenticateToken, getAvailableAssets);
 router.post(['/allocate', '/assets/allocate'], authenticateToken, requireAdmin, allocateAssets);
 router.get(['/stats/summary', '/assets/stats/summary'], authenticateToken, getAssetStats);
-router.post(['/bulk-import', '/assets/bulk-import'], authenticateToken, requireAdmin, bulkImportAssets);
-router.get(['/export-master-csv', '/assets/export-master-csv'], authenticateToken, requireAdmin, exportAssetsCSV);
+router.post(['/bulk-import', '/assets/bulk-import'], authenticateToken, requireAdmin, checkPermission('Asset Master', 'IMPORT'), bulkImportAssets);
+router.get(['/export-master-csv', '/assets/export-master-csv'], authenticateToken, requireAdmin, checkPermission('Asset Master', 'EXPORT'), exportAssetsCSV);
 router.post(['/seed/sample-master-row', '/assets/seed/sample-master-row'], authenticateToken, requireSuperAdmin, seedSampleMasterRow);
 
 // Sub-actions on Assets

@@ -256,6 +256,7 @@ export default function EmployeeProfileModal({
       : 'rgba(16, 185, 129, 0.12)';
 
   return (
+    <>
     <div className="modal-overlay employee-profile-modal-overlay" onClick={onClose}>
       <style>{`
         @media print {
@@ -1589,12 +1590,13 @@ export default function EmployeeProfileModal({
           </button>
         </div>
       </div>
+    </div>
 
       {/* SUB-MODAL 1: TRANSFER ASSET */}
       {transferringAsset && (
         <div
           className="modal-overlay"
-          style={{ zIndex: 60 }}
+          style={{ zIndex: 1200 }}
           onClick={() => setTransferringAsset(null)}
         >
           <div
@@ -1671,7 +1673,7 @@ export default function EmployeeProfileModal({
       {returningAsset && (
         <div
           className="modal-overlay"
-          style={{ zIndex: 60 }}
+          style={{ zIndex: 1200 }}
           onClick={() => setReturningAsset(null)}
         >
           <div
@@ -1741,7 +1743,7 @@ export default function EmployeeProfileModal({
       {showOffboardModal && (
         <div
           className="modal-overlay"
-          style={{ zIndex: 60 }}
+          style={{ zIndex: 1200 }}
           onClick={() => setShowOffboardModal(false)}
         >
           <div
@@ -1870,6 +1872,6 @@ export default function EmployeeProfileModal({
           }}
         />
       )}
-    </div>
+    </>
   );
 }

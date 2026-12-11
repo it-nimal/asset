@@ -324,8 +324,7 @@ button, input, select, textarea {
    CARDS & CONTAINERS
    ========================================================================== */
 
-.card,
-.saas-card {
+.card {
   background-color: var(--bg-surface);
   border: 1px solid var(--border-default);
   border-radius: var(--radius-lg);
@@ -333,8 +332,7 @@ button, input, select, textarea {
   transition: border-color 0.15s ease, box-shadow 0.15s ease;
 }
 
-.card-hoverable:hover,
-.saas-card-hover:hover {
+.card-hoverable:hover {
   border-color: var(--border-strong);
   box-shadow: var(--shadow-card-hover);
 }
@@ -467,7 +465,8 @@ button, input, select, textarea {
 .form-control,
 .form-input,
 .form-select,
-.form-textarea {
+.form-textarea,
+.input-field {
   width: 100%;
   background-color: var(--bg-surface);
   border: 1px solid var(--border-strong);
@@ -479,10 +478,16 @@ button, input, select, textarea {
   transition: border-color 0.15s ease, box-shadow 0.15s ease;
 }
 
+.form-control-sm {
+  padding: 0.35rem 0.6rem;
+  font-size: 0.78rem;
+}
+
 .form-control:focus,
 .form-input:focus,
 .form-select:focus,
-.form-textarea:focus {
+.form-textarea:focus,
+.input-field:focus {
   border-color: var(--primary);
   background-color: var(--bg-surface);
   box-shadow: 0 0 0 3px var(--primary-glow);
@@ -490,11 +495,13 @@ button, input, select, textarea {
 
 .form-control::placeholder,
 .form-input::placeholder,
-.form-textarea::placeholder {
+.form-textarea::placeholder,
+.input-field::placeholder {
   color: var(--text-faint);
 }
 
-.form-select {
+.form-select,
+select.input-field {
   cursor: pointer;
   appearance: none;
   background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='14' height='14' viewBox='0 0 24 24' fill='none' stroke='%2364748b' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpolyline points='6 9 12 15 18 9'%3E%3C/polyline%3E%3C/svg%3E");
@@ -503,9 +510,57 @@ button, input, select, textarea {
   padding-right: 2rem;
 }
 
-.form-hint {
-  font-size: 0.72rem;
-  color: var(--text-muted);
+.btn-success {
+  background-color: var(--status-available-accent);
+  color: #ffffff;
+  border: 1px solid var(--status-available-accent);
+}
+
+.btn-success:hover {
+  filter: brightness(0.92);
+  color: #ffffff;
+}
+
+.btn-warning {
+  background-color: var(--status-pending-accent);
+  color: #ffffff;
+  border: 1px solid var(--status-pending-accent);
+}
+
+.btn-warning:hover {
+  filter: brightness(0.92);
+  color: #ffffff;
+}
+
+.grid-2 {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.85rem;
+}
+
+@media (max-width: 640px) {
+  .grid-2 {
+    grid-template-columns: 1fr;
+  }
+}
+
+.table-responsive {
+  width: 100%;
+  overflow-x: auto;
+  -webkit-overflow-scrolling: touch;
+}
+
+.font-bold {
+  font-weight: 700;
+}
+
+.font-mono {
+  font-family: var(--font-mono);
+}
+
+.spin,
+.animate-spin {
+  animation: spin 0.8s linear infinite;
 }
 
 /* ==========================================================================
@@ -536,28 +591,10 @@ button, input, select, textarea {
   border: 1px solid var(--status-assigned-border);
 }
 
-.badge-pending {
-  color: var(--status-pending-text);
-  background-color: var(--status-pending-bg);
-  border: 1px solid var(--status-pending-border);
-}
-
 .badge-maintenance {
   color: var(--status-maintenance-text);
   background-color: var(--status-maintenance-bg);
   border: 1px solid var(--status-maintenance-border);
-}
-
-.badge-retired {
-  color: var(--status-retired-text);
-  background-color: var(--status-retired-bg);
-  border: 1px solid var(--status-retired-border);
-}
-
-.badge-lost {
-  color: var(--status-lost-text);
-  background-color: var(--status-lost-bg);
-  border: 1px solid var(--status-lost-border);
 }
 
 .badge-warning {
@@ -566,58 +603,10 @@ button, input, select, textarea {
   border: 1px solid var(--status-warning-border);
 }
 
-/* Status Dot Indicator */
-.badge-dot {
-  width: 6px;
-  height: 6px;
-  border-radius: 50%;
-  display: inline-block;
-  flex-shrink: 0;
-}
-
-/* Monospace Pill for Code, Serials, IPs, Tags */
-.mono-tag {
-  font-family: var(--font-mono);
-  font-size: 0.74rem;
-  font-weight: 500;
-  padding: 0.12rem 0.45rem;
-  border-radius: var(--radius-xs);
-  background-color: var(--bg-surface-raised);
-  border: 1px solid var(--border-default);
-  color: var(--text-primary);
-  display: inline-flex;
-  align-items: center;
-  gap: 0.35rem;
-  letter-spacing: 0.02em;
-}
-
-/* Filter Chip Pill */
-.filter-chip {
-  display: inline-flex;
-  align-items: center;
-  gap: 0.45rem;
-  padding: 0.32rem 0.75rem;
-  border-radius: var(--radius-full);
-  font-size: 0.78rem;
-  font-weight: 600;
-  border: 1px solid var(--border-default);
-  background-color: var(--bg-surface);
-  color: var(--text-muted);
-  cursor: pointer;
-  transition: all 0.15s ease;
-  user-select: none;
-}
-
-.filter-chip:hover {
-  border-color: var(--border-strong);
-  color: var(--text-primary);
-  background-color: var(--bg-surface-raised);
-}
-
-.filter-chip.active {
-  background-color: var(--primary-light);
-  border-color: var(--primary);
-  color: var(--primary);
+.badge-info {
+  color: var(--status-assigned-text);
+  background-color: var(--status-assigned-bg);
+  border: 1px solid var(--status-assigned-border);
 }
 
 /* ==========================================================================
@@ -673,128 +662,35 @@ button, input, select, textarea {
 }
 
 /* ==========================================================================
-   MULTI-STEP WORKFLOW STEPPERS
+   MODALS (Unified Overlay, Fixed Centering, Scrollable Body, Pinned Footer)
    ========================================================================== */
 
-.stepper-container {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  width: 100%;
-  position: relative;
-  padding: 0.75rem 0;
-}
-
-.stepper-item {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  position: relative;
-  z-index: 2;
-  text-align: center;
-  flex: 1;
-}
-
-.stepper-circle {
-  width: 32px;
-  height: 32px;
-  border-radius: 50%;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  font-size: 0.78rem;
-  font-weight: 700;
-  background-color: var(--bg-surface);
-  border: 2px solid var(--border-default);
-  color: var(--text-muted);
-  transition: all 0.2s ease;
-  margin-bottom: 0.35rem;
-}
-
-.stepper-item.completed .stepper-circle {
-  background-color: var(--primary);
-  border-color: var(--primary);
-  color: #ffffff;
-}
-
-.stepper-item.active .stepper-circle {
-  background-color: var(--bg-surface);
-  border-color: var(--primary);
-  color: var(--primary);
-  box-shadow: 0 0 0 3px var(--primary-glow);
-}
-
-.stepper-title {
-  font-size: 0.72rem;
-  font-weight: 600;
-  color: var(--text-muted);
-  white-space: nowrap;
-}
-
-.stepper-item.active .stepper-title {
-  color: var(--primary);
-  font-weight: 700;
-}
-
-.stepper-item.completed .stepper-title {
-  color: var(--text-primary);
-}
-
-.stepper-line {
-  position: absolute;
-  top: 23px;
-  left: 10%;
-  right: 10%;
-  height: 2px;
-  background-color: var(--border-default);
-  z-index: 1;
-}
-
-/* ==========================================================================
-   ALERT & WARRANTY RADAR BANNERS
-   ========================================================================== */
-
-.alert-banner-warning {
-  border-left: 4px solid var(--status-warning-accent);
-  background-color: var(--status-warning-bg);
-  color: var(--status-warning-text);
-  border-radius: var(--radius-sm);
-  padding: 0.85rem 1rem;
-  display: flex;
-  align-items: flex-start;
-  gap: 0.75rem;
-  font-size: 0.82rem;
-  line-height: 1.45;
-}
-
-.alert-banner-info {
-  border-left: 4px solid var(--primary);
-  background-color: var(--primary-light);
-  color: var(--text-primary);
-  border-radius: var(--radius-sm);
-  padding: 0.85rem 1rem;
-  display: flex;
-  align-items: flex-start;
-  gap: 0.75rem;
-  font-size: 0.82rem;
-  line-height: 1.45;
-}
-
-/* ==========================================================================
-   MODALS
-   ========================================================================== */
-
-.modal-overlay {
+.modal-overlay,
+.modal-backdrop {
   position: fixed;
   inset: 0;
-  background-color: rgba(15, 23, 42, 0.45);
+  background-color: rgba(15, 23, 42, 0.5);
   backdrop-filter: blur(4px);
   display: flex;
   align-items: center;
   justify-content: center;
   padding: 1.25rem;
-  z-index: 100;
+  z-index: 1000;
+  overflow-y: auto;
   animation: fadeIn 0.15s ease-out;
+}
+
+/* Nested modals inside an active modal always stack above parent */
+.modal-overlay .modal-overlay,
+.modal-overlay .modal-backdrop,
+.modal-backdrop .modal-overlay,
+.modal-backdrop .modal-backdrop {
+  z-index: 1200;
+}
+
+.modal-dialog {
+  width: 100%;
+  max-width: 620px;
 }
 
 .modal-content {
@@ -806,33 +702,118 @@ button, input, select, textarea {
   max-height: calc(100vh - 2.5rem);
   display: flex;
   flex-direction: column;
-  box-shadow: 0 10px 25px rgba(0, 0, 0, 0.08);
+  box-shadow: var(--shadow-xl);
   overflow: hidden;
-  animation: slideUp 0.18s ease-out;
+  animation: fadeIn 0.16s ease-out;
+  margin: auto;
+}
+
+/* Ensure <form> inside .modal-content preserves header/body/footer flex scrolling */
+.modal-content > form {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-height: 0;
+  overflow: hidden;
 }
 
 .modal-header {
-  padding: 1.1rem 1.4rem;
+  padding: 1.05rem 1.4rem;
   border-bottom: 1px solid var(--border-default);
   display: flex;
   justify-content: space-between;
   align-items: center;
-  background-color: var(--bg-surface);
+  gap: 0.75rem;
+  background-color: var(--bg-surface-raised);
+  flex-shrink: 0;
+}
+
+.modal-header h2,
+.modal-header h3 {
+  margin: 0;
+  font-size: 1.08rem;
+  font-weight: 700;
+  color: var(--text-primary);
 }
 
 .modal-body {
-  padding: 1.4rem;
+  padding: 1.35rem 1.4rem;
   overflow-y: auto;
   flex: 1;
+  min-height: 0;
 }
 
 .modal-footer {
-  padding: 0.95rem 1.4rem;
+  padding: 0.9rem 1.4rem;
   border-top: 1px solid var(--border-default);
   display: flex;
   justify-content: flex-end;
+  align-items: center;
   gap: 0.65rem;
   background-color: var(--bg-surface-raised);
+  flex-shrink: 0;
+}
+
+/* Unified Modal Step Sequence Bar */
+.modal-steps-bar {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  padding: 0.65rem 1.4rem;
+  background-color: var(--bg-surface);
+  border-bottom: 1px solid var(--border-default);
+  flex-shrink: 0;
+}
+
+.modal-step-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.45rem;
+  font-size: 0.76rem;
+  font-weight: 600;
+  color: var(--text-muted);
+}
+
+.modal-step-pill.active {
+  color: var(--primary);
+  font-weight: 700;
+}
+
+.modal-step-pill.done {
+  color: var(--status-available-text);
+}
+
+.modal-step-num {
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 0.7rem;
+  font-weight: 700;
+  border: 1.5px solid var(--border-strong);
+  background-color: var(--bg-surface-raised);
+  color: var(--text-muted);
+}
+
+.modal-step-pill.active .modal-step-num {
+  border-color: var(--primary);
+  background-color: var(--primary);
+  color: #ffffff;
+}
+
+.modal-step-pill.done .modal-step-num {
+  border-color: var(--status-available-accent);
+  background-color: var(--status-available-accent);
+  color: #ffffff;
+}
+
+.modal-step-divider {
+  flex: 1;
+  height: 1px;
+  background-color: var(--border-default);
+  max-width: 48px;
 }
 
 /* Animations */
@@ -842,8 +823,12 @@ button, input, select, textarea {
 }
 
 @keyframes slideUp {
-  from { opacity: 0; transform: translateY(8px); }
-  to { opacity: 1; transform: translateY(0); }
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+
+@keyframes spin {
+  to { transform: rotate(360deg); }
 }
 
 @keyframes pulseEffect {
@@ -879,10 +864,71 @@ button, input, select, textarea {
   align-items: start;
 }
 
+.mobile-nav-toggle {
+  display: none;
+}
+
+.desktop-sidebar-toggle,
+.sidebar-close-btn {
+  display: inline-flex;
+}
+
+.sidebar-wrapper {
+  width: 260px;
+  flex-shrink: 0;
+  transition: width 0.2s ease, opacity 0.2s ease;
+  overflow: hidden;
+}
+
+.sidebar-wrapper.sidebar-collapsed {
+  width: 0;
+  opacity: 0;
+  pointer-events: none;
+}
+
+.mobile-backdrop {
+  display: none;
+}
+
 @media (max-width: 1024px) {
   html { font-size: 13.5px; }
   .page-container { padding: 1.25rem 1.25rem 3rem; }
   .two-col-responsive { grid-template-columns: 1fr; }
+
+  .desktop-sidebar-toggle {
+    display: none;
+  }
+
+  .mobile-nav-toggle {
+    display: inline-flex;
+  }
+
+  .sidebar-wrapper,
+  .sidebar-wrapper.sidebar-collapsed {
+    width: 260px;
+    opacity: 1;
+    pointer-events: auto;
+    position: fixed;
+    top: 0;
+    left: 0;
+    bottom: 0;
+    z-index: 60;
+    transform: translateX(-100%);
+    transition: transform 0.2s ease;
+  }
+
+  .sidebar-wrapper.mobile-open {
+    transform: translateX(0);
+  }
+
+  .mobile-backdrop {
+    display: block;
+    position: fixed;
+    inset: 0;
+    background-color: rgba(15, 23, 42, 0.45);
+    backdrop-filter: blur(2px);
+    z-index: 50;
+  }
 }
 
 @media (max-width: 768px) {

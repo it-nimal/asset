@@ -12,20 +12,13 @@ import { isDBConnected } from '../config/db.js';
 import { recordAuditLog, calculateDiff, sanitizeData } from '../utils/auditService.js';
 import { normalizeRole } from '../middleware/auth.js';
 import { generateNextDepartmentAssetTag } from '../utils/assetTag.js';
+import { escapeRegex, isNAOrDummy } from '../utils/textHelpers.js';
+
+export { isNAOrDummy };
 
 // ==========================================
 // ASSETINVENTORYCONTROLLER
 // ==========================================
-
-export const isNAOrDummy = (val) => {
-  if (!val || typeof val !== 'string') return true;
-  const s = val.trim().toLowerCase();
-  if (!s) return true;
-  if (['-', '--', '---', 'nil', 'null', 'none', 'unknown', 'not applicable', 'not available', 'assembled'].includes(s)) return true;
-  const clean = s.replace(/[^a-z0-9]/g, '');
-  if (['na', 'none', 'nil', 'null', 'notapplicable', 'notavailable', 'unknown', 'assembled'].includes(clean)) return true;
-  return false;
-};
 
 export const sanitizeAssetCategoryFields = (assetData) => {
   const type = (assetData.deviceType || assetData.category || '').toLowerCase();
@@ -121,19 +114,6 @@ export const sanitizeAssetCategoryFields = (assetData) => {
 // @route   GET /api/assets
 export const getAssets = async (req, res) => {
   try {
-    // Auto-heal any legacy assets that have literal dummy serials like N/A or N\A
-    try {
-      const dummyAssets = await Asset.find({
-        $or: [
-          { sr: { $in: ['N/A', 'N\\A', 'NA', 'na', 'n/a', 'n\\a', 'None', 'NONE', 'null', 'nil', '-', ''] } },
-          { sr: { $regex: /^n[/\\._-]?a$/i } }
-        ]
-      });
-      for (const d of dummyAssets) {
-        const fixedSr = d.assetNo ? `SR-${d.assetNo}` : `SR-AST-${d._id.toString().slice(-6)}`;
-        await Asset.findByIdAndUpdate(d._id, { $set: { sr: fixedSr } });
-      }
-    } catch {}
     if (!isDBConnected()) {
       return res.status(503).json({
         success: false,
@@ -149,10 +129,10 @@ export const getAssets = async (req, res) => {
     if (req.user && normalizeRole(req.user.role) === 'User') {
       const userConditions = [];
       if (req.user.email) {
-        userConditions.push({ mailId: { $regex: new RegExp(`^${req.user.email}$`, 'i') } });
+        userConditions.push({ mailId: { $regex: new RegExp(`^${escapeRegex(req.user.email)}$`, 'i') } });
       }
       if (req.user.name) {
-        userConditions.push({ userName: { $regex: new RegExp(`^${req.user.name}$`, 'i') } });
+        userConditions.push({ userName: { $regex: new RegExp(`^${escapeRegex(req.user.name)}$`, 'i') } });
       }
       if (req.user.employeeId) {
         userConditions.push({ empCode: req.user.employeeId });
@@ -165,18 +145,19 @@ export const getAssets = async (req, res) => {
     }
 
     if (search) {
+      const escapedSearch = escapeRegex(search);
       query.$or = [
-        { assetNo: { $regex: search, $options: 'i' } },
-        { sr: { $regex: search, $options: 'i' } },
-        { make: { $regex: search, $options: 'i' } },
-        { model: { $regex: search, $options: 'i' } },
-        { userName: { $regex: search, $options: 'i' } },
-        { empCode: { $regex: search, $options: 'i' } },
-        { mailId: { $regex: search, $options: 'i' } },
-        { hostName: { $regex: search, $options: 'i' } },
-        { ipAddress: { $regex: search, $options: 'i' } },
-        { department: { $regex: search, $options: 'i' } },
-        { plant: { $regex: search, $options: 'i' } },
+        { assetNo: { $regex: escapedSearch, $options: 'i' } },
+        { sr: { $regex: escapedSearch, $options: 'i' } },
+        { make: { $regex: escapedSearch, $options: 'i' } },
+        { model: { $regex: escapedSearch, $options: 'i' } },
+        { userName: { $regex: escapedSearch, $options: 'i' } },
+        { empCode: { $regex: escapedSearch, $options: 'i' } },
+        { mailId: { $regex: escapedSearch, $options: 'i' } },
+        { hostName: { $regex: escapedSearch, $options: 'i' } },
+        { ipAddress: { $regex: escapedSearch, $options: 'i' } },
+        { department: { $regex: escapedSearch, $options: 'i' } },
+        { plant: { $regex: escapedSearch, $options: 'i' } },
       ];
     }
 
@@ -285,7 +266,7 @@ export const createAsset = async (req, res) => {
   try {
     const assetData = sanitizeAssetCategoryFields({ ...req.body });
     if (!assetData.sn) {
-      const highest = await Asset.findOne().sort({ sn: -1 });
+      const highest = await Asset.findOne({ sn: { $ne: null } }).sort({ sn: -1 });
       assetData.sn = (highest?.sn || 0) + 1;
     }
 
@@ -763,6 +744,60 @@ export const getAssetStats = async (req, res) => {
  * Handles exact column names, template header typos ('Assest No.'), variations,
  * and preserves user's exact Asset Numbers and Serial Numbers instead of falling back to preseeded tags.
  */
+const deriveCategoryFromDeviceType = (deviceType = '', rawCategory = '') => {
+  const raw = String(rawCategory || '').trim().toLowerCase();
+  const validCategories = ['computing', 'servers', 'network', 'cctv', 'printers', 'displays', 'mobile', 'power', 'other'];
+  if (validCategories.includes(raw)) return raw;
+  if (raw.includes('server')) return 'servers';
+  if (raw.includes('network') || raw.includes('switch') || raw.includes('router')) return 'network';
+  if (raw.includes('cctv') || raw.includes('surveillance')) return 'cctv';
+  if (raw.includes('printer') || raw.includes('imaging')) return 'printers';
+  if (raw.includes('monitor') || raw.includes('display')) return 'displays';
+  if (raw.includes('mobile') || raw.includes('handheld')) return 'mobile';
+  if (raw.includes('power') || raw.includes('ups')) return 'power';
+  if (raw.includes('comput') || raw.includes('laptop') || raw.includes('desktop')) return 'computing';
+
+  const t = String(deviceType || '').toLowerCase();
+  if (!t) return 'computing';
+  if (t.includes('server') || t.includes('nas')) return 'servers';
+  if (t.includes('cctv') || t.includes('camera') || t.includes('nvr') || t.includes('dvr') || t.includes('surveillance')) return 'cctv';
+  if (t.includes('switch') || t.includes('router') || t.includes('firewall') || t.includes('access point') || t.includes('wireless') || t.includes('network')) return 'network';
+  if (t.includes('printer') || t.includes('scanner') || t.includes('copier') || t.includes('mfp')) return 'printers';
+  if (t.includes('monitor') || t.includes('display') || t.includes('projector') || t.includes('signage')) return 'displays';
+  if (t.includes('phone') || t.includes('tablet') || t.includes('smartphone') || t.includes('pda') || t.includes('handheld')) return 'mobile';
+  if (t.includes('ups') || t.includes('inverter') || t.includes('battery') || t.includes('pdu') || t.includes('stabilizer') || t.includes('servo') || t.includes('biometric')) return 'power';
+  if (t.includes('peripheral') || t.includes('cable') || t.includes('adapter') || t.includes('dongle') || t.includes('webcam') || t.includes('accessory')) return 'other';
+  return 'computing';
+};
+
+const parseFlexibleDate = (val) => {
+  if (!val) return undefined;
+  if (val instanceof Date && !isNaN(val.getTime())) return val;
+  const s = String(val).trim();
+  if (!s || isNAOrDummy(s)) return undefined;
+  if (/^\d{4,6}(\.\d+)?$/.test(s)) {
+    const serial = Number(s);
+    if (serial > 20000 && serial < 100000) {
+      const utcMs = Math.round((serial - 25569) * 86400 * 1000);
+      const d = new Date(utcMs);
+      if (!isNaN(d.getTime())) return d;
+    }
+  }
+  const dmy = s.match(/^(\d{1,2})[-/](\d{1,2})[-/](\d{2,4})$/);
+  if (dmy) {
+    const day = Number(dmy[1]);
+    const month = Number(dmy[2]);
+    let year = Number(dmy[3]);
+    if (year < 100) year += 2000;
+    if (month >= 1 && month <= 12 && day >= 1 && day <= 31) {
+      const d = new Date(Date.UTC(year, month - 1, day));
+      if (!isNaN(d.getTime())) return d;
+    }
+  }
+  const parsed = new Date(s);
+  return isNaN(parsed.getTime()) ? undefined : parsed;
+};
+
 export const normalizeExcelAssetRecord = (rawItem, fallbackSn = 1) => {
   if (!rawItem || typeof rawItem !== 'object') return null;
 
@@ -825,14 +860,14 @@ export const normalizeExcelAssetRecord = (rawItem, fallbackSn = 1) => {
   const parsedSn = Number(rawSn);
   const sn = !isNaN(parsedSn) && parsedSn > 0 ? parsedSn : fallbackSn;
 
-  // 5. Custodian & User Details
+  // 5. Custodian & User Details (check explicit custodian columns before User Name)
   let userName = getVal(
-    'userName',
-    'User Name',
     'Custodian',
     'Employee Name',
-    'Staff Name',
     'Assigned To',
+    'Staff Name',
+    'userName',
+    'User Name',
     'Full Name'
   );
   if (!userName || ['vitromed', 'jppl'].includes(userName.trim().toLowerCase())) {
@@ -884,9 +919,14 @@ export const normalizeExcelAssetRecord = (rawItem, fallbackSn = 1) => {
   );
 
   // 6. Device Identity & Hardware Specs
-  const deviceType = getVal('deviceType', 'System Type', 'Device Type', 'Category', 'Type') || 'Laptop';
+  const deviceType = getVal('deviceType', 'System Type', 'Device Type', 'Type') || 'Laptop';
+  const category = deriveCategoryFromDeviceType(deviceType, getVal('category', 'Category'));
   const hostName = getVal('hostName', 'Host-Name', 'Host Name', 'Hostname');
   const ipAddress = getVal('ipAddress', 'IP Address', 'IP');
+  const macAddress = getVal('macAddress', 'MAC Address', 'MAC');
+  const managementIp = getVal('managementIp', 'Management IP', 'Mgmt IP');
+  const managementVlan = getVal('managementVlan', 'Management VLAN', 'VLAN');
+  const floorCabin = getVal('floorCabin', 'Floor / Cabin', 'Floor', 'Cabin') || 'Main Floor';
   const pcGroup = getVal('pcGroup', 'PC Group', 'Workgroup') || 'Workgroup';
   const escanPolicy = getVal('escanPolicy', 'eScan Policy');
   const processor = getVal('processor', "Processor Full Detail's", 'Processor', 'CPU');
@@ -913,6 +953,16 @@ export const normalizeExcelAssetRecord = (rawItem, fallbackSn = 1) => {
 
   // 8. Financial & Procurement
   const billCopyDate = getVal('billCopyDate', 'Bill Copy & Date', 'Bill Date');
+  const billNo = getVal('billNo', 'Bill No', 'Invoice No', 'Invoice Number');
+  const po = getVal('po', 'PO', 'PO Number', 'Purchase Order');
+  const indentNo = getVal('indentNo', 'Indent No', 'Indent Number');
+  const inwardNumber = getVal('inwardNumber', 'Inward Number', 'Inward No');
+  const vendorName = getVal('vendorName', 'Vendor Name', 'Vendor', 'Supplier');
+  const purchaseDate = parseFlexibleDate(getVal('purchaseDate', 'Purchase Date', 'Invoice Date'));
+  const warrantyEndDate = parseFlexibleDate(getVal('warrantyEndDate', 'Warranty End Date', 'Warranty Expiry'));
+  const rawPrice = getVal('purchasePrice', 'Purchase Price', 'Price', 'Cost', 'Amount');
+  const parsedPrice = rawPrice ? Number(String(rawPrice).replace(/[^0-9.-]/g, '')) : NaN;
+  const purchasePrice = !isNaN(parsedPrice) && parsedPrice >= 0 ? parsedPrice : undefined;
   const warrantyDetails = getVal('warrantyDetails', 'Warranty Details', 'Warranty') || '3 Years On-Site';
 
   // 9. Status Determination & Robust Enum Normalization
@@ -931,6 +981,18 @@ export const normalizeExcelAssetRecord = (rawItem, fallbackSn = 1) => {
   ];
 
   let rawStatus = getVal('status', 'Status', 'Asset Status', 'Device Status', 'Hardware Status');
+  if (!rawStatus && userStatus) {
+    const us = userStatus.toLowerCase().trim();
+    if (
+      [
+        'available', 'in stock', 'instock', 'spare', 'reserved', 'under maintenance',
+        'maintenance', 'repair', 'under qc', 'qc', 'damaged', 'faulty', 'lost',
+        'stolen', 'retired', 'scrap', 'scrapped', 'disposed', 'decommissioned',
+      ].includes(us)
+    ) {
+      rawStatus = userStatus;
+    }
+  }
   let status = 'Available';
 
   if (rawStatus) {
@@ -980,15 +1042,20 @@ export const normalizeExcelAssetRecord = (rawItem, fallbackSn = 1) => {
     make,
     model,
     deviceType,
+    category,
     userName,
     empCode,
     mailId,
     userStatus,
     department: department || 'IT',
     officialNumber,
+    floorCabin,
     pcGroup,
     hostName,
     ipAddress,
+    ...(macAddress ? { macAddress } : {}),
+    ...(managementIp ? { managementIp } : {}),
+    ...(managementVlan ? { managementVlan } : {}),
     escanPolicy,
     processor,
     ramSize,
@@ -1010,6 +1077,14 @@ export const normalizeExcelAssetRecord = (rawItem, fallbackSn = 1) => {
     antivirus,
     otherSoftware,
     billCopyDate,
+    ...(billNo ? { billNo } : {}),
+    ...(po ? { po } : {}),
+    ...(indentNo ? { indentNo } : {}),
+    ...(inwardNumber ? { inwardNumber } : {}),
+    ...(vendorName ? { vendorName } : {}),
+    ...(purchaseDate ? { purchaseDate } : {}),
+    ...(warrantyEndDate ? { warrantyEndDate } : {}),
+    ...(purchasePrice !== undefined ? { purchasePrice } : {}),
     warrantyDetails,
     status,
     workingCondition: getVal('workingCondition', 'Working Condition', 'Condition') || 'Good',
@@ -1176,14 +1251,15 @@ export const findMatchingEmployee = (userName, department, allEmployees = [], em
 // @route   POST /api/assets/bulk-import
 export const bulkImportAssets = async (req, res) => {
   try {
-    const { items = [], overwrite = false, actorName = 'IT Admin' } = req.body;
+    const { items = [], overwrite = false, actorName, actor } = req.body;
+    const resolvedActor = req.user?.name || actorName || actor || 'IT Admin';
     let insertedCount = 0;
     let updatedCount = 0;
     let skippedCount = 0;
     let errorCount = 0;
     const errors = [];
 
-    const highestSnDoc = await Asset.findOne().sort({ sn: -1 });
+    const highestSnDoc = await Asset.findOne({ sn: { $ne: null } }).sort({ sn: -1 });
     let nextSn = (highestSnDoc?.sn || 0) + 1;
 
     // Load all employees once to match strictly by userName and department (never by empCode)
@@ -1196,11 +1272,34 @@ export const bulkImportAssets = async (req, res) => {
     const usedSerials = new Set(
       existingAssetsForTags.map((a) => String(a.sr || '').trim().toUpperCase()).filter(Boolean)
     );
+    const processedIdsInBatch = new Set();
+
+    const extractRawSerial = (rawItem) => {
+      if (!rawItem || typeof rawItem !== 'object') return '';
+      const keys = ['sr', 'Serial Number', 'Serial No.', 'Serial No', 'Sr No', 'Sr. No.', 'serialNumber', 'Serial', 'Service Tag'];
+      for (const k of keys) {
+        if (rawItem[k] !== undefined && rawItem[k] !== null && String(rawItem[k]).trim() !== '') {
+          return String(rawItem[k]).trim();
+        }
+      }
+      const rawKeys = Object.keys(rawItem);
+      for (const k of keys) {
+        const norm = k.toLowerCase().replace(/[^a-z0-9]/g, '');
+        const match = rawKeys.find((rk) => rk.toLowerCase().replace(/[^a-z0-9]/g, '') === norm);
+        if (match && rawItem[match] !== undefined && rawItem[match] !== null && String(rawItem[match]).trim() !== '') {
+          return String(rawItem[match]).trim();
+        }
+      }
+      return '';
+    };
 
     for (let i = 0; i < items.length; i++) {
       try {
+        const rawSr = extractRawSerial(items[i]);
+        const hasRealSerial = Boolean(rawSr && !isNAOrDummy(rawSr));
         const normalized = normalizeExcelAssetRecord(items[i], nextSn);
         if (!normalized) continue;
+        const hasExplicitAssetNo = Boolean(normalized.assetNo);
 
         // Auto-link employee by employee code or primary custodian name
         const matchedEmp = findMatchingEmployee(normalized.userName, normalized.department, allEmployees, normalized.empCode);
@@ -1256,12 +1355,43 @@ export const bulkImportAssets = async (req, res) => {
           });
         }
 
+        if (!hasRealSerial && !hasExplicitAssetNo && existing) {
+          // Only match an existing N/A-serial asset without assetNo if it looks like the same item (not a new batch starting at S/N=1)
+          const sameType = String(existing.deviceType || '').trim().toLowerCase() === String(normalized.deviceType || '').trim().toLowerCase();
+          const sameMake = String(existing.make || '').trim().toLowerCase() === String(normalized.make || '').trim().toLowerCase();
+          const sameModel = String(existing.model || '').trim().toLowerCase() === String(normalized.model || '').trim().toLowerCase();
+          if (!(sameType && sameMake && sameModel)) {
+            existing = null;
+          }
+        }
+
+        if (existing && processedIdsInBatch.has(String(existing._id))) {
+          if (!hasRealSerial) {
+            // Same S/N or missing S/N repeated inside the same spreadsheet: treat as a distinct new asset
+            existing = null;
+            normalized.sn = nextSn;
+          } else {
+            // Genuine duplicate serial number inside the same spreadsheet
+            if (!overwrite) {
+              skippedCount++;
+              continue;
+            }
+          }
+        }
+
         const isStructuredTag = (tag) => /^AST-[A-Z0-9]+-[A-Z0-9]+-\d+$/i.test(tag || '');
         const isLegacyNumericOrBlank = (tag) => !tag || /^\d+$/.test(String(tag).trim());
 
         if (existing) {
           if (overwrite) {
             if (normalized.sr.startsWith('SR-') && existing.sr) {
+              normalized.sr = existing.sr;
+            } else if (
+              existing.sr &&
+              normalized.sr.toUpperCase() !== existing.sr.toUpperCase() &&
+              usedSerials.has(normalized.sr.toUpperCase())
+            ) {
+              // Avoid crashing on Prisma @unique constraint if new sr already belongs to another asset
               normalized.sr = existing.sr;
             }
             if (
@@ -1282,6 +1412,8 @@ export const bulkImportAssets = async (req, res) => {
               existingAssetsForTags.push({ assetNo: normalized.assetNo, department: normalized.department });
             }
             await Asset.findByIdAndUpdate(existing._id, { $set: normalized }, { new: true });
+            usedSerials.add(String(normalized.sr || '').trim().toUpperCase());
+            processedIdsInBatch.add(String(existing._id));
             updatedCount++;
           } else {
             skippedCount++;
@@ -1308,7 +1440,8 @@ export const bulkImportAssets = async (req, res) => {
           }
           usedAssetTags.add(normalized.assetNo.toUpperCase());
           existingAssetsForTags.push({ assetNo: normalized.assetNo, department: normalized.department });
-          await Asset.create(normalized);
+          const created = await Asset.create(normalized);
+          processedIdsInBatch.add(String(created._id));
           insertedCount++;
           nextSn++;
         }
@@ -1340,7 +1473,7 @@ export const bulkImportAssets = async (req, res) => {
       req,
       action: 'BULK_IMPORT',
       module: 'Assets',
-      details: `Bulk imported ${insertedCount} new assets, updated ${updatedCount}, skipped ${skippedCount} (${errorCount} errors)`,
+      details: `Bulk imported ${insertedCount} new assets, updated ${updatedCount}, skipped ${skippedCount} (${errorCount} errors) by ${resolvedActor}`,
     });
 
     res.status(200).json({
@@ -1368,13 +1501,53 @@ export const bulkImportAssets = async (req, res) => {
 };
 
 
-// @desc    Export Assets into CSV
+// @desc    Export Assets into CSV (Full 38-Column Master + Asset Status)
 // @route   GET /api/assets/export-master-csv
 export const exportAssetsCSV = async (req, res) => {
   try {
     const assets = await Asset.find().sort({ sn: 1, createdAt: -1 });
-    const headers = ['S/N', 'Plant', 'Asset No', 'User Name', 'Emp Code', 'Dept', 'Make', 'Model', 'Serial No', 'Status'];
-    const escapeCSV = (val) => `"${String(val || '').replace(/"/g, '""')}"`;
+    const headers = [
+      'S/N',
+      'Plant',
+      'Asset No.',
+      'User Status',
+      'User Name',
+      'Emp. Code',
+      "Mail Id's",
+      'Department',
+      'Official Number',
+      'PC Group',
+      'Host-Name',
+      'IP Address',
+      'eScan Policy',
+      'System Type',
+      'System Brand',
+      'Model No.',
+      'Serial Number',
+      'Bill Copy & Date',
+      'Warranty Details',
+      'Windows',
+      'Windows Type',
+      'Windows License Keys',
+      "Office Software's",
+      'Office License Keys',
+      'Mail Software',
+      'SAP ID',
+      'User Name (Login)',
+      'New ID/Login Password',
+      'Antivirus',
+      'Other Software',
+      "Processor Full Detail's",
+      'RAM',
+      'HDD',
+      'LCD Screen',
+      'LCD Sr. No',
+      'Data Backup',
+      'Mobiles, Accessories & Other',
+      'Remark',
+      'Asset Status',
+    ];
+    const escapeCSV = (val) => `"${String(val ?? '').replace(/"/g, '""')}"`;
     const rows = [headers.join(',')];
 
     assets.forEach((a, idx) => {
@@ -1382,17 +1555,46 @@ export const exportAssetsCSV = async (req, res) => {
         escapeCSV(a.sn || idx + 1),
         escapeCSV(a.plant),
         escapeCSV(a.assetNo),
+        escapeCSV(a.userStatus),
         escapeCSV(a.userName),
         escapeCSV(a.empCode),
+        escapeCSV(a.mailId),
         escapeCSV(a.department),
+        escapeCSV(a.officialNumber),
+        escapeCSV(a.pcGroup),
+        escapeCSV(a.hostName),
+        escapeCSV(a.ipAddress),
+        escapeCSV(a.escanPolicy),
+        escapeCSV(a.deviceType),
         escapeCSV(a.make),
         escapeCSV(a.model),
         escapeCSV(a.sr),
+        escapeCSV(a.billCopyDate),
+        escapeCSV(a.warrantyDetails),
+        escapeCSV(a.osVersion),
+        escapeCSV(a.windowsType),
+        escapeCSV(a.windowsKey),
+        escapeCSV(a.officeSoftware),
+        escapeCSV(a.officeKey),
+        escapeCSV(a.mailSoftware),
+        escapeCSV(a.sapId),
+        escapeCSV(a.loginUserName),
+        escapeCSV(a.loginPassword),
+        escapeCSV(a.antivirus),
+        escapeCSV(a.otherSoftware),
+        escapeCSV(a.processor),
+        escapeCSV(a.ramSize),
+        escapeCSV(a.storage),
+        escapeCSV(a.monitorDetails),
+        escapeCSV(a.monitorSerialNo),
+        escapeCSV(a.dataBackup),
+        escapeCSV(a.accessories),
+        escapeCSV(a.remarks),
         escapeCSV(a.status),
       ].join(','));
     });
 
-    res.setHeader('Content-Type', 'text/csv');
+    res.setHeader('Content-Type', 'text/csv; charset=utf-8');
     res.setHeader('Content-Disposition', 'attachment; filename="Company_Asset_Master.csv"');
     res.status(200).send(rows.join('\r\n'));
   } catch (error) {
@@ -1545,10 +1747,10 @@ export const allocateAssets = async (req, res) => {
     if (employeeId) {
       targetEmployee = await Employee.findOne({
         $or: [
-          { _id: employeeId.toString().match(/^[0-9a-fA-F]{24}$/) ? employeeId : null },
-          { employeeId: employeeId },
-          { email: employeeId }
-        ].filter(Boolean)
+          { _id: String(employeeId) },
+          { employeeId: String(employeeId) },
+          { email: String(employeeId).toLowerCase() },
+        ],
       });
     }
 

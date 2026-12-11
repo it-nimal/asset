@@ -1,6 +1,6 @@
 import React from 'react';
 
-export default function AppLayout({ sidebar, header, children, mobileNavOpen, setMobileNavOpen }) {
+export default function AppLayout({ sidebar, header, children, sidebarOpen = true, mobileNavOpen, setMobileNavOpen }) {
   return (
     <div
       className="app-main-layout"
@@ -11,8 +11,8 @@ export default function AppLayout({ sidebar, header, children, mobileNavOpen, se
         color: 'var(--text-primary)',
       }}
     >
-      {/* Sidebar container with mobile drawer support */}
-      <div className={`sidebar-wrapper ${mobileNavOpen ? 'mobile-open' : ''}`}>
+      {/* Sidebar container with desktop collapse & mobile drawer support */}
+      <div className={`sidebar-wrapper ${sidebarOpen ? '' : 'sidebar-collapsed'} ${mobileNavOpen ? 'mobile-open' : ''}`}>
         {sidebar}
       </div>
 

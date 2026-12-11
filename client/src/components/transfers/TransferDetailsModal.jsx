@@ -112,11 +112,11 @@ export default function TransferDetailsModal({
 
   return (
     <>
-      <div className="modal-overlay" onClick={onClose} style={{ zIndex: 90 }}>
+      <div className="modal-overlay" onClick={onClose}>
         <div
           className="modal-content"
           onClick={(e) => e.stopPropagation()}
-          style={{ maxWidth: '780px', width: '95vw', maxHeight: '92vh', overflowY: 'auto' }}
+          style={{ maxWidth: '780px', width: '95vw', maxHeight: '92vh' }}
         >
           {/* Modal Header */}
           <div className="modal-header">

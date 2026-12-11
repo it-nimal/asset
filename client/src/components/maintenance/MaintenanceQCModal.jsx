@@ -32,7 +32,7 @@ export default function MaintenanceQCModal({ isOpen, onClose, ticket, onSuccess 
   };
 
   return (
-    <div className="modal-overlay" onClick={onClose} style={{ zIndex: 110 }}>
+    <div className="modal-overlay" onClick={onClose} style={{ zIndex: 1200 }}>
       <div
         className="modal-content"
         onClick={(e) => e.stopPropagation()}

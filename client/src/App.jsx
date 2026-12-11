@@ -56,6 +56,19 @@ function ITAMApp() {
   const [activePage, setActivePageState] = useState(getInitialActivePage);
   const [globalSearch, setGlobalSearch] = useState('');
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
+  const [sidebarOpen, setSidebarOpen] = useState(() => {
+    if (typeof window === 'undefined') return true;
+    const saved = localStorage.getItem('itam_sidebar_open');
+    return saved === null ? true : saved === 'true';
+  });
+
+  const toggleSidebar = useCallback(() => {
+    setSidebarOpen((prev) => {
+      const next = !prev;
+      if (typeof window !== 'undefined') localStorage.setItem('itam_sidebar_open', String(next));
+      return next;
+    });
+  }, []);
 
   const setActivePage = useCallback((page) => {
     setActivePageState(page);
@@ -239,6 +252,19 @@ function ITAMApp() {
       const cat = a.deviceType || 'Other';
       map[cat] = (map[cat] || 0) + 1;
 
+      // Server fleet count (includes dedicated servers & IT Server department machines)
+      const isServer =
+        (a.category || '').toLowerCase().includes('server') ||
+        (a.department || '').toLowerCase().includes('server') ||
+        (a.hostName || '').toLowerCase().includes('server') ||
+        (a.userName || '').toLowerCase().includes('server') ||
+        ['Server', 'Rack Server', 'Tower Server', 'Blade Server', 'Storage Server', 'Storage Server / NAS'].some((t) =>
+          (a.deviceType || '').toLowerCase().includes(t.toLowerCase())
+        );
+      if (isServer) {
+        map['ServerTotal'] = (map['ServerTotal'] || 0) + 1;
+      }
+
       // CCTV fleet count
       const isCctv =
         (a.category || '').toLowerCase().includes('cctv') ||
@@ -287,6 +313,25 @@ function ITAMApp() {
     return map;
   }, [assets]);
 
+  const refreshAssetsAndStats = useCallback(async () => {
+    try {
+      const [assetsRes, statsRes] = await Promise.allSettled([
+        api.getAssets(),
+        api.getStatsSummary(),
+      ]);
+      if (assetsRes.status === 'fulfilled') {
+        const val = assetsRes.value;
+        setAssets(Array.isArray(val) ? val : val?.data || []);
+      }
+      if (statsRes.status === 'fulfilled') {
+        const val = statsRes.value;
+        setStats(val?.data || val);
+      }
+    } catch (err) {
+      console.warn('Asset refresh error:', err);
+    }
+  }, []);
+
   // Immediate state update when any asset is modified, assigned, transferred, or returned
   const handleAssetUpdated = (updatedAsset) => {
     if (Array.isArray(updatedAsset)) {
@@ -300,7 +345,7 @@ function ITAMApp() {
         setSelectedAssetForDetails((prev) => ({ ...prev, ...updatedAsset }));
       }
     }
-    loadData();
+    refreshAssetsAndStats();
   };
 
   // Asset deletion handler
@@ -365,6 +410,10 @@ function ITAMApp() {
       countsByCategory={countsByCategory}
       employeesCount={employees.length}
       onCloseMobile={() => setMobileNavOpen(false)}
+      onCloseSidebar={() => {
+        setSidebarOpen(false);
+        if (typeof window !== 'undefined') localStorage.setItem('itam_sidebar_open', 'false');
+      }}
       onOpenBulkInward={() => setShowBulkImportModal(true)}
     />
   );
@@ -379,6 +428,8 @@ function ITAMApp() {
       onOpenBulkInward={() => setShowBulkImportModal(true)}
       notifications={notifications}
       dbConnected={dbConnected}
+      sidebarOpen={sidebarOpen}
+      onToggleSidebar={toggleSidebar}
       onToggleMobile={() => setMobileNavOpen((prev) => !prev)}
       assets={assets}
       employees={employees}
@@ -878,6 +929,7 @@ function ITAMApp() {
       <AppLayout
         sidebar={sidebar}
         header={header}
+        sidebarOpen={sidebarOpen}
         mobileNavOpen={mobileNavOpen}
         setMobileNavOpen={setMobileNavOpen}
       >
@@ -1021,7 +1073,7 @@ function ITAMApp() {
                     await api.deleteAsset(assetToDelete._id);
                     toast.success('Asset record permanently removed', 'Asset Deleted');
                     setAssetToDelete(null);
-                    loadData();
+                    refreshAssetsAndStats();
                   } catch (err) {
                     toast.error(err.message, 'Delete Failed');
                   }

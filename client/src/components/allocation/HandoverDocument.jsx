@@ -21,7 +21,7 @@ export default function HandoverDocument({
     : new Date().toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' });
 
   return (
-    <div className="modal-overlay handover-modal-overlay" onClick={onClose} style={{ zIndex: 100 }}>
+    <div className="modal-overlay handover-modal-overlay" onClick={onClose} style={{ zIndex: 1200 }}>
       <style>{`
         @media print {
           @page {

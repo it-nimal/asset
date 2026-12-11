@@ -3808,49 +3808,27 @@ export default function Addasset({
 
       {/* REVIEW & CONFIRMATION MODAL */}
       {showReviewModal && (
-        <div
-          style={{
-            position: 'fixed',
-            top: 0,
-            left: 0,
-            right: 0,
-            bottom: 0,
-            backgroundColor: 'rgba(0, 0, 0, 0.75)',
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'center',
-            zIndex: 9999,
-            padding: '1rem',
-          }}
-        >
+        <div className="modal-overlay" onClick={() => setShowReviewModal(false)}>
           <div
-            className="card"
-            style={{
-              maxWidth: '650px',
-              width: '100%',
-              maxHeight: '90vh',
-              overflowY: 'auto',
-              padding: '1.5rem',
-              borderRadius: 'var(--radius-lg)',
-              border: '1px solid var(--border-default)',
-              backgroundColor: 'var(--bg-surface)',
-            }}
+            className="modal-content"
+            onClick={(e) => e.stopPropagation()}
+            style={{ maxWidth: '660px' }}
           >
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', borderBottom: '1px solid var(--border-subtle)', paddingBottom: '0.75rem', marginBottom: '1rem' }}>
+            <div className="modal-header">
               <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
                 <ShieldCheck size={18} color="var(--primary)" />
-                <h3 style={{ fontSize: '1.1rem', fontWeight: 800, margin: 0 }}>Review Asset Inward Details</h3>
+                <h3 style={{ fontSize: '1.08rem', fontWeight: 800, margin: 0 }}>Review Asset Inward Details</h3>
               </div>
               <button
                 type="button"
                 onClick={() => setShowReviewModal(false)}
-                className="btn btn-ghost btn-icon btn-sm"
+                className="btn btn-ghost btn-icon btn-xs"
               >
                 <X size={18} />
               </button>
             </div>
 
-            <div style={{ display: 'flex', flexDirection: 'column', gap: '0.75rem', fontSize: '0.82rem' }}>
+            <div className="modal-body" style={{ display: 'flex', flexDirection: 'column', gap: '0.75rem', fontSize: '0.82rem' }}>
               <div style={{ padding: '0.75rem', backgroundColor: 'var(--bg-surface-raised)', borderRadius: '6px' }}>
                 <strong style={{ color: '#818cf8', display: 'block', marginBottom: '0.25rem' }}>1. Hardware Identification</strong>
                 <div><strong>Inward Quantity:</strong> <span style={{ color: '#38bdf8', fontWeight: 700 }}>{formData.quantity} Nos</span> {Number(formData.quantity) > 1 ? `(${calculateNextAssetTag(0)} to ${calculateNextAssetTag(Number(formData.quantity) - 1)})` : ''}</div>
@@ -3928,7 +3906,7 @@ export default function Addasset({
               </div>
             </div>
 
-            <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '0.75rem', marginTop: '1.25rem', paddingTop: '0.75rem', borderTop: '1px solid var(--border-subtle)' }}>
+            <div className="modal-footer">
               <button
                 type="button"
                 onClick={() => setShowReviewModal(false)}

@@ -124,6 +124,14 @@ export default function InventoryView({
         const cat = asset.category || asset.deviceType || '';
         if (selectedCategory === 'Power / UPS') {
           if (!cat.includes('Power') && !cat.includes('UPS')) return false;
+        } else if (selectedCategory === 'Server') {
+          const isSrv =
+            cat.toLowerCase().includes('server') ||
+            (asset.deviceType || '').toLowerCase().includes('server') ||
+            (asset.department || '').toLowerCase().includes('server') ||
+            (asset.hostName || '').toLowerCase().includes('server') ||
+            (asset.userName || '').toLowerCase().includes('server');
+          if (!isSrv) return false;
         } else if (!cat.toLowerCase().includes(selectedCategory.toLowerCase())) {
           return false;
         }

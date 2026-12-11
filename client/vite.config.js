@@ -4,6 +4,19 @@ import react from '@vitejs/plugin-react';
 // https://vitejs.dev/config/
 export default defineConfig({
   plugins: [react()],
+  build: {
+    rollupOptions: {
+      output: {
+        manualChunks: {
+          'react-vendor': ['react', 'react-dom'],
+          icons: ['lucide-react'],
+          xlsx: ['xlsx'],
+          pdfjs: ['pdfjs-dist'],
+          barcodes: ['jsbarcode', 'qrcode'],
+        },
+      },
+    },
+  },
   server: {
     host: '0.0.0.0',
     // Updated dev server port to avoid conflict with backend

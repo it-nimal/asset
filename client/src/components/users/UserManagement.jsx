@@ -799,7 +799,7 @@ export default function UserManagement() {
 
       {/* CREATE USER MODAL */}
       {showCreateModal && (
-        <div className="modal-backdrop" onClick={() => setShowCreateModal(false)}>
+        <div className="modal-overlay" onClick={() => setShowCreateModal(false)}>
           <div className="modal-content" style={{ maxWidth: '480px' }} onClick={(e) => e.stopPropagation()}>
             <div className="modal-header">
               <h2 style={{ fontSize: '1.15rem', fontWeight: 800, color: 'var(--text-primary)', margin: 0 }}>
@@ -890,7 +890,7 @@ export default function UserManagement() {
 
       {/* EDIT USER MODAL */}
       {editingUser && (
-        <div className="modal-backdrop" onClick={() => setEditingUser(null)}>
+        <div className="modal-overlay" onClick={() => setEditingUser(null)}>
           <div className="modal-content" style={{ maxWidth: '480px' }} onClick={(e) => e.stopPropagation()}>
             <div className="modal-header">
               <h2 style={{ fontSize: '1.15rem', fontWeight: 800, color: 'var(--text-primary)', margin: 0 }}>
@@ -978,7 +978,7 @@ export default function UserManagement() {
 
       {/* RESET PASSWORD MODAL */}
       {selectedUserForResetPassword && (
-        <div className="modal-backdrop" onClick={() => setSelectedUserForResetPassword(null)}>
+        <div className="modal-overlay" onClick={() => setSelectedUserForResetPassword(null)}>
           <div className="modal-content" style={{ maxWidth: '420px' }} onClick={(e) => e.stopPropagation()}>
             <div className="modal-header">
               <h3 style={{ fontSize: '1.05rem', fontWeight: 700, margin: 0 }}>
@@ -1020,7 +1020,7 @@ export default function UserManagement() {
 
       {/* DELETE CONFIRMATION MODAL */}
       {deletingUser && (
-        <div className="modal-backdrop" onClick={() => setDeletingUser(null)}>
+        <div className="modal-overlay" onClick={() => setDeletingUser(null)}>
           <div className="modal-content" style={{ maxWidth: '420px' }} onClick={(e) => e.stopPropagation()}>
             <div className="modal-header">
               <h3 style={{ fontSize: '1.05rem', fontWeight: 700, color: '#ef4444', margin: 0 }}>

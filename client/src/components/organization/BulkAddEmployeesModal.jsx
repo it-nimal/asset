@@ -140,23 +140,44 @@ export default function BulkAddEmployeesModal({
     if (!Array.isArray(rawRows) || rawRows.length === 0) return [];
 
     const normalized = [];
+    const usedBatchIds = new Set(
+      employees.map((e) => String(e.employeeId || '').trim().toLowerCase()).filter(Boolean)
+    );
+    let nextSeqOffset = existingParsedCount;
 
-    rawRows.forEach((row, idx) => {
+    const allocateNextUniqueId = () => {
+      let candidate = getNextSequentialId(nextSeqOffset++);
+      while (usedBatchIds.has(candidate.toLowerCase())) {
+        candidate = getNextSequentialId(nextSeqOffset++);
+      }
+      usedBatchIds.add(candidate.toLowerCase());
+      return candidate;
+    };
+
+    rawRows.forEach((row) => {
       if (!row || typeof row !== 'object') return;
 
-      // Extract all keys and their lowercase equivalents
       const keys = Object.keys(row);
       if (keys.length === 0) return;
 
-      // Check if row has any non-empty value
       const hasAnyValue = keys.some((k) => {
         const val = row[k];
         return val !== null && val !== undefined && String(val).trim().length > 0;
       });
       if (!hasAnyValue) return;
 
-      const getVal = (patterns) => {
+      const getVal = (patterns, { exactOnlyPatterns = [] } = {}) => {
+        // 1. Exact normalized match first
         for (const p of patterns) {
+          const matchKey = keys.find((k) => k.toLowerCase().replace(/[^a-z0-9]/g, '') === p);
+          if (matchKey && row[matchKey] !== undefined && row[matchKey] !== null) {
+            const v = String(row[matchKey]).trim();
+            if (v) return v;
+          }
+        }
+        // 2. Substring fallback (skipping overly broad tokens like 'name' or 'user')
+        for (const p of patterns) {
+          if (exactOnlyPatterns.includes(p)) continue;
           const matchKey = keys.find((k) => k.toLowerCase().replace(/[^a-z0-9]/g, '').includes(p));
           if (matchKey && row[matchKey] !== undefined && row[matchKey] !== null) {
             const v = String(row[matchKey]).trim();
@@ -167,7 +188,10 @@ export default function BulkAddEmployeesModal({
       };
 
       // 1. Employee Name (Required)
-      let name = getVal(['fullname', 'name', 'employeename', 'staffname', 'empname', 'custodian', 'username']);
+      let name = getVal(
+        ['fullname', 'employeename', 'staffname', 'empname', 'name', 'custodian', 'username'],
+        { exactOnlyPatterns: ['name', 'username'] }
+      );
       if (!name) {
         // Fallback: check 2nd or 1st column if unlabelled
         const firstCol = row[keys[0]] ? String(row[keys[0]]).trim() : '';
@@ -179,7 +203,6 @@ export default function BulkAddEmployeesModal({
         }
       }
 
-      // If still no valid name, ignore this row (might be an empty or comment row)
       if (!name) return;
 
       // 2. Employee ID (Optional, auto-generated if missing)
@@ -198,40 +221,44 @@ export default function BulkAddEmployeesModal({
       const isBlankOrNA =
         !employeeId || ['n/a', 'na', 'none', '-', 'null', 'nil'].includes(employeeId.toLowerCase());
       if (isBlankOrNA) {
-        employeeId = getNextSequentialId(existingParsedCount + normalized.length);
+        employeeId = allocateNextUniqueId();
+      } else {
+        usedBatchIds.add(employeeId.trim().toLowerCase());
       }
 
       // 3. SAP ID (Optional)
       const sapId = getVal(['sapid', 'sapuserid', 'sapcustodian', 'sapcode', 'sap']);
 
       // 4. Email Address (skip if blank, keep 'N/A' if explicitly N/A)
-      const email = normalizeOptionalContact(getVal(['email', 'mail', 'emailaddress', 'corporateemail', 'mailid', 'mailids']));
+      const email = normalizeOptionalContact(
+        getVal(['emailaddress', 'corporateemail', 'email', 'mailid', 'mailids', 'mail'])
+      );
 
       // 5. Department
-      let department = getVal(['dept', 'department', 'division', 'unit']);
+      let department = getVal(['department', 'dept', 'division', 'unit']);
       if (!department) {
         department = 'General';
       }
 
       // 6. Location / Plant
-      let location = getVal(['plant', 'loc', 'plantlocation', 'site', 'facility', 'branch']);
+      let location = getVal(['plantlocation', 'plant', 'location', 'site', 'facility', 'branch', 'loc']);
       if (!location) {
         location = 'Vitromed';
       }
 
       // 7. Designation / Role
-      let designation = getVal(['desig', 'designation', 'jobtitle', 'title', 'role', 'position']);
+      let designation = getVal(['designation', 'desig', 'jobtitle', 'title', 'role', 'position']);
       if (!designation) {
         designation = 'Staff Associate';
       }
 
       // 8. Phone / Mobile (skip if blank, keep 'N/A' if explicitly N/A)
       const phone = normalizeOptionalContact(
-        getVal(['phone', 'mobile', 'mobno', 'contact', 'cell', 'phonenumber', 'mobileno', 'officialnumber', 'contactnumber'])
+        getVal(['phone', 'phonenumber', 'mobile', 'mobileno', 'mobno', 'contact', 'contactnumber', 'officialnumber', 'cell'])
       );
 
       // 9. Status
-      let rawStatus = getVal(['status', 'state', 'empstatus']) || '';
+      let rawStatus = getVal(['status', 'empstatus', 'state']) || '';
       let status = 'Active';
       const sLower = rawStatus.toLowerCase();
       if (sLower.includes('left') || sLower.includes('exit') || sLower.includes('inactive') || sLower.includes('terminated')) {
@@ -265,7 +292,70 @@ export default function BulkAddEmployeesModal({
     if (!workbook || !sheetName) return [];
     const worksheet = workbook.Sheets[sheetName];
     if (!worksheet) return [];
-    return XLSX.utils.sheet_to_json(worksheet, { defval: '' });
+
+    const rawAoa = XLSX.utils.sheet_to_json(worksheet, { header: 1, defval: '', raw: false });
+    if (!Array.isArray(rawAoa) || rawAoa.length === 0) return [];
+
+    const headerKeywords = [
+      'employee',
+      'emp',
+      'name',
+      'fullname',
+      'email',
+      'mail',
+      'department',
+      'dept',
+      'plant',
+      'location',
+      'designation',
+      'phone',
+      'mobile',
+      'sap',
+      'status',
+    ];
+
+    let headerRowIdx = -1;
+    let bestMatchCount = 0;
+    for (let r = 0; r < Math.min(rawAoa.length, 15); r++) {
+      const row = rawAoa[r];
+      if (!Array.isArray(row)) continue;
+      const matchCount = row.filter((c) => {
+        if (!c) return false;
+        const s = String(c).toLowerCase().replace(/[^a-z0-9]/g, '');
+        return s.length > 0 && headerKeywords.some((kw) => s.includes(kw));
+      }).length;
+      if (matchCount >= 2 && matchCount > bestMatchCount) {
+        bestMatchCount = matchCount;
+        headerRowIdx = r;
+      }
+    }
+
+    if (headerRowIdx === -1) {
+      return XLSX.utils.sheet_to_json(worksheet, { defval: '', raw: false });
+    }
+
+    const headerCounts = {};
+    const headers = rawAoa[headerRowIdx].map((h, colIdx) => {
+      const raw = String(h || '').trim();
+      if (!raw) return `Column_${colIdx + 1}`;
+      const norm = raw.toLowerCase().replace(/[^a-z0-9]/g, '');
+      headerCounts[norm] = (headerCounts[norm] || 0) + 1;
+      return headerCounts[norm] === 1 ? raw : `${raw}_${headerCounts[norm] - 1}`;
+    });
+
+    const dataRows = [];
+    for (let r = headerRowIdx + 1; r < rawAoa.length; r++) {
+      const row = rawAoa[r];
+      if (!Array.isArray(row)) continue;
+      const hasContent = row.some((c) => c !== '' && c !== null && c !== undefined && String(c).trim() !== '');
+      if (!hasContent) continue;
+      const obj = {};
+      headers.forEach((h, colIdx) => {
+        if (h) obj[h] = row[colIdx] !== undefined && row[colIdx] !== null ? String(row[colIdx]).trim() : '';
+      });
+      dataRows.push(obj);
+    }
+    return dataRows;
   };
 
   // ----------------- EXCEL & CSV FILE PROCESSOR -----------------
@@ -655,26 +745,26 @@ export default function BulkAddEmployeesModal({
                 style={{
                   padding: '1.25rem',
                   borderRadius: 'var(--radius-md)',
-                  backgroundColor: 'rgba(16, 185, 129, 0.08)',
-                  border: '1px solid rgba(16, 185, 129, 0.25)',
+                  backgroundColor: 'var(--status-available-bg)',
+                  border: '1px solid var(--status-available-border)',
                   display: 'flex',
                   alignItems: 'center',
                   gap: '1rem',
                 }}
               >
-                <CheckCircle2 size={34} color="#10b981" />
+                <CheckCircle2 size={34} color="var(--status-available-accent)" />
                 <div>
-                  <h4 style={{ margin: 0, fontSize: '1.1rem', fontWeight: 700, color: '#34d399' }}>
+                  <h4 style={{ margin: 0, fontSize: '1.1rem', fontWeight: 700, color: 'var(--status-available-text)' }}>
                     Bulk User Import Completed!
                   </h4>
                   <p style={{ margin: '4px 0 0', fontSize: '0.84rem', color: 'var(--text-secondary)' }}>
                     Processed records:{' '}
-                    <strong style={{ color: '#34d399' }}>{importResult.created?.length || 0}</strong> created,{' '}
-                    <strong style={{ color: '#60a5fa' }}>{importResult.updated?.length || 0}</strong> updated,{' '}
-                    <strong style={{ color: '#fbbf24' }}>{importResult.skipped?.length || 0}</strong> skipped
+                    <strong style={{ color: 'var(--status-available-text)' }}>{importResult.created?.length || 0}</strong> created,{' '}
+                    <strong style={{ color: 'var(--status-assigned-text)' }}>{importResult.updated?.length || 0}</strong> updated,{' '}
+                    <strong style={{ color: 'var(--status-pending-text)' }}>{importResult.skipped?.length || 0}</strong> skipped
                     {(importResult.errors?.length || 0) > 0 && (
                       <>
-                        , <strong style={{ color: '#f87171' }}>{importResult.errors.length}</strong> errors
+                        , <strong style={{ color: 'var(--status-lost-text)' }}>{importResult.errors.length}</strong> errors
                       </>
                     )}
                     .
@@ -683,8 +773,8 @@ export default function BulkAddEmployeesModal({
               </div>
 
               {importResult.errors?.length > 0 && (
-                <div className="card" style={{ padding: '1rem', borderColor: 'rgba(239, 68, 68, 0.35)' }}>
-                  <div style={{ fontSize: '0.82rem', fontWeight: 700, color: '#f87171', marginBottom: '0.5rem' }}>
+                <div className="card" style={{ padding: '1rem', borderColor: 'var(--status-lost-border)', backgroundColor: 'var(--status-lost-bg)' }}>
+                  <div style={{ fontSize: '0.82rem', fontWeight: 700, color: 'var(--status-lost-text)', marginBottom: '0.5rem' }}>
                     Errors ({importResult.errors.length})
                   </div>
                   <div
@@ -703,15 +793,15 @@ export default function BulkAddEmployeesModal({
                           fontSize: '0.75rem',
                           padding: '0.4rem 0.6rem',
                           borderRadius: 'var(--radius-xs)',
-                          backgroundColor: 'rgba(239, 68, 68, 0.06)',
+                          backgroundColor: 'var(--bg-surface)',
                           display: 'flex',
                           justifyContent: 'space-between',
                           gap: '0.75rem',
-                          border: '1px solid rgba(239, 68, 68, 0.2)',
+                          border: '1px solid var(--status-lost-border)',
                         }}
                       >
-                        <span style={{ fontWeight: 600 }}>Row {errItem.row}</span>
-                        <span style={{ color: '#fca5a5' }}>{errItem.message}</span>
+                        <span style={{ fontWeight: 600, color: 'var(--text-primary)' }}>Row {errItem.row}</span>
+                        <span style={{ color: 'var(--status-lost-text)' }}>{errItem.message}</span>
                       </div>
                     ))}
                   </div>
@@ -720,7 +810,7 @@ export default function BulkAddEmployeesModal({
 
               {importResult.skipped?.length > 0 && (
                 <div className="card" style={{ padding: '1rem' }}>
-                  <div style={{ fontSize: '0.82rem', fontWeight: 700, color: '#fbbf24', marginBottom: '0.5rem' }}>
+                  <div style={{ fontSize: '0.82rem', fontWeight: 700, color: 'var(--status-pending-text)', marginBottom: '0.5rem' }}>
                     Skipped Records ({importResult.skipped.length})
                   </div>
                   <div
@@ -739,16 +829,16 @@ export default function BulkAddEmployeesModal({
                           fontSize: '0.75rem',
                           padding: '0.4rem 0.6rem',
                           borderRadius: 'var(--radius-xs)',
-                          backgroundColor: 'rgba(255, 255, 255, 0.02)',
+                          backgroundColor: 'var(--bg-surface-raised)',
                           display: 'flex',
                           justifyContent: 'space-between',
                           border: '1px solid var(--border-subtle)',
                         }}
                       >
-                        <span style={{ fontWeight: 600 }}>
+                        <span style={{ fontWeight: 600, color: 'var(--text-primary)' }}>
                           {s.name} ({s.employeeId})
                         </span>
-                        <span style={{ color: 'var(--text-faint)' }}>{s.reason}</span>
+                        <span style={{ color: 'var(--text-muted)' }}>{s.reason}</span>
                       </div>
                     ))}
                   </div>
@@ -861,8 +951,8 @@ export default function BulkAddEmployeesModal({
                       justifyContent: 'space-between',
                       padding: '0.85rem 1.15rem',
                       borderRadius: 'var(--radius-md)',
-                      backgroundColor: 'rgba(56, 189, 248, 0.05)',
-                      border: '1px solid rgba(56, 189, 248, 0.2)',
+                      backgroundColor: 'var(--status-assigned-bg)',
+                      border: '1px solid var(--status-assigned-border)',
                       gap: '0.75rem',
                     }}
                   >
@@ -872,8 +962,9 @@ export default function BulkAddEmployeesModal({
                           width: '32px',
                           height: '32px',
                           borderRadius: 'var(--radius-sm)',
-                          backgroundColor: 'rgba(16, 185, 129, 0.15)',
-                          color: '#10b981',
+                          backgroundColor: 'var(--status-available-bg)',
+                          border: '1px solid var(--status-available-border)',
+                          color: 'var(--status-available-text)',
                           display: 'flex',
                           alignItems: 'center',
                           justifyContent: 'center',
@@ -900,9 +991,9 @@ export default function BulkAddEmployeesModal({
                           display: 'flex',
                           alignItems: 'center',
                           gap: '0.35rem',
-                          color: '#10b981',
-                          borderColor: 'rgba(16, 185, 129, 0.4)',
-                          backgroundColor: 'rgba(16, 185, 129, 0.08)',
+                          color: 'var(--status-available-text)',
+                          borderColor: 'var(--status-available-border)',
+                          backgroundColor: 'var(--status-available-bg)',
                           fontWeight: 600,
                         }}
                         title="Download standard Excel workbook template with sample rows and guidelines"
@@ -919,8 +1010,9 @@ export default function BulkAddEmployeesModal({
                           display: 'flex',
                           alignItems: 'center',
                           gap: '0.35rem',
-                          color: 'var(--text-muted)',
-                          borderColor: 'var(--border-subtle)',
+                          color: 'var(--text-secondary)',
+                          borderColor: 'var(--border-default)',
+                          backgroundColor: 'var(--bg-surface)',
                         }}
                         title="Download CSV format template"
                       >
@@ -933,15 +1025,15 @@ export default function BulkAddEmployeesModal({
                   {/* Drag and Drop Zone / File Card */}
                   <div
                     style={{
-                      border: `2px dashed ${dragActive ? 'var(--primary)' : fileName ? 'rgba(16, 185, 129, 0.4)' : 'var(--border-default)'}`,
+                      border: `2px dashed ${dragActive ? 'var(--primary)' : fileName ? 'var(--status-available-accent)' : 'var(--border-strong)'}`,
                       borderRadius: 'var(--radius-lg)',
                       padding: fileName ? '1.25rem 1.5rem' : '2.25rem 1.5rem',
                       textAlign: 'center',
                       backgroundColor: dragActive
-                        ? 'rgba(56, 189, 248, 0.06)'
+                        ? 'var(--primary-light)'
                         : fileName
-                        ? 'rgba(16, 185, 129, 0.03)'
-                        : 'rgba(255, 255, 255, 0.01)',
+                        ? 'var(--status-available-bg)'
+                        : 'var(--bg-surface-raised)',
                       transition: 'all 0.2s ease',
                     }}
                     onDragEnter={handleDrag}
@@ -967,8 +1059,9 @@ export default function BulkAddEmployeesModal({
                             width: '52px',
                             height: '52px',
                             borderRadius: 'var(--radius-full)',
-                            backgroundColor: 'rgba(56, 189, 248, 0.12)',
-                            color: '#38bdf8',
+                            backgroundColor: 'var(--status-assigned-bg)',
+                            border: '1px solid var(--status-assigned-border)',
+                            color: 'var(--status-assigned-text)',
                             display: 'flex',
                             alignItems: 'center',
                             justifyContent: 'center',
@@ -1000,8 +1093,9 @@ export default function BulkAddEmployeesModal({
                               width: '46px',
                               height: '46px',
                               borderRadius: '10px',
-                              backgroundColor: 'rgba(16, 185, 129, 0.15)',
-                              color: '#10b981',
+                              backgroundColor: 'var(--bg-surface)',
+                              border: '1px solid var(--status-available-border)',
+                              color: 'var(--status-available-text)',
                               display: 'flex',
                               alignItems: 'center',
                               justifyContent: 'center',
@@ -1014,9 +1108,9 @@ export default function BulkAddEmployeesModal({
                               {fileName}
                             </div>
                             <div style={{ fontSize: '0.75rem', color: 'var(--text-muted)', marginTop: '0.2rem' }}>
-                              <span>Sheet: <strong>{currentSheet || 'Default'}</strong></span>
+                              <span>Sheet: <strong style={{ color: 'var(--text-primary)' }}>{currentSheet || 'Default'}</strong></span>
                               <span> • </span>
-                              <span style={{ color: '#34d399', fontWeight: 600 }}>{parsedRows.length} employee rows parsed</span>
+                              <span style={{ color: 'var(--status-available-text)', fontWeight: 700 }}>{parsedRows.length} employee rows parsed</span>
                             </div>
                           </div>
                         </div>
@@ -1040,7 +1134,7 @@ export default function BulkAddEmployeesModal({
                               if (fileInputRef.current) fileInputRef.current.value = '';
                             }}
                             className="btn btn-ghost btn-xs"
-                            style={{ color: '#f87171', display: 'flex', alignItems: 'center', gap: '0.35rem' }}
+                            style={{ color: 'var(--status-lost-text)', display: 'flex', alignItems: 'center', gap: '0.35rem' }}
                           >
                             <Trash2 size={12} /> Remove
                           </button>
@@ -1371,7 +1465,7 @@ export default function BulkAddEmployeesModal({
                       type="button"
                       onClick={() => setParsedRows([])}
                       className="btn btn-ghost btn-xs"
-                      style={{ color: '#f87171' }}
+                      style={{ color: 'var(--status-lost-text)' }}
                     >
                       Clear Parsed List
                     </button>
@@ -1414,7 +1508,7 @@ export default function BulkAddEmployeesModal({
                               style={{
                                 padding: '0.45rem 0.75rem',
                                 fontFamily: 'var(--font-mono)',
-                                color: '#38bdf8',
+                                color: 'var(--primary)',
                                 fontWeight: 600,
                               }}
                             >
@@ -1424,7 +1518,7 @@ export default function BulkAddEmployeesModal({
                               style={{
                                 padding: '0.45rem 0.75rem',
                                 fontFamily: 'var(--font-mono)',
-                                color: r.sapId ? '#fbbf24' : 'var(--text-faint)',
+                                color: r.sapId ? 'var(--status-pending-text)' : 'var(--text-faint)',
                               }}
                             >
                               {r.sapId || '—'}
@@ -1438,9 +1532,11 @@ export default function BulkAddEmployeesModal({
                             <td style={{ padding: '0.45rem 0.75rem' }}>
                               <span
                                 style={{
-                                  padding: '0.1rem 0.4rem',
+                                  padding: '0.1rem 0.45rem',
                                   borderRadius: 'var(--radius-xs)',
-                                  backgroundColor: 'rgba(255, 255, 255, 0.05)',
+                                  backgroundColor: 'var(--bg-surface-elevated)',
+                                  color: 'var(--text-secondary)',
+                                  border: '1px solid var(--border-subtle)',
                                 }}
                               >
                                 {r.department}
@@ -1480,8 +1576,8 @@ export default function BulkAddEmployeesModal({
                   marginTop: '1.25rem',
                   padding: '0.75rem 1rem',
                   borderRadius: 'var(--radius-md)',
-                  backgroundColor: 'rgba(255, 255, 255, 0.02)',
-                  border: '1px solid var(--border-subtle)',
+                  backgroundColor: 'var(--bg-surface-raised)',
+                  border: '1px solid var(--border-default)',
                   display: 'flex',
                   alignItems: 'center',
                   justifyContent: 'space-between',
