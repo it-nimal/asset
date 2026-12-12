@@ -203,21 +203,21 @@ export default function WarrantyView({
 
   const getBadgeForStatus = (info) => {
     if (info.status === 'expired') {
-      return { bg: 'rgba(239, 68, 68, 0.12)', color: '#ef4444', border: '#ef4444' };
+      return { bg: 'var(--status-lost-bg)', color: 'var(--status-lost-text)', border: 'var(--status-lost-border)' };
     }
     if (info.status === '30d') {
-      return { bg: 'rgba(239, 68, 68, 0.14)', color: '#f87171', border: '#f87171' };
+      return { bg: 'var(--status-warning-bg)', color: 'var(--status-warning-text)', border: 'var(--status-warning-border)' };
     }
     if (info.status === '60d') {
-      return { bg: 'rgba(245, 158, 11, 0.14)', color: '#fbbf24', border: '#fbbf24' };
+      return { bg: 'var(--status-pending-bg)', color: 'var(--status-pending-text)', border: 'var(--status-pending-border)' };
     }
     if (info.status === '90d') {
-      return { bg: 'rgba(56, 189, 248, 0.14)', color: '#38bdf8', border: '#38bdf8' };
+      return { bg: 'var(--status-assigned-bg)', color: 'var(--status-assigned-text)', border: 'var(--status-assigned-border)' };
     }
     if (info.status === 'active') {
-      return { bg: 'rgba(16, 185, 129, 0.12)', color: '#34d399', border: '#34d399' };
+      return { bg: 'var(--status-available-bg)', color: 'var(--status-available-text)', border: 'var(--status-available-border)' };
     }
-    return { bg: 'rgba(148, 163, 184, 0.1)', color: '#94a3b8', border: '#64748b' };
+    return { bg: 'var(--status-retired-bg)', color: 'var(--status-retired-text)', border: 'var(--status-retired-border)' };
   };
 
   return (
@@ -263,12 +263,12 @@ export default function WarrantyView({
         }}
       >
         {[
-          { id: 'all', label: 'Under Warranty', count: metrics.totalRecorded, color: '#38bdf8', icon: ShieldCheck },
-          { id: '30d', label: 'Expiring in ≤ 30 Days', count: metrics.in30, color: '#ef4444', icon: ShieldAlert },
-          { id: '60d', label: 'Expiring in 31-60 Days', count: metrics.in60, color: '#f59e0b', icon: Clock },
-          { id: '90d', label: 'Expiring in 61-90 Days', count: metrics.in90, color: '#38bdf8', icon: Calendar },
-          { id: 'active', label: 'Active (> 90 Days)', count: metrics.active, color: '#34d399', icon: CheckCircle2 },
-          { id: 'expired', label: 'Expired Warranties', count: metrics.expired, color: '#94a3b8', icon: XCircle },
+          { id: 'all', label: 'Under Warranty', count: metrics.totalRecorded, color: 'var(--primary)', icon: ShieldCheck },
+          { id: '30d', label: 'Expiring in ≤ 30 Days', count: metrics.in30, color: 'var(--status-lost-text)', icon: ShieldAlert },
+          { id: '60d', label: 'Expiring in 31-60 Days', count: metrics.in60, color: 'var(--status-pending-text)', icon: Clock },
+          { id: '90d', label: 'Expiring in 61-90 Days', count: metrics.in90, color: 'var(--status-assigned-text)', icon: Calendar },
+          { id: 'active', label: 'Active (> 90 Days)', count: metrics.active, color: 'var(--status-available-text)', icon: CheckCircle2 },
+          { id: 'expired', label: 'Expired Warranties', count: metrics.expired, color: 'var(--text-muted)', icon: XCircle },
         ].map((kpi) => {
           const Icon = kpi.icon;
           const isSelected = selectedBucket === kpi.id;
@@ -287,11 +287,10 @@ export default function WarrantyView({
                 borderColor: isSelected ? kpi.color : 'var(--border-default)',
                 cursor: 'pointer',
                 transition: 'all 0.15s ease',
-                boxShadow: isSelected ? `0 0 14px ${kpi.color}25` : 'none',
               }}
             >
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                <span style={{ fontSize: '0.72rem', color: isSelected ? '#ffffff' : 'var(--text-muted)', fontWeight: 600 }}>
+                <span style={{ fontSize: '0.72rem', color: isSelected ? 'var(--text-primary)' : 'var(--text-muted)', fontWeight: 600 }}>
                   {kpi.label}
                 </span>
                 <Icon size={16} color={kpi.color} />
@@ -464,14 +463,14 @@ export default function WarrantyView({
 
                   return (
                     <tr key={asset._id || asset.id}>
-                      <td style={{ fontWeight: 700, fontFamily: 'var(--font-mono)', color: '#38bdf8' }}>
+                      <td style={{ fontWeight: 700, fontFamily: 'var(--font-mono)', color: 'var(--primary)' }}>
                         <button
                           type="button"
                           onClick={() => onViewDetails && onViewDetails(asset, 'warranty')}
                           style={{
                             background: 'none',
                             border: 'none',
-                            color: '#38bdf8',
+                            color: 'var(--primary)',
                             cursor: 'pointer',
                             fontWeight: 700,
                             fontFamily: 'var(--font-mono)',
@@ -500,7 +499,7 @@ export default function WarrantyView({
                             fontWeight: 600,
                             padding: '0.12rem 0.45rem',
                             borderRadius: 'var(--radius-sm)',
-                            backgroundColor: 'rgba(255, 255, 255, 0.05)',
+                            backgroundColor: 'var(--bg-surface-elevated)',
                             color: 'var(--text-secondary)',
                           }}
                         >

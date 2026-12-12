@@ -8,7 +8,7 @@ import {
 } from '../models/Asset.js';
 import { recordAuditLog, calculateDiff, sanitizeData } from '../utils/auditService.js';
 import { normalizeRole } from '../middleware/auth.js';
-import { escapeRegex } from '../utils/textHelpers.js';
+import { escapeRegex, normalizeDepartmentName } from '../utils/textHelpers.js';
 
 const findEmployeeByIdentifier = async (id, { includeName = true } = {}) => {
   if (!id) return null;
@@ -132,7 +132,7 @@ export const createEmployee = async (req, res) => {
       sapId: sapId?.trim() || '',
       name: name.trim(),
       email,
-      department: department?.trim() || 'General',
+      department: normalizeDepartmentName(department) || 'General',
       location: location?.trim() || '22Godam',
       designation: designation?.trim() || 'Associate',
       phone,
@@ -259,7 +259,7 @@ export const bulkImportEmployees = async (req, res) => {
         { lowercase: true }
       );
 
-      const department = getEmpVal(item, 'department', 'Department', 'Dept', 'Division', 'Unit') || 'General';
+      const department = normalizeDepartmentName(getEmpVal(item, 'department', 'Department', 'Dept', 'Division', 'Unit')) || 'General';
       const location = getEmpVal(item, 'location', 'Plant Location', 'Plant', 'Location', 'Site', 'Facility', 'Branch') || 'Vitromed';
       const designation = getEmpVal(item, 'designation', 'Designation', 'Job Title', 'Title', 'Role', 'Position') || 'Staff Associate';
       const { hasColumn: hasPhoneColumn, value: phone } = extractOptionalField(
@@ -472,7 +472,7 @@ export const updateEmployee = async (req, res) => {
         sapId: sapId !== undefined ? (sapId?.trim() || '') : (oldEmp.sapId || ''),
         name: name?.trim() || oldEmp.name,
         email: email ? email.trim().toLowerCase() : oldEmp.email,
-        department: department?.trim() || oldEmp.department,
+        department: department !== undefined ? (normalizeDepartmentName(department) || oldEmp.department) : oldEmp.department,
         location: location?.trim() || oldEmp.location,
         designation: designation?.trim() || oldEmp.designation,
         phone: phone?.trim() || oldEmp.phone,
@@ -482,8 +482,8 @@ export const updateEmployee = async (req, res) => {
     );
 
     if ((employeeId && employeeId.trim() !== previousId) || (name && name.trim() !== previousName)) {
-      const escapedPrevName = previousName.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-      const escapedPrevId = previousId.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+      const escapedPrevName = escapeRegex(previousName);
+      const escapedPrevId = escapeRegex(previousId);
       await Asset.updateMany(
         {
           $or: [

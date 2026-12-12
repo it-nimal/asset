@@ -1,31 +1,57 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useMemo, useCallback } from 'react';
 import {
   Laptop,
+  Monitor,
   AlertTriangle,
   ShieldCheck,
   KeyRound,
-  User,
   Building2,
   Mail,
   X,
   Activity,
   Globe,
   RefreshCw,
+  CheckCircle2,
+  Cpu,
+  HardDrive,
+  ArrowRightLeft,
+  ChevronLeft,
+  ChevronRight,
+  Search,
+  Wrench,
+  PackageCheck,
 } from 'lucide-react';
 import { api } from '../../services/api';
 import { useToast } from '../common/Toast';
 import { useAuth } from '../../context/AuthContext';
 import { formatDateTimeIST } from '../../utils/date';
 
-export default function UserDashboard({ onNavigate, onRefresh }) {
+const USER_AUDIT_BADGES = {
+  CREATE: { bg: 'var(--status-available-bg)', color: 'var(--status-available-text)' },
+  ACKNOWLEDGE: { bg: 'var(--status-available-bg)', color: 'var(--status-available-text)' },
+  TRANSFER_COMPLETED: { bg: 'var(--status-available-bg)', color: 'var(--status-available-text)' },
+  UPDATE: { bg: 'var(--status-assigned-bg)', color: 'var(--status-assigned-text)' },
+  LOGIN: { bg: 'var(--primary-light)', color: 'var(--primary)' },
+  LOGOUT: { bg: 'var(--bg-surface-elevated)', color: 'var(--text-muted)' },
+};
+
+export default function UserDashboard({ onRefresh }) {
   const { user } = useAuth();
   const toast = useToast();
 
   const [loading, setLoading] = useState(true);
+  const [syncing, setSyncing] = useState(false);
   const [myAssets, setMyAssets] = useState([]);
   const [pendingTransfers, setPendingTransfers] = useState([]);
   const [activityStats, setActivityStats] = useState(null);
   const [acknowledgingTransferId, setAcknowledgingTransferId] = useState(null);
+  const [acknowledgingAssetId, setAcknowledgingAssetId] = useState(null);
+
+  // Activity filtering & pagination
+  const [activityModuleFilter, setActivityModuleFilter] = useState('All');
+  const [activitySearch, setActivitySearch] = useState('');
+  const [activityPage, setActivityPage] = useState(1);
+  const activityPageSize = 6;
 
   // Modals
   const [showPasswordModal, setShowPasswordModal] = useState(false);
@@ -39,51 +65,57 @@ export default function UserDashboard({ onNavigate, onRefresh }) {
   const [issueCategory, setIssueCategory] = useState('Hardware Performance');
   const [submittingIssue, setSubmittingIssue] = useState(false);
 
-  const loadUserData = async () => {
-    setLoading(true);
-    try {
-      const userEmail = (user?.email || '').trim().toLowerCase();
-      const userName = (user?.name || '').trim().toLowerCase();
+  const loadUserData = useCallback(
+    async ({ silent = false } = {}) => {
+      if (silent) setSyncing(true);
+      else setLoading(true);
 
-      const [allAssetsRes, transfersRes, statsRes] = await Promise.allSettled([
-        api.getAssets(),
-        api.getTransfers({ status: 'Acknowledgement Pending' }),
-        user?.id ? api.getUserActivity(user.id) : Promise.resolve(null),
-      ]);
+      try {
+        const userEmail = (user?.email || '').trim().toLowerCase();
+        const userName = (user?.name || '').trim().toLowerCase();
 
-      if (allAssetsRes.status === 'fulfilled') {
-        const assetsList = allAssetsRes.value?.data || allAssetsRes.value || [];
-        const filtered = assetsList.filter((a) => {
-          const aMail = (a.mailId || '').trim().toLowerCase();
-          const aUser = (a.userName || '').trim().toLowerCase();
-          return (userEmail && aMail === userEmail) || (userName && aUser === userName);
-        });
-        setMyAssets(filtered);
+        const [allAssetsRes, transfersRes, statsRes] = await Promise.allSettled([
+          api.getAssets(),
+          api.getTransfers({ status: 'Acknowledgement Pending' }),
+          user?.id ? api.getUserActivity(user.id) : Promise.resolve(null),
+        ]);
+
+        if (allAssetsRes.status === 'fulfilled') {
+          const assetsList = allAssetsRes.value?.data || allAssetsRes.value || [];
+          const filtered = assetsList.filter((a) => {
+            const aMail = (a.mailId || '').trim().toLowerCase();
+            const aUser = (a.userName || '').trim().toLowerCase();
+            return (userEmail && aMail === userEmail) || (userName && aUser === userName);
+          });
+          setMyAssets(filtered);
+        }
+
+        if (transfersRes.status === 'fulfilled') {
+          const transfersList = transfersRes.value?.data || transfersRes.value || [];
+          const matching = transfersList.filter((t) => {
+            const toMail = (t.toEmail || '').trim().toLowerCase();
+            const toName = (t.toEmployeeName || '').trim().toLowerCase();
+            return (userEmail && toMail === userEmail) || (userName && toName === userName);
+          });
+          setPendingTransfers(matching);
+        }
+
+        if (statsRes.status === 'fulfilled' && statsRes.value?.data) {
+          setActivityStats(statsRes.value.data);
+        }
+      } catch (err) {
+        console.warn('Could not load user workspace:', err);
+      } finally {
+        setLoading(false);
+        setSyncing(false);
       }
-
-      if (transfersRes.status === 'fulfilled') {
-        const transfersList = transfersRes.value?.data || transfersRes.value || [];
-        const matching = transfersList.filter((t) => {
-          const toMail = (t.toEmail || '').trim().toLowerCase();
-          const toName = (t.toEmployeeName || '').trim().toLowerCase();
-          return (userEmail && toMail === userEmail) || (userName && toName === userName);
-        });
-        setPendingTransfers(matching);
-      }
-
-      if (statsRes.status === 'fulfilled' && statsRes.value?.data) {
-        setActivityStats(statsRes.value.data);
-      }
-    } catch (err) {
-      console.warn('Could not load user workspace:', err);
-    } finally {
-      setLoading(false);
-    }
-  };
+    },
+    [user?.email, user?.name, user?.id]
+  );
 
   useEffect(() => {
     loadUserData();
-  }, [user]);
+  }, [loadUserData]);
 
   const handleAcknowledgeTransfer = async (transfer) => {
     const tId = transfer.transferId || transfer._id;
@@ -93,8 +125,10 @@ export default function UserDashboard({ onNavigate, onRefresh }) {
         actorName: user?.name || 'Employee',
         notes: `Transfer acknowledged by ${user?.name || 'Employee'} on ${new Date().toLocaleDateString('en-GB')}`,
       });
+      // Optimistically clear from pending banner immediately
+      setPendingTransfers((prev) => prev.filter((item) => (item.transferId || item._id) !== tId));
       toast.success(`Asset ${transfer.assetTag || transfer.assetSerial} custody confirmed!`, 'Transfer Acknowledged');
-      loadUserData();
+      await loadUserData({ silent: true });
       if (onRefresh) onRefresh();
     } catch (err) {
       toast.error('Failed to acknowledge transfer: ' + err.message);
@@ -104,16 +138,38 @@ export default function UserDashboard({ onNavigate, onRefresh }) {
   };
 
   const handleAcknowledgeAsset = async (asset) => {
+    setAcknowledgingAssetId(asset._id);
     try {
-      await api.acknowledgeAssetReceipt(asset._id, {
+      const res = await api.acknowledgeAssetReceipt(asset._id, {
         notes: `Receipt confirmed by ${user?.name || 'Employee'} on ${new Date().toLocaleDateString('en-GB')}`,
         actorName: user?.name || 'Employee',
       });
-      toast.success(`Asset ${asset.assetNo} receipt confirmed!`, 'Receipt Confirmed');
-      loadUserData();
+      // Optimistically mark acknowledged and clear any matching pending transfer
+      setMyAssets((prev) =>
+        prev.map((a) =>
+          a._id === asset._id
+            ? { ...a, receiptAcknowledged: true, receiptAcknowledgedAt: new Date().toISOString() }
+            : a
+        )
+      );
+      setPendingTransfers((prev) =>
+        prev.filter(
+          (t) =>
+            String(t.assetId || '') !== String(asset._id || '') &&
+            (t.assetTag || '').toLowerCase() !== (asset.assetNo || '').toLowerCase()
+        )
+      );
+      if (res?.alreadyAcknowledged) {
+        toast.info(`Receipt for ${asset.assetNo} is already confirmed.`);
+      } else {
+        toast.success(`Asset ${asset.assetNo} receipt confirmed!`, 'Receipt Confirmed');
+      }
+      await loadUserData({ silent: true });
       if (onRefresh) onRefresh();
     } catch (err) {
       toast.error('Failed to confirm receipt: ' + err.message);
+    } finally {
+      setAcknowledgingAssetId(null);
     }
   };
 
@@ -134,7 +190,7 @@ export default function UserDashboard({ onNavigate, onRefresh }) {
       toast.success('Support ticket submitted to IT Maintenance Helpdesk!', 'Ticket Created');
       setSelectedAssetForIssue(null);
       setIssueDescription('');
-      loadUserData();
+      await loadUserData({ silent: true });
     } catch (err) {
       toast.error('Failed to submit ticket: ' + err.message);
     } finally {
@@ -162,7 +218,7 @@ export default function UserDashboard({ onNavigate, onRefresh }) {
       setCurrentPassword('');
       setNewPassword('');
       setConfirmPassword('');
-      loadUserData();
+      await loadUserData({ silent: true });
     } catch (err) {
       toast.error(err.message || 'Failed to change password');
     } finally {
@@ -170,89 +226,104 @@ export default function UserDashboard({ onNavigate, onRefresh }) {
     }
   };
 
+  // Filtered & paginated activity records
+  const allActivities = useMemo(() => activityStats?.recentActivity || [], [activityStats]);
+
+  const filteredActivities = useMemo(() => {
+    return allActivities.filter((log) => {
+      if (activityModuleFilter !== 'All') {
+        const mod = (log.module || '').toLowerCase();
+        if (activityModuleFilter === 'Auth' && mod !== 'auth') return false;
+        if (activityModuleFilter === 'Assets' && mod !== 'assets' && mod !== 'transfers') return false;
+      }
+      if (activitySearch.trim()) {
+        const q = activitySearch.toLowerCase();
+        const text = `${log.action || ''} ${log.module || ''} ${log.description || log.details || ''} ${log.ipAddress || ''}`.toLowerCase();
+        if (!text.includes(q)) return false;
+      }
+      return true;
+    });
+  }, [allActivities, activityModuleFilter, activitySearch]);
+
+  useEffect(() => {
+    setActivityPage(1);
+  }, [activityModuleFilter, activitySearch]);
+
+  const totalActivityPages = Math.max(1, Math.ceil(filteredActivities.length / activityPageSize));
+  const paginatedActivities = useMemo(() => {
+    const start = (activityPage - 1) * activityPageSize;
+    return filteredActivities.slice(start, start + activityPageSize);
+  }, [filteredActivities, activityPage]);
+
+  const unacknowledgedCount = useMemo(
+    () => myAssets.filter((a) => !a.receiptAcknowledged).length,
+    [myAssets]
+  );
+
   return (
-    <div className="page-container" style={{ maxWidth: '1280px', margin: '0 auto', paddingBottom: '4rem' }}>
-      {/* Header Profile Banner */}
-      <div
-        className="card"
-        style={{
-          padding: '1.75rem 2rem',
-          marginBottom: '2rem',
-          background: 'linear-gradient(135deg, rgba(30, 41, 59, 0.95) 0%, rgba(15, 23, 42, 0.98) 100%)',
-          borderColor: 'rgba(56, 189, 248, 0.25)',
-          boxShadow: '0 10px 25px -5px rgba(0, 0, 0, 0.3)',
-        }}
-      >
-        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: '1.5rem' }}>
-          <div style={{ display: 'flex', alignItems: 'center', gap: '1.25rem' }}>
+    <div className="page-container">
+      {/* Header Profile Banner (Theme-Adaptive) */}
+      <div className="dash-hero-banner">
+        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: '1.25rem' }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: '1rem' }}>
             <div
               style={{
-                width: '64px',
-                height: '64px',
-                borderRadius: '50%',
-                background: 'linear-gradient(135deg, #0284c7 0%, #0369a1 100%)',
+                width: '54px',
+                height: '54px',
+                borderRadius: 'var(--radius-full)',
+                backgroundColor: 'var(--primary)',
                 color: '#ffffff',
                 display: 'flex',
                 alignItems: 'center',
                 justifyContent: 'center',
-                fontSize: '1.65rem',
+                fontSize: '1.4rem',
                 fontWeight: 800,
-                boxShadow: '0 4px 14px rgba(2, 132, 199, 0.4)',
-                border: '2px solid rgba(255, 255, 255, 0.2)',
+                boxShadow: '0 4px 12px var(--primary-glow)',
+                flexShrink: 0,
               }}
             >
-              {user?.name?.charAt(0) || 'U'}
+              {user?.name?.charAt(0)?.toUpperCase() || 'U'}
             </div>
             <div>
-              <div style={{ display: 'flex', alignItems: 'center', gap: '0.65rem', flexWrap: 'wrap' }}>
-                <h1 style={{ fontSize: '1.4rem', fontWeight: 800, color: '#f8fafc', letterSpacing: '-0.02em', margin: 0 }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: '0.55rem', flexWrap: 'wrap' }}>
+                <h1 style={{ fontSize: '1.4rem', fontWeight: 800, color: 'var(--text-primary)', letterSpacing: '-0.02em', margin: 0 }}>
                   {user?.name || 'Staff User'}
                 </h1>
-                <span
-                  style={{
-                    fontSize: '0.7rem',
-                    fontWeight: 700,
-                    padding: '0.2rem 0.6rem',
-                    borderRadius: '9999px',
-                    background: 'rgba(56, 189, 248, 0.15)',
-                    color: '#38bdf8',
-                    border: '1px solid rgba(56, 189, 248, 0.3)',
-                  }}
-                >
-                  Standard User Profile
-                </span>
+                <span className="badge badge-info">Employee Workspace</span>
+                {pendingTransfers.length === 0 && unacknowledgedCount === 0 && myAssets.length > 0 && (
+                  <span className="badge badge-available">Custody Verified</span>
+                )}
               </div>
-              <div style={{ display: 'flex', alignItems: 'center', gap: '1.25rem', marginTop: '0.4rem', color: '#94a3b8', fontSize: '0.82rem', flexWrap: 'wrap' }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: '1.1rem', marginTop: '0.35rem', color: 'var(--text-muted)', fontSize: '0.8rem', flexWrap: 'wrap' }}>
                 <span style={{ display: 'flex', alignItems: 'center', gap: '0.35rem' }}>
-                  <Mail size={14} color="#38bdf8" />
+                  <Mail size={14} color="var(--primary)" />
                   {user?.email || 'user@vitromed.com'}
                 </span>
                 <span style={{ display: 'flex', alignItems: 'center', gap: '0.35rem' }}>
-                  <Building2 size={14} color="#38bdf8" />
+                  <Building2 size={14} color="var(--primary)" />
                   {user?.department || 'Operations'}
                 </span>
               </div>
             </div>
           </div>
 
-          <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem', flexWrap: 'wrap' }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: '0.6rem', flexWrap: 'wrap' }}>
             <button
               type="button"
-              className="btn btn-secondary btn-sm"
+              className="btn btn-outline btn-sm"
               onClick={() => setShowPasswordModal(true)}
-              style={{ display: 'flex', alignItems: 'center', gap: '0.45rem' }}
             >
-              <KeyRound size={15} />
-              Change Password
+              <KeyRound size={14} />
+              <span>Change Password</span>
             </button>
             <button
               type="button"
               className="btn btn-primary btn-sm"
-              onClick={loadUserData}
-              style={{ display: 'flex', alignItems: 'center', gap: '0.45rem' }}
+              disabled={loading || syncing}
+              onClick={() => loadUserData({ silent: true })}
             >
-              <RefreshCw size={15} className={loading ? 'animate-spin' : ''} />
-              Sync Workspace
+              <RefreshCw size={14} className={loading || syncing ? 'spin' : ''} />
+              <span>{syncing ? 'Syncing...' : 'Sync Workspace'}</span>
             </button>
           </div>
         </div>
@@ -261,335 +332,536 @@ export default function UserDashboard({ onNavigate, onRefresh }) {
       {/* Pending Custody Acknowledgement Alert */}
       {pendingTransfers.length > 0 && (
         <div
+          className="card"
           style={{
-            marginBottom: '2rem',
-            padding: '1.25rem 1.5rem',
-            borderRadius: 'var(--radius-md)',
-            backgroundColor: 'rgba(234, 88, 12, 0.1)',
-            border: '1px solid rgba(234, 88, 12, 0.3)',
+            marginBottom: '1.25rem',
+            padding: '1.1rem 1.25rem',
+            backgroundColor: 'var(--status-warning-bg)',
+            borderColor: 'var(--status-warning-border)',
           }}
         >
-          <div style={{ display: 'flex', alignItems: 'center', gap: '0.65rem', marginBottom: '0.75rem' }}>
-            <AlertTriangle size={18} color="#ea580c" />
-            <h3 style={{ fontSize: '0.92rem', fontWeight: 700, color: '#ea580c', margin: 0 }}>
-              Action Required: Pending Custody Acknowledgements ({pendingTransfers.length})
-            </h3>
+          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: '0.5rem', marginBottom: '0.45rem' }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: '0.55rem' }}>
+              <ArrowRightLeft size={17} color="var(--status-warning-accent)" />
+              <h3 style={{ fontSize: '0.92rem', fontWeight: 700, color: 'var(--status-warning-text)', margin: 0 }}>
+                Action Required: Pending Custody Acknowledgements ({pendingTransfers.length})
+              </h3>
+            </div>
+            <span style={{ fontSize: '0.72rem', fontWeight: 600, color: 'var(--status-warning-text)' }}>
+              Confirm physical receipt to finalize transfer
+            </span>
           </div>
-          <p style={{ fontSize: '0.82rem', color: 'var(--text-secondary)', marginBottom: '1rem' }}>
-            Hardware has been transferred to you and requires your formal acknowledgement of physical receipt.
-          </p>
-          <div style={{ display: 'flex', flexDirection: 'column', gap: '0.65rem' }}>
-            {pendingTransfers.map((t, idx) => (
-              <div
-                key={idx}
-                style={{
-                  display: 'flex',
-                  alignItems: 'center',
-                  justifyContent: 'space-between',
-                  padding: '0.75rem 1rem',
-                  backgroundColor: 'var(--bg-surface)',
-                  borderRadius: 'var(--radius-sm)',
-                  border: '1px solid var(--border-default)',
-                }}
-              >
-                <div>
-                  <div style={{ fontSize: '0.84rem', fontWeight: 600, color: 'var(--text-primary)' }}>
-                    Asset Tag: {t.assetTag || t.assetSerial}
-                  </div>
-                  <div style={{ fontSize: '0.75rem', color: 'var(--text-muted)' }}>
-                    Transferred from: {t.fromEmployeeName || 'IT Depot'} • Reason: {t.reason || 'Workplace re-assignment'}
-                  </div>
-                </div>
-                <button
-                  type="button"
-                  className="btn btn-primary btn-sm"
-                  disabled={acknowledgingTransferId === (t.transferId || t._id)}
-                  onClick={() => handleAcknowledgeTransfer(t)}
+
+          <div style={{ display: 'flex', flexDirection: 'column', gap: '0.55rem', marginTop: '0.65rem' }}>
+            {pendingTransfers.map((t, idx) => {
+              const tId = t.transferId || t._id;
+              const isConfirming = acknowledgingTransferId === tId;
+              return (
+                <div
+                  key={tId || idx}
+                  style={{
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'space-between',
+                    flexWrap: 'wrap',
+                    gap: '0.75rem',
+                    padding: '0.8rem 1rem',
+                    backgroundColor: 'var(--bg-surface)',
+                    borderRadius: 'var(--radius-md)',
+                    border: '1px solid var(--border-default)',
+                  }}
                 >
-                  {acknowledgingTransferId === (t.transferId || t._id) ? 'Confirming...' : 'Acknowledge Custody'}
-                </button>
-              </div>
-            ))}
+                  <div>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', flexWrap: 'wrap' }}>
+                      <span
+                        className="font-mono"
+                        style={{
+                          fontSize: '0.72rem',
+                          fontWeight: 700,
+                          padding: '0.12rem 0.45rem',
+                          borderRadius: 'var(--radius-xs)',
+                          backgroundColor: 'var(--primary-light)',
+                          color: 'var(--primary)',
+                        }}
+                      >
+                        {t.assetTag || t.assetSerial}
+                      </span>
+                      <span style={{ fontSize: '0.85rem', fontWeight: 700, color: 'var(--text-primary)' }}>
+                        {t.assetMake} {t.assetModel}
+                      </span>
+                    </div>
+                    <div style={{ fontSize: '0.74rem', color: 'var(--text-muted)', marginTop: '0.25rem' }}>
+                      From: <strong>{t.fromEmployeeName || 'IT Depot'}</strong>
+                      {t.fromDepartment ? ` (${t.fromDepartment})` : ''} • Reason: {t.reason || 'Employee Transfer'}
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    className="btn btn-primary btn-sm"
+                    disabled={isConfirming}
+                    onClick={() => handleAcknowledgeTransfer(t)}
+                  >
+                    <PackageCheck size={14} />
+                    <span>{isConfirming ? 'Confirming...' : 'Acknowledge Custody'}</span>
+                  </button>
+                </div>
+              );
+            })}
           </div>
         </div>
       )}
 
       {/* KPI Stats Row */}
-      <div
-        style={{
-          display: 'grid',
-          gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))',
-          gap: '1rem',
-          marginBottom: '2rem',
-        }}
-      >
-        <div className="card" style={{ padding: '1.25rem', borderLeft: '4px solid #0284c7' }}>
-          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
-            <span style={{ fontSize: '0.75rem', fontWeight: 600, color: 'var(--text-muted)', textTransform: 'uppercase' }}>
-              My Assigned Hardware
-            </span>
-            <Laptop size={18} color="#0284c7" />
+      <div className="dash-kpi-grid" style={{ marginBottom: '1.25rem' }}>
+        <div className="dash-kpi-card" style={{ cursor: 'default' }}>
+          <div style={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', width: '100%' }}>
+            <div>
+              <div style={{ fontSize: '0.74rem', fontWeight: 600, color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '0.04em' }}>
+                My Assigned Hardware
+              </div>
+              <div className="dash-kpi-value" style={{ marginTop: '0.45rem' }}>{myAssets.length}</div>
+            </div>
+            <div className="dash-kpi-icon" style={{ backgroundColor: 'var(--primary-light)', color: 'var(--primary)' }}>
+              <Laptop size={18} />
+            </div>
           </div>
-          <div style={{ fontSize: '1.75rem', fontWeight: 800, color: 'var(--text-primary)', marginTop: '0.4rem' }}>
-            {myAssets.length}
-          </div>
-          <div style={{ fontSize: '0.74rem', color: 'var(--text-secondary)', marginTop: '0.2rem' }}>
-            Systems under your custody
-          </div>
+          <div style={{ fontSize: '0.72rem', color: 'var(--text-muted)' }}>Systems under your direct custody</div>
         </div>
 
-        <div className="card" style={{ padding: '1.25rem', borderLeft: '4px solid #10b981' }}>
-          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
-            <span style={{ fontSize: '0.75rem', fontWeight: 600, color: 'var(--text-muted)', textTransform: 'uppercase' }}>
-              Total Authentications
-            </span>
-            <ShieldCheck size={18} color="#10b981" />
+        <div className="dash-kpi-card" style={{ cursor: 'default' }}>
+          <div style={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', width: '100%' }}>
+            <div>
+              <div style={{ fontSize: '0.74rem', fontWeight: 600, color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '0.04em' }}>
+                Total Authentications
+              </div>
+              <div className="dash-kpi-value" style={{ marginTop: '0.45rem' }}>
+                {activityStats?.totalLogins || user?.loginCount || 1}
+              </div>
+            </div>
+            <div className="dash-kpi-icon" style={{ backgroundColor: 'var(--status-available-bg)', color: 'var(--status-available-text)' }}>
+              <ShieldCheck size={18} />
+            </div>
           </div>
-          <div style={{ fontSize: '1.75rem', fontWeight: 800, color: 'var(--text-primary)', marginTop: '0.4rem' }}>
-            {activityStats?.totalLogins || user?.loginCount || 1}
-          </div>
-          <div style={{ fontSize: '0.74rem', color: 'var(--text-secondary)', marginTop: '0.2rem' }}>
-            Successful system logins
-          </div>
+          <div style={{ fontSize: '0.72rem', color: 'var(--text-muted)' }}>Successful system sign-ins</div>
         </div>
 
-        <div className="card" style={{ padding: '1.25rem', borderLeft: '4px solid #8b5cf6' }}>
-          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
-            <span style={{ fontSize: '0.75rem', fontWeight: 600, color: 'var(--text-muted)', textTransform: 'uppercase' }}>
-              Last Login IP
-            </span>
-            <Globe size={18} color="#8b5cf6" />
+        <div className="dash-kpi-card" style={{ cursor: 'default' }}>
+          <div style={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', width: '100%' }}>
+            <div>
+              <div style={{ fontSize: '0.74rem', fontWeight: 600, color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '0.04em' }}>
+                Last Login IP
+              </div>
+              <div className="font-mono" style={{ fontSize: '1.15rem', fontWeight: 700, color: 'var(--text-primary)', marginTop: '0.55rem' }}>
+                {activityStats?.lastLoginIp || user?.lastLoginIp || '127.0.0.1'}
+              </div>
+            </div>
+            <div className="dash-kpi-icon" style={{ backgroundColor: 'rgba(139, 92, 246, 0.14)', color: '#8b5cf6' }}>
+              <Globe size={18} />
+            </div>
           </div>
-          <div style={{ fontSize: '1.15rem', fontWeight: 700, color: 'var(--text-primary)', marginTop: '0.4rem', fontFamily: 'monospace' }}>
-            {activityStats?.lastLoginIp || user?.lastLoginIp || '127.0.0.1'}
-          </div>
-          <div style={{ fontSize: '0.74rem', color: 'var(--text-secondary)', marginTop: '0.2rem' }}>
+          <div style={{ fontSize: '0.72rem', color: 'var(--text-muted)' }}>
             {activityStats?.lastLoginDate ? formatDateTimeIST(activityStats.lastLoginDate) : 'Current session active'}
           </div>
         </div>
 
-        <div className="card" style={{ padding: '1.25rem', borderLeft: '4px solid #f59e0b' }}>
-          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
-            <span style={{ fontSize: '0.75rem', fontWeight: 600, color: 'var(--text-muted)', textTransform: 'uppercase' }}>
-              Operations Performed
-            </span>
-            <Activity size={18} color="#f59e0b" />
-          </div>
-          <div style={{ fontSize: '1.75rem', fontWeight: 800, color: 'var(--text-primary)', marginTop: '0.4rem' }}>
-            {activityStats?.totalOperations || 0}
-          </div>
-          <div style={{ fontSize: '0.74rem', color: 'var(--text-secondary)', marginTop: '0.2rem' }}>
-            Recorded in Audit Trail
-          </div>
-        </div>
-      </div>
-
-      {/* Main Workspace: My Assigned Hardware Fleet */}
-      <div className="card" style={{ padding: '1.5rem', marginBottom: '2rem' }}>
-        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '1.25rem', flexWrap: 'wrap', gap: '0.75rem' }}>
-          <div>
-            <h2 style={{ fontSize: '1.15rem', fontWeight: 700, color: 'var(--text-primary)', margin: 0 }}>
-              My Assigned Hardware Fleet
-            </h2>
-            <p style={{ fontSize: '0.8rem', color: 'var(--text-muted)', margin: '0.2rem 0 0' }}>
-              Physical equipment registered under your direct custody. Report hardware issues or confirm receipts here.
-            </p>
-          </div>
-          <span style={{ fontSize: '0.75rem', fontWeight: 600, color: 'var(--text-muted)' }}>
-            Showing {myAssets.length} asset{myAssets.length !== 1 ? 's' : ''}
-          </span>
-        </div>
-
-        {myAssets.length === 0 ? (
-          <div style={{ textAlign: 'center', padding: '3rem 1rem', color: 'var(--text-muted)' }}>
-            <Laptop size={44} style={{ color: 'var(--text-faint)', margin: '0 auto 0.75rem' }} />
-            <div style={{ fontSize: '0.95rem', fontWeight: 600, color: 'var(--text-secondary)' }}>
-              No hardware currently assigned to your account
-            </div>
-            <p style={{ fontSize: '0.8rem', maxWidth: '420px', margin: '0.35rem auto 0' }}>
-              If you have physically received hardware, please ask your IT Administrator to issue the asset tag to your email address ({user?.email}).
-            </p>
-          </div>
-        ) : (
-          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(320px, 1fr))', gap: '1rem' }}>
-            {myAssets.map((asset) => (
-              <div
-                key={asset._id}
-                className="card"
-                style={{
-                  padding: '1.25rem',
-                  display: 'flex',
-                  flexDirection: 'column',
-                  justifyContent: 'space-between',
-                  backgroundColor: 'var(--bg-surface-raised)',
-                  border: '1px solid var(--border-default)',
-                }}
-              >
-                <div>
-                  <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '0.65rem' }}>
-                    <span
-                      style={{
-                        fontSize: '0.7rem',
-                        fontWeight: 700,
-                        padding: '0.15rem 0.5rem',
-                        borderRadius: 'var(--radius-sm)',
-                        backgroundColor: 'rgba(2, 132, 199, 0.12)',
-                        color: '#0284c7',
-                        border: '1px solid rgba(2, 132, 199, 0.25)',
-                      }}
-                    >
-                      {asset.deviceType || 'Hardware'}
-                    </span>
-                    <span
-                      style={{
-                        fontSize: '0.68rem',
-                        fontWeight: 700,
-                        padding: '0.15rem 0.5rem',
-                        borderRadius: 'var(--radius-sm)',
-                        backgroundColor:
-                          asset.workingCondition === 'Good' || asset.workingCondition === 'New'
-                            ? 'rgba(16, 185, 129, 0.12)'
-                            : 'rgba(245, 158, 11, 0.12)',
-                        color:
-                          asset.workingCondition === 'Good' || asset.workingCondition === 'New'
-                            ? '#10b981'
-                            : '#f59e0b',
-                      }}
-                    >
-                      {asset.workingCondition || 'Good'} Condition
-                    </span>
-                  </div>
-
-                  <div style={{ fontSize: '1rem', fontWeight: 700, color: 'var(--text-primary)' }}>
-                    {asset.make} {asset.model}
-                  </div>
-                  <div style={{ fontSize: '0.78rem', color: 'var(--text-muted)', marginTop: '0.2rem', fontFamily: 'monospace' }}>
-                    Tag: {asset.assetNo || 'N/A'} • S/N: {asset.sr || asset.serialNo || 'N/A'}
-                  </div>
-
-                  <div style={{ margin: '0.85rem 0', fontSize: '0.78rem', color: 'var(--text-secondary)', display: 'flex', flexDirection: 'column', gap: '0.35rem' }}>
-                    {asset.processor && <div>• CPU: {asset.processor}</div>}
-                    {asset.ramSize && <div>• Memory: {asset.ramSize}</div>}
-                    {asset.storage && <div>• Storage: {asset.storage}</div>}
-                    {asset.accessories && <div>• Accessories: {asset.accessories}</div>}
-                  </div>
-                </div>
-
-                <div style={{ borderTop: '1px solid var(--border-default)', paddingTop: '0.85rem', display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '0.5rem' }}>
-                  <button
-                    type="button"
-                    className="btn btn-secondary btn-sm"
-                    onClick={() => handleAcknowledgeAsset(asset)}
-                    style={{ flex: 1, fontSize: '0.75rem' }}
-                  >
-                    Confirm Receipt
-                  </button>
-                  <button
-                    type="button"
-                    className="btn btn-outline btn-sm"
-                    onClick={() => setSelectedAssetForIssue(asset)}
-                    style={{ flex: 1, fontSize: '0.75rem', color: '#ea580c', borderColor: 'rgba(234, 88, 12, 0.3)' }}
-                  >
-                    Report Issue
-                  </button>
-                </div>
+        <div className="dash-kpi-card" style={{ cursor: 'default' }}>
+          <div style={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', width: '100%' }}>
+            <div>
+              <div style={{ fontSize: '0.74rem', fontWeight: 600, color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '0.04em' }}>
+                Operations Logged
               </div>
-            ))}
+              <div className="dash-kpi-value" style={{ marginTop: '0.45rem' }}>
+                {activityStats?.totalOperations || allActivities.length}
+              </div>
+            </div>
+            <div className="dash-kpi-icon" style={{ backgroundColor: 'var(--status-pending-bg)', color: 'var(--status-pending-text)' }}>
+              <Activity size={18} />
+            </div>
           </div>
-        )}
+          <div style={{ fontSize: '0.72rem', color: 'var(--text-muted)' }}>Recorded in Audit Trail</div>
+        </div>
       </div>
 
-      {/* User Activity Timeline (Real Audit Log Events) */}
-      <div className="card" style={{ padding: '1.5rem' }}>
-        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '1rem' }}>
-          <div>
-            <h2 style={{ fontSize: '1.15rem', fontWeight: 700, color: 'var(--text-primary)', margin: 0 }}>
-              My Activity History
-            </h2>
-            <p style={{ fontSize: '0.8rem', color: 'var(--text-muted)', margin: '0.2rem 0 0' }}>
-              Real-time audit log of your actions and authentication sessions.
-            </p>
+      {/* Balanced 12-Column Main Workspace: Left = Assigned Hardware, Right = Activity History */}
+      <div className="dash-bento-12" style={{ alignItems: 'start' }}>
+        {/* Left 5 Cols: My Assigned Hardware Fleet */}
+        <div className="card dash-col-5" style={{ padding: '1.25rem' }}>
+          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '1rem', gap: '0.5rem' }}>
+            <div>
+              <h2 style={{ fontSize: '1.02rem', fontWeight: 700, color: 'var(--text-primary)', margin: 0 }}>
+                My Assigned Hardware
+              </h2>
+              <p style={{ fontSize: '0.75rem', color: 'var(--text-muted)', margin: '0.18rem 0 0' }}>
+                Equipment registered under your custody
+              </p>
+            </div>
+            <span className="badge badge-info">
+              {myAssets.length} unit{myAssets.length !== 1 ? 's' : ''}
+            </span>
           </div>
-          <span style={{ fontSize: '0.75rem', fontWeight: 600, color: 'var(--text-muted)' }}>
-            Latest {activityStats?.recentActivity?.length || 0} events
-          </span>
+
+          {loading ? (
+            <div style={{ textAlign: 'center', padding: '2.5rem 1rem', color: 'var(--text-muted)', fontSize: '0.82rem' }}>
+              Loading assigned hardware...
+            </div>
+          ) : myAssets.length === 0 ? (
+            <div style={{ textAlign: 'center', padding: '2.5rem 1rem', color: 'var(--text-muted)' }}>
+              <Laptop size={36} style={{ color: 'var(--text-faint)', margin: '0 auto 0.65rem' }} />
+              <div style={{ fontSize: '0.9rem', fontWeight: 600, color: 'var(--text-secondary)' }}>
+                No hardware currently assigned
+              </div>
+              <p style={{ fontSize: '0.76rem', maxWidth: '340px', margin: '0.35rem auto 0' }}>
+                If you have received physical equipment, ask IT Administration to issue it to {user?.email || 'your account'}.
+              </p>
+            </div>
+          ) : (
+            <div style={{ display: 'flex', flexDirection: 'column', gap: '0.9rem' }}>
+              {myAssets.map((asset) => {
+                const isGood = asset.workingCondition === 'Good' || asset.workingCondition === 'New' || !asset.workingCondition;
+                const isAcked = Boolean(asset.receiptAcknowledged);
+                const isDesktop = (asset.deviceType || '').toLowerCase().includes('desktop');
+                const peripherals = (asset.accessories || '')
+                  .split(',')
+                  .map((s) => s.trim())
+                  .filter(Boolean);
+
+                return (
+                  <div
+                    key={asset._id}
+                    style={{
+                      padding: '1.1rem',
+                      borderRadius: 'var(--radius-lg)',
+                      backgroundColor: 'var(--bg-surface-raised)',
+                      border: `1px solid ${isAcked ? 'var(--border-default)' : 'var(--status-pending-border)'}`,
+                      display: 'flex',
+                      flexDirection: 'column',
+                      gap: '0.85rem',
+                    }}
+                  >
+                    {/* Top Badges */}
+                    <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: '0.4rem' }}>
+                      <div style={{ display: 'flex', alignItems: 'center', gap: '0.4rem' }}>
+                        <span className="badge badge-info">
+                          {isDesktop ? <Monitor size={11} /> : <Laptop size={11} />}
+                          {asset.deviceType || 'Hardware'}
+                        </span>
+                        <span className={`badge ${isGood ? 'badge-available' : 'badge-warning'}`}>
+                          {asset.workingCondition || 'Good'}
+                        </span>
+                      </div>
+
+                      {isAcked ? (
+                        <span className="badge badge-available" title={asset.receiptAcknowledgedAt ? formatDateTimeIST(asset.receiptAcknowledgedAt) : 'Receipt Verified'}>
+                          <CheckCircle2 size={11} />
+                          Receipt Confirmed
+                        </span>
+                      ) : (
+                        <span className="badge badge-warning">
+                          Receipt Pending
+                        </span>
+                      )}
+                    </div>
+
+                    {/* Title & Identifiers */}
+                    <div>
+                      <div style={{ fontSize: '1.02rem', fontWeight: 700, color: 'var(--text-primary)' }}>
+                        {asset.make} {asset.model}
+                      </div>
+                      <div className="font-mono" style={{ fontSize: '0.73rem', color: 'var(--text-muted)', marginTop: '0.2rem' }}>
+                        Tag: <strong style={{ color: 'var(--primary)' }}>{asset.assetNo || 'N/A'}</strong> • S/N: {asset.sr || asset.serialNo || 'N/A'}
+                      </div>
+                    </div>
+
+                    {/* Structured Specs Grid */}
+                    <div
+                      style={{
+                        display: 'grid',
+                        gridTemplateColumns: 'repeat(2, minmax(0, 1fr))',
+                        gap: '0.55rem',
+                        padding: '0.75rem',
+                        borderRadius: 'var(--radius-md)',
+                        backgroundColor: 'var(--bg-surface)',
+                        border: '1px solid var(--border-subtle)',
+                        fontSize: '0.75rem',
+                      }}
+                    >
+                      {asset.processor && (
+                        <div style={{ gridColumn: 'span 2' }}>
+                          <div style={{ fontSize: '0.68rem', color: 'var(--text-faint)', display: 'flex', alignItems: 'center', gap: '0.25rem' }}>
+                            <Cpu size={11} /> Processor
+                          </div>
+                          <div style={{ fontWeight: 600, color: 'var(--text-primary)', marginTop: '1px' }}>{asset.processor}</div>
+                        </div>
+                      )}
+                      {asset.ramSize && (
+                        <div>
+                          <div style={{ fontSize: '0.68rem', color: 'var(--text-faint)' }}>Memory</div>
+                          <div style={{ fontWeight: 600, color: 'var(--text-primary)', marginTop: '1px' }}>{asset.ramSize}</div>
+                        </div>
+                      )}
+                      {asset.storage && (
+                        <div>
+                          <div style={{ fontSize: '0.68rem', color: 'var(--text-faint)', display: 'flex', alignItems: 'center', gap: '0.25rem' }}>
+                            <HardDrive size={11} /> Storage
+                          </div>
+                          <div style={{ fontWeight: 600, color: 'var(--text-primary)', marginTop: '1px' }}>{asset.storage}</div>
+                        </div>
+                      )}
+                    </div>
+
+                    {/* Peripheral Chips */}
+                    {peripherals.length > 0 && (
+                      <div>
+                        <div style={{ fontSize: '0.7rem', fontWeight: 600, color: 'var(--text-muted)', marginBottom: '0.35rem' }}>
+                          Included Peripherals
+                        </div>
+                        <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.35rem' }}>
+                          {peripherals.map((item, idx) => (
+                            <span
+                              key={idx}
+                              style={{
+                                fontSize: '0.71rem',
+                                padding: '0.16rem 0.5rem',
+                                borderRadius: 'var(--radius-xs)',
+                                backgroundColor: 'var(--bg-surface)',
+                                border: '1px solid var(--border-default)',
+                                color: 'var(--text-secondary)',
+                              }}
+                            >
+                              {item}
+                            </span>
+                          ))}
+                        </div>
+                      </div>
+                    )}
+
+                    {/* Action Bar */}
+                    <div style={{ borderTop: '1px solid var(--border-default)', paddingTop: '0.75rem', display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
+                      {!isAcked && (
+                        <button
+                          type="button"
+                          className="btn btn-primary btn-sm"
+                          disabled={acknowledgingAssetId === asset._id}
+                          onClick={() => handleAcknowledgeAsset(asset)}
+                          style={{ flex: 1, fontSize: '0.76rem' }}
+                        >
+                          <CheckCircle2 size={13} />
+                          <span>{acknowledgingAssetId === asset._id ? 'Confirming...' : 'Confirm Receipt'}</span>
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        className="btn btn-outline btn-sm"
+                        onClick={() => setSelectedAssetForIssue(asset)}
+                        style={{
+                          flex: 1,
+                          fontSize: '0.76rem',
+                          color: 'var(--status-warning-text)',
+                          borderColor: 'var(--status-warning-border)',
+                          backgroundColor: 'var(--bg-surface)',
+                        }}
+                      >
+                        <Wrench size={13} />
+                        <span>Report Hardware Issue</span>
+                      </button>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          )}
         </div>
 
-        {(!activityStats?.recentActivity || activityStats.recentActivity.length === 0) ? (
-          <div style={{ textAlign: 'center', padding: '2rem 1rem', color: 'var(--text-muted)', fontSize: '0.85rem' }}>
-            No recent activity records found.
-          </div>
-        ) : (
-          <div style={{ overflowX: 'auto' }}>
-            <table className="table" style={{ width: '100%', fontSize: '0.8rem' }}>
-              <thead>
-                <tr>
-                  <th>Timestamp</th>
-                  <th>Action</th>
-                  <th>Module</th>
-                  <th>Description</th>
-                  <th>IP Address</th>
-                  <th>Status</th>
-                </tr>
-              </thead>
-              <tbody>
-                {activityStats.recentActivity.map((log, idx) => (
-                  <tr key={idx}>
-                    <td style={{ whiteSpace: 'nowrap', color: 'var(--text-muted)' }}>
-                      {formatDateTimeIST(log.timestamp || log.createdAt)}
-                    </td>
-                    <td>
-                      <span
-                        style={{
-                          fontWeight: 700,
-                          fontSize: '0.7rem',
-                          padding: '0.15rem 0.45rem',
-                          borderRadius: 'var(--radius-sm)',
-                          backgroundColor:
-                            log.action === 'CREATE'
-                              ? 'rgba(16, 185, 129, 0.15)'
-                              : log.action === 'UPDATE'
-                              ? 'rgba(2, 132, 199, 0.15)'
-                              : log.action === 'LOGIN'
-                              ? 'rgba(100, 116, 139, 0.15)'
-                              : 'rgba(239, 68, 68, 0.15)',
-                          color:
-                            log.action === 'CREATE'
-                              ? '#10b981'
-                              : log.action === 'UPDATE'
-                              ? '#0284c7'
-                              : log.action === 'LOGIN'
-                              ? '#94a3b8'
-                              : '#ef4444',
-                        }}
-                      >
-                        {log.action}
-                      </span>
-                    </td>
-                    <td>{log.module}</td>
-                    <td style={{ maxWidth: '340px', textOverflow: 'ellipsis', overflow: 'hidden', whiteSpace: 'nowrap' }}>
-                      {log.description || log.details || 'User operation'}
-                    </td>
-                    <td style={{ fontFamily: 'monospace', color: 'var(--text-muted)' }}>
-                      {log.ipAddress || '127.0.0.1'}
-                    </td>
-                    <td>
-                      <span
-                        style={{
-                          fontSize: '0.68rem',
-                          fontWeight: 700,
-                          color: log.status === 'SUCCESS' ? '#10b981' : '#ef4444',
-                        }}
-                      >
-                        {log.status}
-                      </span>
-                    </td>
-                  </tr>
+        {/* Right 7 Cols: My Activity History */}
+        <div className="card dash-col-7" style={{ padding: 0, overflow: 'hidden' }}>
+          <div
+            style={{
+              padding: '1.1rem 1.25rem',
+              borderBottom: '1px solid var(--border-default)',
+              backgroundColor: 'var(--bg-surface-raised)',
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'space-between',
+              flexWrap: 'wrap',
+              gap: '0.75rem',
+            }}
+          >
+            <div>
+              <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
+                <h2 style={{ fontSize: '1.02rem', fontWeight: 700, color: 'var(--text-primary)', margin: 0 }}>
+                  My Activity History
+                </h2>
+                <span className="badge badge-maintenance">{filteredActivities.length} events</span>
+              </div>
+              <p style={{ fontSize: '0.74rem', color: 'var(--text-muted)', margin: '0.18rem 0 0' }}>
+                Recent authentication sessions and asset custody actions
+              </p>
+            </div>
+
+            <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', flexWrap: 'wrap' }}>
+              <div className="dash-segmented">
+                {['All', 'Assets', 'Auth'].map((mod) => (
+                  <button
+                    key={mod}
+                    type="button"
+                    onClick={() => setActivityModuleFilter(mod)}
+                    className={`dash-segmented-btn ${activityModuleFilter === mod ? 'active-primary' : ''}`}
+                    style={{ padding: '0.24rem 0.6rem', fontSize: '0.72rem' }}
+                  >
+                    {mod}
+                  </button>
                 ))}
-              </tbody>
-            </table>
+              </div>
+
+              <div style={{ position: 'relative', width: '170px' }}>
+                <Search
+                  size={13}
+                  style={{
+                    position: 'absolute',
+                    left: '8px',
+                    top: '50%',
+                    transform: 'translateY(-50%)',
+                    color: 'var(--text-faint)',
+                  }}
+                />
+                <input
+                  type="text"
+                  placeholder="Filter logs..."
+                  value={activitySearch}
+                  onChange={(e) => setActivitySearch(e.target.value)}
+                  className="input-field"
+                  style={{ height: '30px', paddingLeft: '26px', paddingRight: activitySearch ? '24px' : '8px', fontSize: '0.75rem' }}
+                />
+                {activitySearch && (
+                  <button
+                    type="button"
+                    onClick={() => setActivitySearch('')}
+                    style={{
+                      position: 'absolute',
+                      right: '6px',
+                      top: '50%',
+                      transform: 'translateY(-50%)',
+                      background: 'none',
+                      border: 'none',
+                      cursor: 'pointer',
+                      color: 'var(--text-faint)',
+                      display: 'flex',
+                    }}
+                  >
+                    <X size={12} />
+                  </button>
+                )}
+              </div>
+            </div>
           </div>
-        )}
+
+          {loading ? (
+            <div style={{ textAlign: 'center', padding: '2.5rem 1rem', color: 'var(--text-muted)', fontSize: '0.84rem' }}>
+              Loading activity history...
+            </div>
+          ) : paginatedActivities.length === 0 ? (
+            <div style={{ textAlign: 'center', padding: '2.5rem 1rem', color: 'var(--text-muted)', fontSize: '0.84rem' }}>
+              No matching activity records found.
+            </div>
+          ) : (
+            <div style={{ overflowX: 'auto' }}>
+              <table className="table-modern">
+                <thead>
+                  <tr>
+                    <th>Timestamp</th>
+                    <th>Action</th>
+                    <th>Description</th>
+                    <th>IP Address</th>
+                    <th>Status</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {paginatedActivities.map((log, idx) => {
+                    const actStyle = USER_AUDIT_BADGES[log.action] || {
+                      bg: 'var(--status-lost-bg)',
+                      color: 'var(--status-lost-text)',
+                    };
+                    return (
+                      <tr key={log._id || log.auditId || idx}>
+                        <td style={{ whiteSpace: 'nowrap', color: 'var(--text-muted)', fontSize: '0.74rem' }}>
+                          {formatDateTimeIST(log.timestamp || log.createdAt)}
+                        </td>
+                        <td>
+                          <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-start', gap: '2px' }}>
+                            <span
+                              style={{
+                                fontWeight: 700,
+                                fontSize: '0.67rem',
+                                padding: '0.13rem 0.42rem',
+                                borderRadius: 'var(--radius-xs)',
+                                backgroundColor: actStyle.bg,
+                                color: actStyle.color,
+                              }}
+                            >
+                              {log.action}
+                            </span>
+                            <span style={{ fontSize: '0.68rem', color: 'var(--text-faint)' }}>{log.module}</span>
+                          </div>
+                        </td>
+                        <td style={{ maxWidth: '280px' }} title={log.description || log.details || ''}>
+                          <div style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', fontSize: '0.78rem', color: 'var(--text-primary)' }}>
+                            {log.description || log.details || 'User operation'}
+                          </div>
+                        </td>
+                        <td className="font-mono" style={{ color: 'var(--text-muted)', fontSize: '0.73rem', whiteSpace: 'nowrap' }}>
+                          {log.ipAddress || '127.0.0.1'}
+                        </td>
+                        <td>
+                          <span className={`badge ${log.status === 'SUCCESS' ? 'badge-available' : 'badge-warning'}`}>
+                            {log.status}
+                          </span>
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+          )}
+
+          {filteredActivities.length > activityPageSize && (
+            <div
+              style={{
+                padding: '0.7rem 1.25rem',
+                borderTop: '1px solid var(--border-default)',
+                backgroundColor: 'var(--bg-surface-raised)',
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'space-between',
+                gap: '0.5rem',
+              }}
+            >
+              <span style={{ fontSize: '0.74rem', color: 'var(--text-muted)' }}>
+                Page <strong style={{ color: 'var(--text-primary)' }}>{activityPage}</strong> of {totalActivityPages}
+              </span>
+              <div style={{ display: 'flex', alignItems: 'center', gap: '0.35rem' }}>
+                <button
+                  type="button"
+                  className="btn btn-outline btn-xs"
+                  disabled={activityPage <= 1}
+                  onClick={() => setActivityPage((p) => Math.max(1, p - 1))}
+                >
+                  <ChevronLeft size={13} />
+                  <span>Prev</span>
+                </button>
+                <button
+                  type="button"
+                  className="btn btn-outline btn-xs"
+                  disabled={activityPage >= totalActivityPages}
+                  onClick={() => setActivityPage((p) => Math.min(totalActivityPages, p + 1))}
+                >
+                  <span>Next</span>
+                  <ChevronRight size={13} />
+                </button>
+              </div>
+            </div>
+          )}
+        </div>
       </div>
 
       {/* Password Change Modal */}
@@ -597,9 +869,7 @@ export default function UserDashboard({ onNavigate, onRefresh }) {
         <div className="modal-overlay" onClick={() => setShowPasswordModal(false)}>
           <div className="modal-content" style={{ maxWidth: '420px' }} onClick={(e) => e.stopPropagation()}>
             <div className="modal-header">
-              <h3 style={{ fontSize: '1.05rem', fontWeight: 700, color: 'var(--text-primary)', margin: 0 }}>
-                Change Password
-              </h3>
+              <h3>Change Password</h3>
               <button
                 type="button"
                 className="btn btn-ghost btn-icon"
@@ -670,9 +940,7 @@ export default function UserDashboard({ onNavigate, onRefresh }) {
         <div className="modal-overlay" onClick={() => setSelectedAssetForIssue(null)}>
           <div className="modal-content" style={{ maxWidth: '460px' }} onClick={(e) => e.stopPropagation()}>
             <div className="modal-header">
-              <h3 style={{ fontSize: '1.05rem', fontWeight: 700, color: 'var(--text-primary)', margin: 0 }}>
-                Report Hardware Issue
-              </h3>
+              <h3>Report Hardware Issue</h3>
               <button
                 type="button"
                 className="btn btn-ghost btn-icon"
@@ -683,13 +951,13 @@ export default function UserDashboard({ onNavigate, onRefresh }) {
             </div>
             <form onSubmit={handleSubmitIssue}>
               <div className="modal-body" style={{ display: 'flex', flexDirection: 'column', gap: '1rem' }}>
-                <div style={{ padding: '0.65rem 0.85rem', backgroundColor: 'var(--bg-surface-raised)', borderRadius: 'var(--radius-sm)', fontSize: '0.8rem' }}>
+                <div style={{ padding: '0.65rem 0.85rem', backgroundColor: 'var(--bg-surface-raised)', borderRadius: 'var(--radius-sm)', fontSize: '0.8rem', border: '1px solid var(--border-default)' }}>
                   <strong>{selectedAssetForIssue.make} {selectedAssetForIssue.model}</strong> ({selectedAssetForIssue.assetNo})
                 </div>
                 <div className="form-group">
                   <label className="form-label">Issue Category</label>
                   <select
-                    className="form-control"
+                    className="form-select"
                     value={issueCategory}
                     onChange={(e) => setIssueCategory(e.target.value)}
                   >
@@ -705,7 +973,7 @@ export default function UserDashboard({ onNavigate, onRefresh }) {
                 <div className="form-group">
                   <label className="form-label">Issue Description</label>
                   <textarea
-                    className="form-control"
+                    className="form-textarea"
                     rows={4}
                     required
                     placeholder="Please explain the issue or error symptoms you are experiencing..."

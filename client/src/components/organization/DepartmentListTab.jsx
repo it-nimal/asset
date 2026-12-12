@@ -7,6 +7,7 @@ import {
 } from 'lucide-react';
 import { api } from '../../services/api';
 import { useToast } from '../common/Toast';
+import { normalizeDepartmentName } from '../../utils/format';
 
 export default function DepartmentListTab({ departments = [], employees = [], assets = [], onSuccess }) {
   const toast = useToast();
@@ -90,8 +91,9 @@ export default function DepartmentListTab({ departments = [], employees = [], as
 
       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(320px, 1fr))', gap: '1.25rem' }}>
         {departments.map((dept) => {
-          const deptEmps = employees.filter((e) => e.department === dept.name);
-          const deptAssets = assets.filter((a) => a.department === dept.name);
+          const targetDept = normalizeDepartmentName(dept.name).toLowerCase();
+          const deptEmps = employees.filter((e) => normalizeDepartmentName(e.department).toLowerCase() === targetDept);
+          const deptAssets = assets.filter((a) => normalizeDepartmentName(a.department).toLowerCase() === targetDept);
 
           return (
             <div key={dept._id || dept.code} className="card card-hoverable" style={{ padding: '1.25rem' }}>

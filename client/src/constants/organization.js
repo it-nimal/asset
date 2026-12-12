@@ -17,14 +17,12 @@ export const COMPANY_DEPARTMENTS = [
   "Admin",
   "Avacara",
   "Audit",
-  "Store (Main Store)",
+  "Store",
   "OPEX",
   "Tubing",
-  "Store (Component)",
-  "Store (Metal gate)",
   "Trocar",
   "Marketing",
-  "Store (Duplex & MFG)"
+  "Bio Tech & Marketing"
 ];
 
 export const COMPANY_PLANTS = ["Vitromed","Biotech","DTA Plant"];

@@ -1341,7 +1341,7 @@ export const getMasterSettings = async (req, res) => {
           { name: 'IT', code: 'IT' },
           { name: 'Admin', code: 'ADM' },
           { name: 'Purchase', code: 'PUR' },
-          { name: 'Store (Main Store)', code: 'STR' },
+          { name: 'Store', code: 'STR' },
           { name: 'Maintenance', code: 'MNT' },
         ],
         statuses: [

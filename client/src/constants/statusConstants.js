@@ -1,5 +1,5 @@
 /**
- * Centralized Status Constants across the application
+ * Centralized Theme-Adaptive Status Constants across the application
  */
 
 export const ASSET_STATUS = {
@@ -50,45 +50,81 @@ export const EMPLOYEE_STATUS = {
   EXITED: 'Exited',
 };
 
+const AVAILABLE_TOKEN = {
+  text: 'var(--status-available-text)',
+  bg: 'var(--status-available-bg)',
+  border: 'var(--status-available-border)',
+  accent: 'var(--status-available-accent)',
+};
+
+const ASSIGNED_TOKEN = {
+  text: 'var(--status-assigned-text)',
+  bg: 'var(--status-assigned-bg)',
+  border: 'var(--status-assigned-border)',
+  accent: 'var(--status-assigned-accent)',
+};
+
+const PENDING_TOKEN = {
+  text: 'var(--status-pending-text)',
+  bg: 'var(--status-pending-bg)',
+  border: 'var(--status-pending-border)',
+  accent: 'var(--status-pending-accent)',
+};
+
+const MAINTENANCE_TOKEN = {
+  text: 'var(--status-maintenance-text)',
+  bg: 'var(--status-maintenance-bg)',
+  border: 'var(--status-maintenance-border)',
+  accent: 'var(--status-maintenance-accent)',
+};
+
+const DANGER_TOKEN = {
+  text: 'var(--status-lost-text)',
+  bg: 'var(--status-lost-bg)',
+  border: 'var(--status-lost-border)',
+  accent: 'var(--status-lost-accent)',
+};
+
+const RETIRED_TOKEN = {
+  text: 'var(--status-retired-text)',
+  bg: 'var(--status-retired-bg)',
+  border: 'var(--status-retired-border)',
+  accent: 'var(--status-maintenance-accent)',
+};
+
 export const STATUS_COLORS = {
-  Available: { text: '#166534', bg: '#f0fdf4', border: '#bbf7d0', accent: '#16a34a' },
-  Assigned: { text: '#1e40af', bg: '#eff6ff', border: '#bfdbfe', accent: '#2563eb' },
-  'In Stock': { text: '#166534', bg: '#f0fdf4', border: '#bbf7d0', accent: '#16a34a' },
-  'Under Maintenance': { text: '#374151', bg: '#f3f4f6', border: '#e5e7eb', accent: '#6b7280' },
-  'Under QC': { text: '#92400e', bg: '#fffbeb', border: '#fde68a', accent: '#d97706' },
-  'QC Testing': { text: '#92400e', bg: '#fffbeb', border: '#fde68a', accent: '#d97706' },
-  'In Repair': { text: '#374151', bg: '#f3f4f6', border: '#e5e7eb', accent: '#6b7280' },
-  'Under Diagnosis': { text: '#374151', bg: '#f3f4f6', border: '#e5e7eb', accent: '#6b7280' },
-  'Awaiting Parts': { text: '#92400e', bg: '#fffbeb', border: '#fde68a', accent: '#d97706' },
-  'Awaiting Vendor': { text: '#92400e', bg: '#fffbeb', border: '#fde68a', accent: '#d97706' },
-  'QC Pass': { text: '#166534', bg: '#f0fdf4', border: '#bbf7d0', accent: '#16a34a' },
-  'QC Fail': { text: '#991b1b', bg: '#fef2f2', border: '#fecaca', accent: '#dc2626' },
-  Ready: { text: '#166534', bg: '#f0fdf4', border: '#bbf7d0', accent: '#16a34a' },
-  Returned: { text: '#166534', bg: '#f0fdf4', border: '#bbf7d0', accent: '#16a34a' },
-  Pending: { text: '#92400e', bg: '#fffbeb', border: '#fde68a', accent: '#d97706' },
-  Approved: { text: '#166534', bg: '#f0fdf4', border: '#bbf7d0', accent: '#16a34a' },
-  Completed: { text: '#166534', bg: '#f0fdf4', border: '#bbf7d0', accent: '#16a34a' },
-  Verified: { text: '#166534', bg: '#f0fdf4', border: '#bbf7d0', accent: '#16a34a' },
-  'Asset Created': { text: '#166534', bg: '#f0fdf4', border: '#bbf7d0', accent: '#16a34a' },
-  'Verified & Created': { text: '#166534', bg: '#f0fdf4', border: '#bbf7d0', accent: '#16a34a' },
-  'Handover in Progress': { text: '#1e40af', bg: '#eff6ff', border: '#bfdbfe', accent: '#2563eb' },
-  'Acknowledgement Pending': { text: '#92400e', bg: '#fffbeb', border: '#fde68a', accent: '#d97706' },
-  Reserved: { text: '#1e40af', bg: '#eff6ff', border: '#bfdbfe', accent: '#2563eb' },
-  Lost: { text: '#991b1b', bg: '#fef2f2', border: '#fecaca', accent: '#dc2626' },
-  Stolen: { text: '#991b1b', bg: '#fef2f2', border: '#fecaca', accent: '#dc2626' },
-  Damaged: { text: '#991b1b', bg: '#fef2f2', border: '#fecaca', accent: '#dc2626' },
-  Retired: { text: '#475569', bg: '#f1f5f9', border: '#cbd5e1', accent: '#64748b' },
-  Disposed: { text: '#475569', bg: '#f1f5f9', border: '#cbd5e1', accent: '#64748b' },
-  Cancelled: { text: '#475569', bg: '#f1f5f9', border: '#cbd5e1', accent: '#64748b' },
-  Rejected: { text: '#991b1b', bg: '#fef2f2', border: '#fecaca', accent: '#dc2626' },
+  Available: AVAILABLE_TOKEN,
+  Assigned: ASSIGNED_TOKEN,
+  'In Stock': AVAILABLE_TOKEN,
+  'Under Maintenance': MAINTENANCE_TOKEN,
+  'Under QC': PENDING_TOKEN,
+  'QC Testing': PENDING_TOKEN,
+  'In Repair': MAINTENANCE_TOKEN,
+  'Under Diagnosis': MAINTENANCE_TOKEN,
+  'Awaiting Parts': PENDING_TOKEN,
+  'Awaiting Vendor': PENDING_TOKEN,
+  'QC Pass': AVAILABLE_TOKEN,
+  'QC Fail': DANGER_TOKEN,
+  Ready: AVAILABLE_TOKEN,
+  Returned: AVAILABLE_TOKEN,
+  Pending: PENDING_TOKEN,
+  Approved: AVAILABLE_TOKEN,
+  Completed: AVAILABLE_TOKEN,
+  Verified: AVAILABLE_TOKEN,
+  'Asset Created': AVAILABLE_TOKEN,
+  'Verified & Created': AVAILABLE_TOKEN,
+  'Handover in Progress': ASSIGNED_TOKEN,
+  'Acknowledgement Pending': PENDING_TOKEN,
+  Reserved: ASSIGNED_TOKEN,
+  Lost: DANGER_TOKEN,
+  Stolen: DANGER_TOKEN,
+  Damaged: DANGER_TOKEN,
+  Retired: RETIRED_TOKEN,
+  Disposed: RETIRED_TOKEN,
+  Cancelled: RETIRED_TOKEN,
+  Rejected: DANGER_TOKEN,
 };
 
 export const getStatusStyle = (status) => {
-  return STATUS_COLORS[status] || {
-    text: '#475569',
-    bg: '#f1f5f9',
-    border: '#cbd5e1',
-    accent: '#64748b',
-  };
+  return STATUS_COLORS[status] || RETIRED_TOKEN;
 };
-

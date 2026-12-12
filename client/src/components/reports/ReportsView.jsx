@@ -6,6 +6,7 @@ import {
   Package,
 } from 'lucide-react';
 import { useToast } from '../common/Toast';
+import { getStatusStyle } from '../../constants/statusConstants';
 
 export const REPORT_TYPES = [
   { id: 'all-inventory', title: 'Complete Hardware Inventory', desc: 'Full registry of all hardware serials, models, custodians, and locations' },
@@ -161,17 +162,17 @@ export default function ReportsView({ assets = [], software = [], maintenance = 
                   style={{
                     fontSize: '0.8rem',
                     fontWeight: 700,
-                    color: isSelected ? '#ffffff' : 'var(--text-primary)',
+                    color: isSelected ? 'var(--primary)' : 'var(--text-primary)',
                   }}
                 >
                   {rep.title}
                 </span>
-                {isSelected && <CheckCircle2 size={14} color="#818cf8" />}
+                {isSelected && <CheckCircle2 size={14} color="var(--primary)" />}
               </div>
               <p
                 style={{
                   fontSize: '0.72rem',
-                  color: isSelected ? '#cbd5e1' : 'var(--text-faint)',
+                  color: isSelected ? 'var(--text-secondary)' : 'var(--text-muted)',
                   marginTop: '0.35rem',
                   lineHeight: 1.35,
                 }}
@@ -192,7 +193,7 @@ export default function ReportsView({ assets = [], software = [], maintenance = 
             display: 'flex',
             justifyContent: 'space-between',
             alignItems: 'center',
-            backgroundColor: 'rgba(9, 15, 26, 0.4)',
+            backgroundColor: 'var(--bg-surface-raised)',
           }}
         >
           <div>
@@ -231,15 +232,17 @@ export default function ReportsView({ assets = [], software = [], maintenance = 
                   </td>
                 </tr>
               ) : (
-                reportData.map((a, idx) => (
+                reportData.map((a, idx) => {
+                  const st = getStatusStyle(a.status);
+                  return (
                   <tr key={a._id || idx}>
                     <td>
-                      <span style={{ fontFamily: 'var(--font-mono)', fontWeight: 700, color: '#818cf8' }}>
+                      <span className="font-mono" style={{ fontWeight: 700, color: 'var(--primary)' }}>
                         {a.assetNo || 'AST-N/A'}
                       </span>
                     </td>
                     <td>
-                      <span style={{ fontFamily: 'var(--font-mono)', fontSize: '0.75rem', color: 'var(--text-muted)' }}>
+                      <span className="font-mono" style={{ fontSize: '0.75rem', color: 'var(--text-muted)' }}>
                         {a.sr || '—'}
                       </span>
                     </td>
@@ -252,7 +255,16 @@ export default function ReportsView({ assets = [], software = [], maintenance = 
                       <span style={{ color: 'var(--text-secondary)' }}>{a.deviceType}</span>
                     </td>
                     <td>
-                      <span className="badge badge-available">{a.status}</span>
+                      <span
+                        className="badge"
+                        style={{
+                          color: st.text,
+                          backgroundColor: st.bg,
+                          border: `1px solid ${st.border}`,
+                        }}
+                      >
+                        {a.status || 'Unknown'}
+                      </span>
                     </td>
                     <td>
                       <span style={{ color: a.userName !== 'Unassigned' ? 'var(--text-primary)' : 'var(--text-faint)' }}>
@@ -266,7 +278,8 @@ export default function ReportsView({ assets = [], software = [], maintenance = 
                       <span style={{ color: 'var(--text-secondary)' }}>{a.plant || '—'}</span>
                     </td>
                   </tr>
-                ))
+                  );
+                })
               )}
             </tbody>
           </table>

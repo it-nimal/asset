@@ -600,8 +600,8 @@ export default function UserManagement() {
                                     fontSize: '0.68rem',
                                     padding: '0.1rem 0.4rem',
                                     borderRadius: '4px',
-                                    background: 'rgba(56, 189, 248, 0.15)',
-                                    color: '#38bdf8',
+                                    background: 'var(--primary-light)',
+                                    color: 'var(--primary)',
                                   }}
                                 >
                                   You

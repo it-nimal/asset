@@ -124,7 +124,7 @@ export default function NetworkManagement({ devices = [], onRefresh }) {
                 devices.map((dev, idx) => (
                   <tr key={dev._id || idx}>
                     <td>
-                      <span style={{ fontWeight: 700, color: '#818cf8', fontFamily: 'var(--font-mono)' }}>
+                      <span className="font-mono" style={{ fontWeight: 700, color: 'var(--primary)' }}>
                         {dev.hostname}
                       </span>
                     </td>
@@ -132,25 +132,26 @@ export default function NetworkManagement({ devices = [], onRefresh }) {
                       <span
                         className="badge"
                         style={{
-                          backgroundColor: 'rgba(255, 255, 255, 0.05)',
+                          backgroundColor: 'var(--bg-surface-elevated)',
                           color: 'var(--text-secondary)',
+                          border: '1px solid var(--border-default)',
                         }}
                       >
                         {dev.deviceType}
                       </span>
                     </td>
                     <td>
-                      <span style={{ fontFamily: 'var(--font-mono)', color: '#34d399', fontWeight: 600, fontSize: '0.78rem' }}>
+                      <span className="font-mono" style={{ color: 'var(--status-available-text)', fontWeight: 600, fontSize: '0.78rem' }}>
                         {dev.ipAddress}
                       </span>
                     </td>
                     <td>
-                      <span style={{ fontFamily: 'var(--font-mono)', color: 'var(--text-muted)', fontSize: '0.75rem' }}>
+                      <span className="font-mono" style={{ color: 'var(--text-muted)', fontSize: '0.75rem' }}>
                         {dev.managementIp || '—'}
                       </span>
                     </td>
                     <td>
-                      <span style={{ fontFamily: 'var(--font-mono)', color: 'var(--text-faint)', fontSize: '0.72rem' }}>
+                      <span className="font-mono" style={{ color: 'var(--text-faint)', fontSize: '0.72rem' }}>
                         {dev.macAddress || '—'}
                       </span>
                     </td>
@@ -169,14 +170,14 @@ export default function NetworkManagement({ devices = [], onRefresh }) {
                     </td>
                     <td>
                       <span
+                        className="font-mono"
                         style={{
                           fontSize: '0.72rem',
                           padding: '0.15rem 0.45rem',
                           borderRadius: 'var(--radius-xs)',
-                          backgroundColor: 'rgba(56, 189, 248, 0.1)',
-                          color: '#38bdf8',
+                          backgroundColor: 'var(--primary-light)',
+                          color: 'var(--primary)',
                           fontWeight: 700,
-                          fontFamily: 'var(--font-mono)',
                         }}
                       >
                         {dev.rack} / {dev.uPosition}
@@ -208,7 +209,7 @@ export default function NetworkManagement({ devices = [], onRefresh }) {
           <div className="modal-content" onClick={(e) => e.stopPropagation()}>
             <div className="modal-header">
               <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
-                <Radio size={18} color="#818cf8" />
+                <Radio size={18} color="var(--primary)" />
                 <h3 style={{ fontSize: '1.05rem', fontWeight: 700 }}>Register Network Infrastructure Node</h3>
               </div>
               <button

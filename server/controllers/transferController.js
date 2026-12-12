@@ -432,15 +432,25 @@ export const acknowledgeTransfer = async (req, res) => {
     const asset = await Asset.findById(transfer.assetId);
     if (!asset) return res.status(404).json({ success: false, message: 'Underlying asset not found' });
 
-    // Concurrency Protection: Verify asset custodian has not changed since transfer was created
+    // Concurrency Protection: Verify asset custodian has not changed to an unrelated person since transfer was created
     const currentCustodianName = (asset.userName || '').trim().toLowerCase();
     const currentCustodianCode = (asset.empCode || '').trim().toLowerCase();
+    const currentCustodianMail = (asset.mailId || '').trim().toLowerCase();
     const expectedFromCode = (transfer.fromEmpCode || '').trim().toLowerCase();
     const expectedFromName = (transfer.fromEmployeeName || '').trim().toLowerCase();
+    const expectedToCode = (transfer.toEmpCode || transfer.toEmployeeId || '').trim().toLowerCase();
+    const expectedToName = (transfer.toEmployeeName || '').trim().toLowerCase();
+    const expectedToMail = (transfer.toEmail || '').trim().toLowerCase();
+
+    const isAlreadyWithRecipient =
+      (expectedToMail && currentCustodianMail && currentCustodianMail === expectedToMail) ||
+      (expectedToCode && currentCustodianCode && currentCustodianCode === expectedToCode) ||
+      (expectedToName && currentCustodianName && currentCustodianName === expectedToName);
 
     if (
-      (expectedFromCode && currentCustodianCode && currentCustodianCode !== expectedFromCode) ||
-      (!expectedFromCode && expectedFromName && currentCustodianName !== expectedFromName)
+      !isAlreadyWithRecipient &&
+      ((expectedFromCode && currentCustodianCode && currentCustodianCode !== expectedFromCode) ||
+        (!expectedFromCode && expectedFromName && currentCustodianName !== expectedFromName))
     ) {
       return res.status(400).json({
         success: false,
@@ -449,8 +459,8 @@ export const acknowledgeTransfer = async (req, res) => {
     }
 
     // ATOMIC UPDATE: Switch Asset Master custodian to new employee
-    const oldUserName = asset.userName;
-    const oldEmpCode = asset.empCode;
+    const oldUserName = isAlreadyWithRecipient ? (transfer.fromEmployeeName || asset.userName) : asset.userName;
+    const oldEmpCode = isAlreadyWithRecipient ? (transfer.fromEmpCode || asset.empCode) : asset.empCode;
 
     asset.userName = transfer.toEmployeeName;
     asset.empCode = transfer.toEmpCode || transfer.toEmployeeId;

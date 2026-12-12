@@ -18,6 +18,7 @@ import {
   Eye,
 } from 'lucide-react';
 import { useToast } from '../common/Toast';
+import { normalizeDepartmentName } from '../../utils/format';
 
 const INVENTORY_STATUSES = [
   { id: 'all', label: 'All Inventory', icon: Boxes, color: '#38bdf8' },
@@ -99,10 +100,12 @@ export default function InventoryView({
   const deptOptions = useMemo(() => {
     const set = new Set();
     assets.forEach((a) => {
-      if (a.department) set.add(a.department);
+      const d = normalizeDepartmentName(a.department);
+      if (d) set.add(d);
     });
     departments.forEach((d) => {
-      if (d.name) set.add(d.name);
+      const n = normalizeDepartmentName(d.name);
+      if (n) set.add(n);
     });
     return Array.from(set).sort();
   }, [assets, departments]);
@@ -143,7 +146,10 @@ export default function InventoryView({
       }
 
       // Department filter
-      if (selectedDept !== 'All' && asset.department !== selectedDept) {
+      if (
+        selectedDept !== 'All' &&
+        normalizeDepartmentName(asset.department).toLowerCase() !== normalizeDepartmentName(selectedDept).toLowerCase()
+      ) {
         return false;
       }
 
@@ -234,30 +240,30 @@ export default function InventoryView({
   const getStatusBadge = (status) => {
     const st = (status || '').toLowerCase();
     if (st === 'available' || st === 'in stock') {
-      return { bg: 'rgba(16, 185, 129, 0.12)', color: '#34d399', text: 'Available' };
+      return { bg: 'var(--status-available-bg)', color: 'var(--status-available-text)', text: 'Available' };
     }
     if (st === 'assigned') {
-      return { bg: 'rgba(56, 189, 248, 0.12)', color: '#38bdf8', text: 'Assigned' };
+      return { bg: 'var(--status-assigned-bg)', color: 'var(--status-assigned-text)', text: 'Assigned' };
     }
     if (st === 'reserved') {
-      return { bg: 'rgba(96, 165, 250, 0.12)', color: '#60a5fa', text: 'Reserved' };
+      return { bg: 'var(--primary-light)', color: 'var(--primary)', text: 'Reserved' };
     }
     if (st.includes('maintenance') || st.includes('repair')) {
-      return { bg: 'rgba(245, 158, 11, 0.12)', color: '#fbbf24', text: 'Maintenance' };
+      return { bg: 'var(--status-pending-bg)', color: 'var(--status-pending-text)', text: 'Maintenance' };
     }
     if (st.includes('qc')) {
-      return { bg: 'rgba(249, 115, 22, 0.12)', color: '#f97316', text: 'Under QC' };
+      return { bg: 'var(--status-warning-bg)', color: 'var(--status-warning-text)', text: 'Under QC' };
     }
     if (st.includes('damaged')) {
-      return { bg: 'rgba(239, 68, 68, 0.12)', color: '#ef4444', text: 'Damaged' };
+      return { bg: 'var(--status-lost-bg)', color: 'var(--status-lost-text)', text: 'Damaged' };
     }
     if (st.includes('retired')) {
-      return { bg: 'rgba(148, 163, 184, 0.12)', color: '#94a3b8', text: 'Retired' };
+      return { bg: 'var(--status-retired-bg)', color: 'var(--status-retired-text)', text: 'Retired' };
     }
     if (st.includes('disposed') || st.includes('scrapped')) {
-      return { bg: 'rgba(100, 116, 139, 0.12)', color: '#64748b', text: 'Disposed' };
+      return { bg: 'var(--status-retired-bg)', color: 'var(--status-retired-text)', text: 'Disposed' };
     }
-    return { bg: 'rgba(148, 163, 184, 0.12)', color: '#94a3b8', text: status || 'Unknown' };
+    return { bg: 'var(--status-maintenance-bg)', color: 'var(--status-maintenance-text)', text: status || 'Unknown' };
   };
 
   return (
@@ -361,7 +367,7 @@ export default function InventoryView({
                     style={{
                       fontSize: '0.72rem',
                       fontWeight: 600,
-                      color: isSelected ? '#ffffff' : 'var(--text-muted)',
+                      color: isSelected ? 'var(--text-primary)' : 'var(--text-muted)',
                       whiteSpace: 'nowrap',
                       overflow: 'hidden',
                       textOverflow: 'ellipsis',
@@ -597,14 +603,14 @@ export default function InventoryView({
                   return (
                     <tr key={asset._id || asset.id}>
                       {/* Asset Tag */}
-                      <td style={{ fontWeight: 700, fontFamily: 'var(--font-mono)', color: '#38bdf8' }}>
+                      <td style={{ fontWeight: 700, fontFamily: 'var(--font-mono)', color: 'var(--primary)' }}>
                         <button
                           type="button"
                           onClick={() => onViewDetails && onViewDetails(asset, 'overview')}
                           style={{
                             background: 'none',
                             border: 'none',
-                            color: '#38bdf8',
+                            color: 'var(--primary)',
                             cursor: 'pointer',
                             fontWeight: 700,
                             fontFamily: 'var(--font-mono)',
@@ -639,7 +645,7 @@ export default function InventoryView({
                             fontWeight: 600,
                             padding: '0.15rem 0.45rem',
                             borderRadius: 'var(--radius-sm)',
-                            backgroundColor: 'rgba(255, 255, 255, 0.05)',
+                            backgroundColor: 'var(--bg-surface-elevated)',
                             color: 'var(--text-secondary)',
                           }}
                         >

@@ -27,6 +27,7 @@ import {
 import { COMPANY_DEPARTMENTS, COMPANY_PLANTS } from '../../constants/organization';
 import { STATUS_COLORS, getStatusStyle } from '../../constants/statusConstants';
 import { getWarrantyStatus } from '../../utils/warrantyUtils';
+import { normalizeDepartmentName } from '../../utils/format';
 import BulkImportExportModal from './BulkImportExportModal';
 
 export { STATUS_COLORS, getStatusStyle };
@@ -69,7 +70,13 @@ export default function AssetTable({
 
   // Filter options derived from company standards & data
   const departments = useMemo(
-    () => ['All', ...new Set([...COMPANY_DEPARTMENTS, ...assets.map((a) => a.department).filter(Boolean)])],
+    () => [
+      'All',
+      ...new Set([
+        ...COMPANY_DEPARTMENTS.map(normalizeDepartmentName),
+        ...assets.map((a) => normalizeDepartmentName(a.department)).filter(Boolean),
+      ]),
+    ],
     [assets]
   );
   const locations = useMemo(
@@ -141,7 +148,10 @@ export default function AssetTable({
       if (statusFilter !== 'All' && item.status !== statusFilter) return false;
 
       // Department filter
-      if (deptFilter !== 'All' && item.department !== deptFilter) return false;
+      if (
+        deptFilter !== 'All' &&
+        normalizeDepartmentName(item.department).toLowerCase() !== normalizeDepartmentName(deptFilter).toLowerCase()
+      ) return false;
 
       // Location filter
       if (locationFilter !== 'All' && item.plant !== locationFilter) return false;
@@ -323,10 +333,10 @@ export default function AssetTable({
           <div
             style={{
               display: 'flex',
-              backgroundColor: 'rgba(0, 0, 0, 0.25)',
+              backgroundColor: 'var(--bg-surface-elevated)',
               borderRadius: 'var(--radius-md)',
-              padding: '2px',
-              border: '1px solid var(--border-subtle)',
+              padding: '3px',
+              border: '1px solid var(--border-default)',
             }}
           >
             {['All', 'Assigned', 'Available', 'Under Maintenance'].map((st) => {
@@ -345,8 +355,8 @@ export default function AssetTable({
                     fontWeight: isAct ? 700 : 500,
                     borderRadius: 'var(--radius-sm)',
                     border: 'none',
-                    backgroundColor: isAct ? 'var(--primary-light)' : 'transparent',
-                    color: isAct ? '#a5b4fc' : 'var(--text-muted)',
+                    backgroundColor: isAct ? 'var(--primary)' : 'transparent',
+                    color: isAct ? '#ffffff' : 'var(--text-muted)',
                     cursor: 'pointer',
                     transition: 'all 0.15s ease',
                   }}
@@ -455,9 +465,9 @@ export default function AssetTable({
             <span
               style={{
                 fontSize: '0.72rem',
-                backgroundColor: 'rgba(99, 102, 241, 0.15)',
-                color: '#a5b4fc',
-                border: '1px solid rgba(99, 102, 241, 0.3)',
+                backgroundColor: 'var(--primary-light)',
+                color: 'var(--primary)',
+                border: '1px solid var(--status-assigned-border)',
                 padding: '0.2rem 0.5rem',
                 borderRadius: 'var(--radius-sm)',
                 display: 'flex',
@@ -487,17 +497,15 @@ export default function AssetTable({
           <button
             type="button"
             onClick={() => setShowBulkModal(true)}
-            className="btn btn-xs"
+            className="btn btn-outline btn-xs"
             style={{
               display: 'flex',
               alignItems: 'center',
               gap: '0.4rem',
-              backgroundColor: 'rgba(99, 102, 241, 0.2)',
-              color: '#38bdf8',
-              border: '1px solid rgba(99, 102, 241, 0.35)',
+              backgroundColor: 'var(--primary-light)',
+              color: 'var(--primary)',
+              borderColor: 'var(--status-assigned-border)',
               fontWeight: 600,
-              cursor: 'pointer',
-              borderRadius: 'var(--radius-sm)',
             }}
             title="Import or Export full 38-column company roster"
           >
@@ -523,7 +531,7 @@ export default function AssetTable({
             animation: 'slideUp 0.15s ease-out',
           }}
         >
-          <span style={{ fontSize: '0.8rem', fontWeight: 600, color: '#a5b4fc' }}>
+          <span style={{ fontSize: '0.8rem', fontWeight: 600, color: 'var(--primary)' }}>
             {selectedIds.length} {selectedIds.length === 1 ? 'asset' : 'assets'} selected
           </span>
           <div style={{ display: 'flex', gap: '0.5rem' }}>
@@ -559,7 +567,7 @@ export default function AssetTable({
                     style={{ background: 'none', border: 'none', cursor: 'pointer', color: 'var(--text-muted)', display: 'flex' }}
                   >
                     {selectedIds.length === paginatedAssets.length && paginatedAssets.length > 0 ? (
-                      <CheckSquare size={16} color="#38bdf8" />
+                      <CheckSquare size={16} color="var(--primary)" />
                     ) : (
                       <Square size={16} />
                     )}
@@ -647,7 +655,7 @@ export default function AssetTable({
                           onClick={() => toggleSelectOne(asset._id)}
                           style={{ background: 'none', border: 'none', cursor: 'pointer', color: 'var(--text-muted)', display: 'flex' }}
                         >
-                          {isSelected ? <CheckSquare size={16} color="#38bdf8" /> : <Square size={16} />}
+                          {isSelected ? <CheckSquare size={16} color="var(--primary)" /> : <Square size={16} />}
                         </button>
                       </td>
 
@@ -659,7 +667,7 @@ export default function AssetTable({
                             style={{
                               fontFamily: 'var(--font-mono)',
                               fontWeight: 700,
-                              color: '#38bdf8',
+                              color: 'var(--primary)',
                               cursor: 'pointer',
                             }}
                           >
@@ -749,7 +757,7 @@ export default function AssetTable({
                           title={asset.userName && asset.userName !== 'Unassigned' && onViewEmployee ? 'Click to inspect employee profile' : undefined}
                           onMouseEnter={(e) => {
                             if (asset.userName && asset.userName !== 'Unassigned' && onViewEmployee) {
-                              e.currentTarget.style.backgroundColor = 'rgba(56, 189, 248, 0.1)';
+                              e.currentTarget.style.backgroundColor = 'var(--bg-surface-hover)';
                             }
                           }}
                           onMouseLeave={(e) => {
@@ -761,8 +769,8 @@ export default function AssetTable({
                               width: '24px',
                               height: '24px',
                               borderRadius: 'var(--radius-full)',
-                              backgroundColor: asset.userName && asset.userName !== 'Unassigned' ? 'var(--primary-light)' : 'rgba(255,255,255,0.05)',
-                              color: asset.userName && asset.userName !== 'Unassigned' ? '#38bdf8' : 'var(--text-faint)',
+                              backgroundColor: asset.userName && asset.userName !== 'Unassigned' ? 'var(--primary-light)' : 'var(--bg-surface-elevated)',
+                              color: asset.userName && asset.userName !== 'Unassigned' ? 'var(--primary)' : 'var(--text-faint)',
                               display: 'flex',
                               alignItems: 'center',
                               justifyContent: 'center',
@@ -774,7 +782,7 @@ export default function AssetTable({
                             {(asset.userName || 'U').charAt(0).toUpperCase()}
                           </div>
                           <div style={{ display: 'flex', flexDirection: 'column' }}>
-                            <span style={{ fontWeight: 600, color: asset.userName !== 'Unassigned' ? (onViewEmployee ? '#38bdf8' : 'var(--text-primary)') : 'var(--text-faint)' }}>
+                            <span style={{ fontWeight: 600, color: asset.userName !== 'Unassigned' ? (onViewEmployee ? 'var(--primary)' : 'var(--text-primary)') : 'var(--text-faint)' }}>
                               {asset.userName || 'Unassigned'}
                             </span>
                             {asset.empCode && (
@@ -835,7 +843,7 @@ export default function AssetTable({
                             }}
                             className="btn btn-ghost btn-icon btn-xs"
                             title="Print Barcode Asset Tag Sticker"
-                            style={{ color: '#0284c7' }}
+                            style={{ color: 'var(--primary)' }}
                           >
                             <Barcode size={14} />
                           </button>
@@ -846,7 +854,7 @@ export default function AssetTable({
                               onClick={() => onAssign(asset)}
                               className="btn btn-ghost btn-icon btn-xs"
                               title="Assign to Employee"
-                              style={{ color: '#34d399' }}
+                              style={{ color: 'var(--status-available-text)' }}
                             >
                               <UserCheck size={14} />
                             </button>
@@ -858,7 +866,7 @@ export default function AssetTable({
                               onClick={() => onTransfer(asset)}
                               className="btn btn-ghost btn-icon btn-xs"
                               title="Transfer Custody"
-                              style={{ color: '#38bdf8' }}
+                              style={{ color: 'var(--primary)' }}
                             >
                               <ArrowRightLeft size={14} />
                             </button>
@@ -870,7 +878,7 @@ export default function AssetTable({
                               onClick={() => onReturn(asset)}
                               className="btn btn-ghost btn-icon btn-xs"
                               title="Return to Stock"
-                              style={{ color: '#38bdf8' }}
+                              style={{ color: 'var(--primary)' }}
                             >
                               <Undo2 size={14} />
                             </button>
@@ -885,7 +893,7 @@ export default function AssetTable({
                               }}
                               className="btn btn-ghost btn-icon btn-xs"
                               title="Record Return from Repair (Wapsi / Repaired)"
-                              style={{ color: '#34d399' }}
+                              style={{ color: 'var(--status-available-text)' }}
                             >
                               <CheckCircle2 size={14} />
                             </button>
@@ -897,7 +905,7 @@ export default function AssetTable({
                               onClick={() => onMaintenance(asset)}
                               className="btn btn-ghost btn-icon btn-xs"
                               title="Log Maintenance Ticket"
-                              style={{ color: '#fbbf24' }}
+                              style={{ color: 'var(--status-pending-text)' }}
                             >
                               <Wrench size={14} />
                             </button>
@@ -909,7 +917,7 @@ export default function AssetTable({
                               onClick={() => onEdit(asset)}
                               className="btn btn-ghost btn-icon btn-xs"
                               title="Edit Asset Details"
-                              style={{ color: '#38bdf8' }}
+                              style={{ color: 'var(--primary)' }}
                             >
                               <Edit3 size={14} />
                             </button>
@@ -921,7 +929,7 @@ export default function AssetTable({
                               onClick={() => onRetire(asset)}
                               className="btn btn-ghost btn-icon btn-xs"
                               title="Retire / Decommission Asset"
-                              style={{ color: '#94a3b8' }}
+                              style={{ color: 'var(--text-muted)' }}
                             >
                               <Archive size={14} />
                             </button>
@@ -933,7 +941,7 @@ export default function AssetTable({
                               onClick={() => onDelete(asset)}
                               className="btn btn-ghost btn-icon btn-xs"
                               title="Delete Asset"
-                              style={{ color: '#f87171' }}
+                              style={{ color: 'var(--status-lost-text)' }}
                             >
                               <Trash2 size={14} />
                             </button>
@@ -958,7 +966,7 @@ export default function AssetTable({
             alignItems: 'center',
             flexWrap: 'wrap',
             gap: '0.75rem',
-            backgroundColor: 'rgba(9, 15, 26, 0.45)',
+            backgroundColor: 'var(--bg-surface-raised)',
           }}
         >
           <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', fontSize: '0.75rem', color: 'var(--text-muted)' }}>

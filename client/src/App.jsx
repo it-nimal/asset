@@ -144,6 +144,7 @@ function ITAMApp() {
   const [detailsInitialTab, setDetailsInitialTab] = useState('overview');
   const [selectedEmployeeForProfile, setSelectedEmployeeForProfile] = useState(null);
   const [selectedAssetForAssign, setSelectedAssetForAssign] = useState(null);
+  const [selectedEmployeeForAssign, setSelectedEmployeeForAssign] = useState(null);
   const [selectedAssetForTransfer, setSelectedAssetForTransfer] = useState(null);
   const [selectedAssetForReturn, setSelectedAssetForReturn] = useState(null);
   const [selectedAssetForEdit, setSelectedAssetForEdit] = useState(null);
@@ -452,7 +453,13 @@ function ITAMApp() {
           stats={stats}
           assets={assets}
           employees={employees}
+          software={software}
+          departments={departments}
+          locations={locations}
+          dbConnected={dbConnected}
           globalSearch={globalSearch}
+          onRefresh={loadData}
+          onOpenBulkInward={() => setShowBulkImportModal(true)}
           onNavigate={(page) => setActivePage(page)}
           onViewDetails={(asset, tab = 'overview') => {
             setSelectedAssetForDetails(asset);
@@ -460,6 +467,7 @@ function ITAMApp() {
           }}
           onViewEmployee={(emp) => setSelectedEmployeeForProfile(emp)}
           onAssign={(asset) => setSelectedAssetForAssign(asset)}
+          onAssignEmployee={(emp) => setSelectedEmployeeForAssign(emp)}
           onTransfer={(asset) => setSelectedAssetForTransfer(asset)}
           onReturn={(asset) => setSelectedAssetForReturn(asset)}
           onMaintenanceReturn={(asset) => setSelectedAssetForMaintenanceReturn(asset)}
@@ -536,9 +544,9 @@ function ITAMApp() {
                   alignItems: 'center',
                   gap: '0.4rem',
                   fontWeight: 600,
-                  borderColor: 'rgba(56, 189, 248, 0.45)',
-                  color: '#38bdf8',
-                  backgroundColor: 'rgba(56, 189, 248, 0.08)',
+                  borderColor: 'var(--status-assigned-border)',
+                  color: 'var(--primary)',
+                  backgroundColor: 'var(--primary-light)',
                 }}
                 title="Download 38-column Excel template with samples and guide"
               >
@@ -971,17 +979,22 @@ function ITAMApp() {
         />
       )}
 
-      {selectedAssetForAssign && (
+      {(selectedAssetForAssign || selectedEmployeeForAssign) && (
         <AssetAllocationModal
+          initialEmployee={selectedEmployeeForAssign}
           initialAsset={selectedAssetForAssign?._id ? selectedAssetForAssign : null}
           initialAssets={Array.isArray(selectedAssetForAssign) ? selectedAssetForAssign : (selectedAssetForAssign?._id ? [selectedAssetForAssign] : [])}
           employees={employees}
           assets={assets}
           departments={departments}
           locations={locations}
-          onClose={() => setSelectedAssetForAssign(null)}
+          onClose={() => {
+            setSelectedAssetForAssign(null);
+            setSelectedEmployeeForAssign(null);
+          }}
           onSuccess={(allocated) => {
             setSelectedAssetForAssign(null);
+            setSelectedEmployeeForAssign(null);
             handleAssetUpdated(allocated);
           }}
         />

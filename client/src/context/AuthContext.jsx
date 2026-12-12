@@ -184,13 +184,13 @@ export function AuthProvider({ children }) {
     >
       {initializing ? (
         <div
-          className="login-viewport"
           style={{
             display: 'flex',
             alignItems: 'center',
             justifyContent: 'center',
             minHeight: '100vh',
-            backgroundColor: '#0f172a',
+            backgroundColor: 'var(--bg-canvas)',
+            color: 'var(--text-primary)',
           }}
         >
           <div
@@ -205,19 +205,19 @@ export function AuthProvider({ children }) {
               style={{
                 width: '36px',
                 height: '36px',
-                border: '3px solid #3b82f6',
+                border: '3px solid var(--primary)',
                 borderTopColor: 'transparent',
                 borderRadius: '50%',
-                animation: 'spin 1s linear infinite',
+                animation: 'spin 0.8s linear infinite',
               }}
             />
             <span
               style={{
-                color: '#94a3b8',
+                color: 'var(--text-muted)',
                 fontSize: '14px',
-                fontFamily: 'Inter, system-ui, sans-serif',
+                fontFamily: 'var(--font-sans)',
                 fontWeight: 500,
-                letterSpacing: '0.025em',
+                letterSpacing: '0.02em',
               }}
             >
               Verifying session...

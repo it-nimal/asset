@@ -220,7 +220,7 @@ export default function AuditLogView() {
               gap: '0.65rem',
             }}
           >
-            <Activity size={24} style={{ color: '#38bdf8' }} />
+            <Activity size={24} style={{ color: 'var(--primary)' }} />
             Enterprise System Audit Trail
           </h1>
           <p style={{ fontSize: '0.82rem', color: 'var(--text-muted)', marginTop: '0.2rem' }}>
@@ -292,8 +292,8 @@ export default function AuditLogView() {
             padding: '0.85rem 1.25rem',
             marginBottom: '1.25rem',
             borderRadius: '8px',
-            backgroundColor: 'rgba(56, 189, 248, 0.08)',
-            border: '1px solid rgba(56, 189, 248, 0.25)',
+            backgroundColor: 'var(--primary-light)',
+            border: '1px solid var(--status-assigned-border)',
             color: 'var(--text-secondary)',
             fontSize: '0.8rem',
             display: 'flex',
@@ -301,7 +301,7 @@ export default function AuditLogView() {
             gap: '0.65rem',
           }}
         >
-          <ShieldCheck size={18} color="#38bdf8" />
+          <ShieldCheck size={18} color="var(--primary)" />
           <span>
             <strong>Personal Activity Stream:</strong> You are viewing your own security events, logins, and asset custody transactions. Full enterprise logs across all users are restricted to Administrators.
           </span>
@@ -327,8 +327,8 @@ export default function AuditLogView() {
           </div>
         </div>
 
-        <div className="card" style={{ padding: '1rem 1.25rem', borderLeft: '3px solid #10b981' }}>
-          <div style={{ fontSize: '0.75rem', color: '#34d399', fontWeight: 600 }}>Timezone Standard</div>
+        <div className="card" style={{ padding: '1rem 1.25rem', borderLeft: '3px solid var(--status-available-accent)' }}>
+          <div style={{ fontSize: '0.75rem', color: 'var(--status-available-text)', fontWeight: 600 }}>Timezone Standard</div>
           <div style={{ fontSize: '1.15rem', fontWeight: 800, color: 'var(--text-primary)', marginTop: '0.45rem' }}>
             Asia/Kolkata (IST)
           </div>
@@ -337,14 +337,14 @@ export default function AuditLogView() {
           </div>
         </div>
 
-        <div className="card" style={{ padding: '1rem 1.25rem', borderLeft: '3px solid #38bdf8' }}>
-          <div style={{ fontSize: '0.75rem', color: '#38bdf8', fontWeight: 600 }}>Integrity Status</div>
-          <div style={{ fontSize: '1.15rem', fontWeight: 800, color: '#38bdf8', marginTop: '0.45rem', display: 'flex', alignItems: 'center', gap: '0.4rem' }}>
-            <CheckCircle size={18} color="#38bdf8" />
+        <div className="card" style={{ padding: '1rem 1.25rem', borderLeft: '3px solid var(--primary)' }}>
+          <div style={{ fontSize: '0.75rem', color: 'var(--primary)', fontWeight: 600 }}>Integrity Status</div>
+          <div style={{ fontSize: '1.15rem', fontWeight: 800, color: 'var(--primary)', marginTop: '0.45rem', display: 'flex', alignItems: 'center', gap: '0.4rem' }}>
+            <CheckCircle size={18} color="var(--primary)" />
             Append-Only
           </div>
           <div style={{ fontSize: '0.72rem', color: 'var(--text-muted)', marginTop: '0.2rem' }}>
-            Deletions & overwrites blocked
+            Deletions &amp; overwrites blocked
           </div>
         </div>
       </div>

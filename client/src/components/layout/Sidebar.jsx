@@ -77,9 +77,14 @@ export default function Sidebar({
       ]
     : [
         {
+          title: 'Overview',
+          items: [
+            { id: 'dashboard', label: 'Command Dashboard', icon: LayoutDashboard },
+          ],
+        },
+        {
           title: 'User & Employee Workspaces',
           items: [
-            { id: 'dashboard', label: 'User Operations Dashboard', icon: LayoutDashboard },
             { id: 'org-employees', label: 'All Users & Workstations', icon: Users, count: employeesCount || stats?.totalEmployees },
             { id: 'employee-self-service', label: 'My Assigned Assets (Staff)', icon: Laptop },
             { id: 'asset-assign', label: 'Allocate Workstation Bundle', icon: UserCheck, isAction: true },
@@ -164,22 +169,40 @@ export default function Sidebar({
           backgroundColor: 'var(--bg-surface-raised)',
         }}
       >
-        <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem' }}>
+        <a
+          href="#dashboard"
+          onClick={(e) => {
+            e.preventDefault();
+            handleSelect('dashboard');
+          }}
+          title="Go to Home Dashboard"
+          aria-label="Go to Home Dashboard"
+          style={{
+            display: 'flex',
+            alignItems: 'center',
+            gap: '0.75rem',
+            textDecoration: 'none',
+            cursor: 'pointer',
+          }}
+        >
           <img
             src={logo}
             alt="Vitromed Logo"
             style={{
-              height: '32px',
+              height: '30px',
               width: 'auto',
               objectFit: 'contain',
-              filter: 'drop-shadow(0 2px 6px rgba(56,189,248,0.4))',
             }}
           />
-          <div>
-            
-           
+          <div style={{ display: 'flex', flexDirection: 'column', lineHeight: 1.1 }}>
+            <span style={{ fontSize: '0.84rem', fontWeight: 800, color: 'var(--text-primary)', letterSpacing: '-0.02em' }}>
+              AssetFlow
+            </span>
+            <span style={{ fontSize: '0.65rem', fontWeight: 600, color: 'var(--text-muted)' }}>
+              ITAM Suite
+            </span>
           </div>
-        </div>
+        </a>
 
         {/* Sidebar Hide / Close Button (works on both Desktop and Mobile) */}
         {(onCloseSidebar || onCloseMobile) && (
@@ -358,24 +381,24 @@ export default function Sidebar({
             borderRadius: 'var(--radius-sm)',
             backgroundColor:
               user?.role === 'Super Admin'
-                ? 'rgba(168, 85, 247, 0.15)'
+                ? 'rgba(139, 92, 246, 0.14)'
                 : user?.role === 'Admin' || user?.role === 'IT Admin'
                 ? 'var(--primary-light)'
-                : 'rgba(100, 116, 139, 0.15)',
+                : 'var(--bg-surface-elevated)',
             color:
               user?.role === 'Super Admin'
-                ? '#c084fc'
+                ? '#8b5cf6'
                 : user?.role === 'Admin' || user?.role === 'IT Admin'
                 ? 'var(--primary)'
-                : '#94a3b8',
+                : 'var(--text-secondary)',
             fontWeight: 700,
             whiteSpace: 'nowrap',
             border: `1px solid ${
               user?.role === 'Super Admin'
-                ? 'rgba(168, 85, 247, 0.3)'
+                ? 'rgba(139, 92, 246, 0.3)'
                 : user?.role === 'Admin' || user?.role === 'IT Admin'
-                ? 'rgba(56, 189, 248, 0.3)'
-                : 'rgba(100, 116, 139, 0.3)'
+                ? 'var(--status-assigned-border)'
+                : 'var(--border-default)'
             }`,
           }}
         >

@@ -7,12 +7,13 @@ import {
   Vendor,
   Software,
   Maintenance,
+  Transfer,
 } from '../models/Asset.js';
 import { isDBConnected } from '../config/db.js';
 import { recordAuditLog, calculateDiff, sanitizeData } from '../utils/auditService.js';
 import { normalizeRole } from '../middleware/auth.js';
 import { generateNextDepartmentAssetTag } from '../utils/assetTag.js';
-import { escapeRegex, isNAOrDummy } from '../utils/textHelpers.js';
+import { escapeRegex, isNAOrDummy, normalizeDepartmentName } from '../utils/textHelpers.js';
 
 export { isNAOrDummy };
 
@@ -265,6 +266,9 @@ export const getAssetById = async (req, res) => {
 export const createAsset = async (req, res) => {
   try {
     const assetData = sanitizeAssetCategoryFields({ ...req.body });
+    if (assetData.department) {
+      assetData.department = normalizeDepartmentName(assetData.department);
+    }
     if (!assetData.sn) {
       const highest = await Asset.findOne({ sn: { $ne: null } }).sort({ sn: -1 });
       assetData.sn = (highest?.sn || 0) + 1;
@@ -341,6 +345,9 @@ export const updateAsset = async (req, res) => {
 
     const oldState = asset.toObject();
     const payload = sanitizeAssetCategoryFields({ ...req.body });
+    if (payload.department) {
+      payload.department = normalizeDepartmentName(payload.department);
+    }
     const updated = await Asset.findByIdAndUpdate(req.params.id, payload, { new: true, runValidators: true });
     const diff = calculateDiff(oldState, updated.toObject());
 
@@ -909,8 +916,8 @@ export const normalizeExcelAssetRecord = (rawItem, fallbackSn = 1) => {
   };
   const mailId = normalizeOptionalField(getVal('mailId', "Mail Id's", 'Mail Id', 'Email', 'Email ID', 'Mail', 'Mail ID'));
   const userStatus = getVal('userStatus', 'User Status', 'Status (User)') || 'Active';
-  let department = getVal('department', 'Department', 'Dept', 'Division') || '';
-  if (['n/a', 'na', 'none', '-', 'null'].includes((department || '').trim().toLowerCase())) {
+  let department = normalizeDepartmentName(getVal('department', 'Department', 'Dept', 'Division') || '');
+  if (['n/a', 'na', 'none', '-', 'null'].includes(department.toLowerCase())) {
     department = '';
   }
   const plant = getVal('plant', 'Plant', 'Location', 'Facility') || 'Vitromed';
@@ -1886,9 +1893,44 @@ export const acknowledgeAsset = async (req, res) => {
     const asset = await Asset.findById(id);
     if (!asset) return res.status(404).json({ success: false, message: 'Asset not found' });
 
+    const resolvedNotes = acknowledgementNotes || notes || 'Asset received in good working condition';
+
+    // Also finalize any pending transfer for this asset targeted to the current custodian
+    const pendingTransfers = await Transfer.find({
+      assetId: asset._id,
+      status: 'Acknowledgement Pending',
+    });
+    let completedTransferCount = 0;
+
+    for (const transfer of pendingTransfers) {
+      transfer.status = 'Completed';
+      transfer.acknowledgedBy = actorName || transfer.toEmployeeName || asset.userName;
+      transfer.acknowledgementDate = new Date();
+      transfer.acknowledgementNotes = resolvedNotes;
+      if (Array.isArray(transfer.history)) {
+        transfer.history.push({
+          date: new Date(),
+          action: 'Acknowledgement Received',
+          performedBy: actorName || transfer.toEmployeeName || 'Employee',
+          details: `Custody confirmed and receipt acknowledged for ${asset.assetNo || asset.sr}.`,
+        });
+      }
+      await transfer.save();
+      completedTransferCount++;
+    }
+
+    if (asset.receiptAcknowledged && completedTransferCount === 0) {
+      return res.status(200).json({
+        success: true,
+        alreadyAcknowledged: true,
+        message: `Receipt already confirmed for asset ${asset.assetNo || asset.sr}`,
+        data: asset,
+      });
+    }
+
     asset.receiptAcknowledged = true;
     asset.receiptAcknowledgedAt = new Date();
-    asset.acknowledgementNotes = acknowledgementNotes || notes || 'Asset received in good working condition';
+    asset.acknowledgementNotes = resolvedNotes;
 
     asset.history.unshift({
       action: 'Receipt Acknowledged',
@@ -1908,6 +1950,7 @@ export const acknowledgeAsset = async (req, res) => {
       newValues: {
         receiptAcknowledged: true,
         acknowledgementNotes: asset.acknowledgementNotes,
+        completedTransfers: completedTransferCount,
       },
       details: `Custodian ${asset.userName} acknowledged receipt for ${asset.assetNo || asset.sr}`,
     });

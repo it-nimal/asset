@@ -24,6 +24,7 @@ import VendorListTab from './VendorListTab';
 import { AssignEmployeeIdModal, AddEmployeeModal, DeleteEmployeeModal } from './EmployeeModals';
 
 import { getEmployeeAssets } from '../../utils/employeeAssets';
+import { normalizeDepartmentName } from '../../utils/format';
 
 export default function OrganizationView({
   type = 'employees',
@@ -92,7 +93,9 @@ export default function OrganizationView({
           (a.model || '').toLowerCase().includes(q)
         );
 
-      const matchesDept = departmentFilter === 'All' || e.department === departmentFilter;
+      const matchesDept =
+        departmentFilter === 'All' ||
+        normalizeDepartmentName(e.department).toLowerCase() === normalizeDepartmentName(departmentFilter).toLowerCase();
       const matchesStatus = statusFilter === 'All' || (e.status || 'Active') === statusFilter;
       const matchesFleet =
         fleetFilter === 'All' ||
@@ -111,9 +114,9 @@ export default function OrganizationView({
   const withIdCount = useMemo(() => employees.filter((e) => Boolean(e.employeeId && e.employeeId.trim())).length, [employees]);
 
   const deptList = useMemo(() => {
-    const fromDepts = departments.map((d) => d.name);
-    const fromEmps = employees.map((e) => e.department).filter(Boolean);
-    return Array.from(new Set([...COMPANY_DEPARTMENTS, ...fromDepts, ...fromEmps])).sort();
+    const fromDepts = departments.map((d) => normalizeDepartmentName(d.name)).filter(Boolean);
+    const fromEmps = employees.map((e) => normalizeDepartmentName(e.department)).filter(Boolean);
+    return Array.from(new Set([...COMPANY_DEPARTMENTS.map(normalizeDepartmentName), ...fromDepts, ...fromEmps])).sort();
   }, [departments, employees]);
 
   return (

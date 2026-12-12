@@ -99,7 +99,7 @@ export default function SoftwareManagement({ software = [], onRefresh }) {
       >
         <div className="card" style={{ padding: '1.25rem' }}>
           <div style={{ fontSize: '0.78rem', color: 'var(--text-muted)', fontWeight: 600 }}>Total License Seats</div>
-          <div style={{ fontSize: '1.85rem', fontWeight: 800, color: '#38bdf8', marginTop: '0.5rem', lineHeight: 1 }}>
+          <div style={{ fontSize: '1.85rem', fontWeight: 800, color: 'var(--primary)', marginTop: '0.5rem', lineHeight: 1 }}>
             {totalPurchased} Seats
           </div>
           <div style={{ fontSize: '0.72rem', color: 'var(--text-faint)', marginTop: '0.35rem' }}>
@@ -109,7 +109,7 @@ export default function SoftwareManagement({ software = [], onRefresh }) {
 
         <div className="card" style={{ padding: '1.25rem' }}>
           <div style={{ fontSize: '0.78rem', color: 'var(--text-muted)', fontWeight: 600 }}>Active Seats Utilized</div>
-          <div style={{ fontSize: '1.85rem', fontWeight: 800, color: '#34d399', marginTop: '0.5rem', lineHeight: 1 }}>
+          <div style={{ fontSize: '1.85rem', fontWeight: 800, color: 'var(--status-available-text)', marginTop: '0.5rem', lineHeight: 1 }}>
             {totalAllocated} Active
           </div>
           <div style={{ fontSize: '0.72rem', color: 'var(--text-faint)', marginTop: '0.35rem' }}>
@@ -119,7 +119,7 @@ export default function SoftwareManagement({ software = [], onRefresh }) {
 
         <div className="card" style={{ padding: '1.25rem' }}>
           <div style={{ fontSize: '0.78rem', color: 'var(--text-muted)', fontWeight: 600 }}>Active Packages</div>
-          <div style={{ fontSize: '1.85rem', fontWeight: 800, color: '#f59e0b', marginTop: '0.5rem', lineHeight: 1 }}>
+          <div style={{ fontSize: '1.85rem', fontWeight: 800, color: 'var(--status-pending-text)', marginTop: '0.5rem', lineHeight: 1 }}>
             {software.length} Suites
           </div>
           <div style={{ fontSize: '0.72rem', color: 'var(--text-faint)', marginTop: '0.35rem' }}>
@@ -183,19 +183,12 @@ export default function SoftwareManagement({ software = [], onRefresh }) {
                         <span style={{ color: 'var(--text-secondary)' }}>{s.vendor || 'Independent'}</span>
                       </td>
                       <td>
-                        <span
-                          className="badge"
-                          style={{
-                            backgroundColor: 'rgba(99, 102, 241, 0.1)',
-                            color: '#a5b4fc',
-                            borderColor: 'rgba(99, 102, 241, 0.25)',
-                          }}
-                        >
+                        <span className="badge badge-info">
                           {s.licenseType}
                         </span>
                       </td>
                       <td>
-                        <span style={{ fontFamily: 'var(--font-mono)', fontSize: '0.75rem', color: 'var(--text-muted)' }}>
+                        <span className="font-mono" style={{ fontSize: '0.75rem', color: 'var(--text-muted)' }}>
                           {s.licenseKey ? `${s.licenseKey.substring(0, 8)}...` : 'Pre-Activated'}
                         </span>
                       </td>
@@ -203,30 +196,21 @@ export default function SoftwareManagement({ software = [], onRefresh }) {
                         <span style={{ fontWeight: 600 }}>{total}</span>
                       </td>
                       <td>
-                        <span style={{ color: '#38bdf8', fontWeight: 600 }}>{used}</span>
+                        <span style={{ color: 'var(--primary)', fontWeight: 600 }}>{used}</span>
                       </td>
                       <td>
-                        <span style={{ color: available > 0 ? '#34d399' : '#f87171', fontWeight: 600 }}>
+                        <span style={{ color: available > 0 ? 'var(--status-available-text)' : 'var(--status-lost-text)', fontWeight: 600 }}>
                           {available}
                         </span>
                       </td>
                       <td style={{ minWidth: '120px' }}>
                         <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
-                          <div
-                            style={{
-                              flex: 1,
-                              height: '5px',
-                              backgroundColor: 'rgba(255, 255, 255, 0.06)',
-                              borderRadius: 'var(--radius-full)',
-                              overflow: 'hidden',
-                            }}
-                          >
+                          <div className="dash-progress-track" style={{ flex: 1, height: '6px' }}>
                             <div
+                              className="dash-progress-fill"
                               style={{
                                 width: `${pct}%`,
-                                height: '100%',
-                                backgroundColor: pct > 85 ? '#f59e0b' : '#34d399',
-                                borderRadius: 'var(--radius-full)',
+                                backgroundColor: pct > 85 ? 'var(--status-pending-accent)' : 'var(--status-available-accent)',
                               }}
                             />
                           </div>
@@ -238,8 +222,8 @@ export default function SoftwareManagement({ software = [], onRefresh }) {
                       <td>
                         {s.expiryDate ? (
                           <div style={{ display: 'flex', alignItems: 'center', gap: '0.35rem' }}>
-                            <Calendar size={12} color={isExpiringSoon ? '#fbbf24' : 'var(--text-faint)'} />
-                            <span style={{ color: isExpiringSoon ? '#fbbf24' : 'var(--text-muted)', fontWeight: isExpiringSoon ? 700 : 400 }}>
+                            <Calendar size={12} color={isExpiringSoon ? 'var(--status-pending-text)' : 'var(--text-faint)'} />
+                            <span style={{ color: isExpiringSoon ? 'var(--status-pending-text)' : 'var(--text-muted)', fontWeight: isExpiringSoon ? 700 : 400 }}>
                               {new Date(s.expiryDate).toLocaleDateString()}
                             </span>
                           </div>
@@ -262,7 +246,7 @@ export default function SoftwareManagement({ software = [], onRefresh }) {
           <div className="modal-content" onClick={(e) => e.stopPropagation()}>
             <div className="modal-header">
               <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
-                <KeyRound size={18} color="#818cf8" />
+                <KeyRound size={18} color="var(--primary)" />
                 <h3 style={{ fontSize: '1.05rem', fontWeight: 700 }}>Register Software License</h3>
               </div>
               <button

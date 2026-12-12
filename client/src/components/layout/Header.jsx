@@ -180,6 +180,19 @@ export default function Header({
     return () => document.removeEventListener('mousedown', handleOutsideClick);
   }, []);
 
+  // Keyboard shortcut Ctrl+K / Cmd+K to focus global search
+  useEffect(() => {
+    const onKeyDown = (e) => {
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
+        e.preventDefault();
+        searchInputRef.current?.focus();
+        setSearchFocused(true);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, []);
+
   const handleRefreshClick = async () => {
     setRefreshing(true);
     try {
@@ -352,10 +365,10 @@ export default function Header({
               left: 0,
               right: 0,
               marginTop: '6px',
-              backgroundColor: 'var(--bg-surface-raised)',
+              backgroundColor: 'var(--bg-surface)',
               border: '1px solid var(--border-focus)',
-              borderRadius: 'var(--radius-md)',
-              boxShadow: '0 10px 25px -5px rgba(0, 0, 0, 0.5), 0 8px 10px -6px rgba(0, 0, 0, 0.5)',
+              borderRadius: 'var(--radius-lg)',
+              boxShadow: 'var(--shadow-xl)',
               zIndex: 100,
               maxHeight: '440px',
               overflowY: 'auto',
@@ -367,11 +380,11 @@ export default function Header({
             <div
               style={{
                 padding: '0.45rem 0.65rem',
-                borderBottom: '1px solid var(--border-subtle)',
+                borderBottom: '1px solid var(--border-default)',
                 display: 'flex',
                 alignItems: 'center',
                 justifyContent: 'space-between',
-                backgroundColor: 'rgba(255, 255, 255, 0.02)',
+                backgroundColor: 'var(--bg-surface-raised)',
                 gap: '0.4rem',
               }}
             >
@@ -401,8 +414,8 @@ export default function Header({
                     fontSize: '0.72rem',
                     fontWeight: searchCategory === 'users' ? 700 : 500,
                     border: 'none',
-                    backgroundColor: searchCategory === 'users' ? 'rgba(56, 189, 248, 0.15)' : 'transparent',
-                    color: searchCategory === 'users' ? '#38bdf8' : 'var(--text-muted)',
+                    backgroundColor: searchCategory === 'users' ? 'var(--status-assigned-bg)' : 'transparent',
+                    color: searchCategory === 'users' ? 'var(--status-assigned-text)' : 'var(--text-muted)',
                     cursor: 'pointer',
                     display: 'flex',
                     alignItems: 'center',
@@ -421,8 +434,8 @@ export default function Header({
                     fontSize: '0.72rem',
                     fontWeight: searchCategory === 'assets' ? 700 : 500,
                     border: 'none',
-                    backgroundColor: searchCategory === 'assets' ? 'rgba(99, 102, 241, 0.15)' : 'transparent',
-                    color: searchCategory === 'assets' ? '#818cf8' : 'var(--text-muted)',
+                    backgroundColor: searchCategory === 'assets' ? 'var(--accent-teal-light)' : 'transparent',
+                    color: searchCategory === 'assets' ? 'var(--accent-teal)' : 'var(--text-muted)',
                     cursor: 'pointer',
                     display: 'flex',
                     alignItems: 'center',
@@ -451,8 +464,8 @@ export default function Header({
                         padding: '0.4rem 0.85rem',
                         fontSize: '0.68rem',
                         fontWeight: 800,
-                        color: '#38bdf8',
-                        backgroundColor: 'rgba(56, 189, 248, 0.06)',
+                        color: 'var(--primary)',
+                        backgroundColor: 'var(--primary-light)',
                         borderBottom: '1px solid var(--border-subtle)',
                         textTransform: 'uppercase',
                         letterSpacing: '0.04em',
@@ -465,7 +478,7 @@ export default function Header({
                         <Users size={12} />
                         <span>Workforce Employees ({matchedEmployees.length})</span>
                       </div>
-                      <span style={{ fontSize: '0.64rem', color: 'var(--text-faint)' }}>Click to inspect user</span>
+                      <span style={{ fontSize: '0.64rem', color: 'var(--text-muted)' }}>Click to inspect user</span>
                     </div>
 
                     {(searchCategory === 'users' ? matchedEmployees.slice(0, 8) : matchedEmployees.slice(0, 4)).map((emp) => {
@@ -487,7 +500,7 @@ export default function Header({
                             gap: '0.75rem',
                             transition: 'background 0.15s ease',
                           }}
-                          onMouseEnter={(e) => (e.currentTarget.style.backgroundColor = 'rgba(56, 189, 248, 0.1)')}
+                          onMouseEnter={(e) => (e.currentTarget.style.backgroundColor = 'var(--bg-surface-hover)')}
                           onMouseLeave={(e) => (e.currentTarget.style.backgroundColor = 'transparent')}
                         >
                           <div style={{ display: 'flex', alignItems: 'center', gap: '0.65rem', minWidth: 0 }}>
@@ -496,7 +509,7 @@ export default function Header({
                                 width: '30px',
                                 height: '30px',
                                 borderRadius: '50%',
-                                background: 'linear-gradient(135deg, #0284c7, #38bdf8)',
+                                backgroundColor: 'var(--primary)',
                                 color: '#ffffff',
                                 display: 'flex',
                                 alignItems: 'center',
@@ -515,11 +528,11 @@ export default function Header({
                                 </span>
                                 {emp.employeeId && (
                                   <span
+                                    className="font-mono"
                                     style={{
-                                      fontFamily: 'monospace',
                                       fontSize: '0.7rem',
-                                      color: '#38bdf8',
-                                      backgroundColor: 'rgba(56, 189, 248, 0.12)',
+                                      color: 'var(--primary)',
+                                      backgroundColor: 'var(--primary-light)',
                                       padding: '0.05rem 0.35rem',
                                       borderRadius: '3px',
                                     }}
@@ -543,22 +556,13 @@ export default function Header({
                           </div>
 
                           <div style={{ display: 'flex', alignItems: 'center', gap: '0.45rem', flexShrink: 0 }}>
-                            <span
-                              style={{
-                                fontSize: '0.68rem',
-                                fontWeight: 700,
-                                padding: '0.15rem 0.45rem',
-                                borderRadius: 'var(--radius-xs)',
-                                backgroundColor: empAssetCount > 0 ? 'rgba(16, 185, 129, 0.12)' : 'rgba(245, 158, 11, 0.12)',
-                                color: empAssetCount > 0 ? '#34d399' : '#fbbf24',
-                              }}
-                            >
+                            <span className={`badge ${empAssetCount > 0 ? 'badge-available' : 'badge-warning'}`}>
                               {empAssetCount > 0 ? `${empAssetCount} Assets` : 'No Assets'}
                             </span>
                             <span
                               style={{
                                 fontSize: '0.7rem',
-                                color: '#38bdf8',
+                                color: 'var(--primary)',
                                 fontWeight: 700,
                                 display: 'inline-flex',
                                 alignItems: 'center',
@@ -582,8 +586,8 @@ export default function Header({
                         padding: '0.4rem 0.85rem',
                         fontSize: '0.68rem',
                         fontWeight: 800,
-                        color: '#818cf8',
-                        backgroundColor: 'rgba(99, 102, 241, 0.06)',
+                        color: 'var(--accent-teal)',
+                        backgroundColor: 'var(--accent-teal-light)',
                         borderBottom: '1px solid var(--border-subtle)',
                         textTransform: 'uppercase',
                         letterSpacing: '0.04em',
@@ -596,7 +600,7 @@ export default function Header({
                         <Laptop size={12} />
                         <span>Hardware Assets & Machines ({matchedAssets.length})</span>
                       </div>
-                      <span style={{ fontSize: '0.64rem', color: 'var(--text-faint)' }}>Click to inspect asset</span>
+                      <span style={{ fontSize: '0.64rem', color: 'var(--text-muted)' }}>Click to inspect asset</span>
                     </div>
 
                     {(searchCategory === 'assets' ? matchedAssets.slice(0, 8) : matchedAssets.slice(0, 4)).map((item) => (
@@ -616,7 +620,7 @@ export default function Header({
                           gap: '0.75rem',
                           transition: 'background 0.15s ease',
                         }}
-                        onMouseEnter={(e) => (e.currentTarget.style.backgroundColor = 'rgba(99, 102, 241, 0.1)')}
+                        onMouseEnter={(e) => (e.currentTarget.style.backgroundColor = 'var(--bg-surface-hover)')}
                         onMouseLeave={(e) => (e.currentTarget.style.backgroundColor = 'transparent')}
                       >
                         <div style={{ display: 'flex', alignItems: 'center', gap: '0.65rem', minWidth: 0 }}>
@@ -625,8 +629,8 @@ export default function Header({
                               width: '28px',
                               height: '28px',
                               borderRadius: 'var(--radius-sm)',
-                              backgroundColor: 'rgba(99, 102, 241, 0.12)',
-                              color: '#818cf8',
+                              backgroundColor: 'var(--primary-light)',
+                              color: 'var(--primary)',
                               display: 'flex',
                               alignItems: 'center',
                               justifyContent: 'center',
@@ -637,7 +641,7 @@ export default function Header({
                           </div>
                           <div style={{ minWidth: 0 }}>
                             <div style={{ fontSize: '0.8rem', fontWeight: 700, color: 'var(--text-primary)', display: 'flex', alignItems: 'center', gap: '0.4rem' }}>
-                              <span style={{ fontFamily: 'monospace', color: '#38bdf8' }}>{item.assetNo || item.sr}</span>
+                              <span className="font-mono" style={{ color: 'var(--primary)' }}>{item.assetNo || item.sr}</span>
                               <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
                                 {item.make} {item.model}
                               </span>
@@ -650,17 +654,7 @@ export default function Header({
                           </div>
                         </div>
 
-                        <span
-                          style={{
-                            fontSize: '0.68rem',
-                            fontWeight: 700,
-                            padding: '0.15rem 0.45rem',
-                            borderRadius: 'var(--radius-xs)',
-                            backgroundColor: item.status === 'Assigned' ? 'rgba(56, 189, 248, 0.12)' : 'rgba(16, 185, 129, 0.12)',
-                            color: item.status === 'Assigned' ? '#38bdf8' : '#34d399',
-                            flexShrink: 0,
-                          }}
-                        >
+                        <span className={`badge ${item.status === 'Assigned' ? 'badge-assigned' : 'badge-available'}`} style={{ flexShrink: 0 }}>
                           {item.status || 'Available'}
                         </span>
                       </div>
@@ -682,8 +676,8 @@ export default function Header({
                   style={{
                     padding: '0.5rem 0.85rem',
                     border: 'none',
-                    background: 'rgba(56, 189, 248, 0.06)',
-                    color: '#38bdf8',
+                    background: 'var(--bg-surface-raised)',
+                    color: 'var(--primary)',
                     fontSize: '0.74rem',
                     fontWeight: 700,
                     display: 'flex',
@@ -708,8 +702,8 @@ export default function Header({
                   style={{
                     padding: '0.5rem 0.85rem',
                     border: 'none',
-                    background: 'rgba(99, 102, 241, 0.06)',
-                    color: '#818cf8',
+                    background: 'var(--bg-surface-raised)',
+                    color: 'var(--accent-teal)',
                     fontSize: '0.74rem',
                     fontWeight: 700,
                     display: 'flex',
@@ -768,9 +762,9 @@ export default function Header({
               display: 'inline-flex',
               alignItems: 'center',
               gap: '0.4rem',
-              borderColor: 'rgba(56, 189, 248, 0.45)',
-              color: '#38bdf8',
-              backgroundColor: 'rgba(56, 189, 248, 0.08)',
+              borderColor: 'var(--status-assigned-border)',
+              color: 'var(--primary)',
+              backgroundColor: 'var(--primary-light)',
               fontWeight: 600,
             }}
             title="Bulk Inward Assets via Excel / CSV"
@@ -1072,7 +1066,7 @@ export default function Header({
           )}
         </div>
 
-        {/* Clean Admin Profile Badge (No dummy accounts) */}
+        {/* Clean Admin Profile Badge */}
         <div
           style={{
             display: 'flex',
@@ -1080,7 +1074,7 @@ export default function Header({
             gap: '0.5rem',
             padding: '0.28rem 0.65rem',
             borderRadius: 'var(--radius-md)',
-            backgroundColor: 'rgba(255, 255, 255, 0.03)',
+            backgroundColor: 'var(--bg-surface-raised)',
             border: '1px solid var(--border-default)',
           }}
         >
@@ -1109,7 +1103,7 @@ export default function Header({
               padding: '0.1rem 0.35rem',
               borderRadius: 'var(--radius-xs)',
               backgroundColor: 'var(--primary-light)',
-              color: '#a5b4fc',
+              color: 'var(--primary)',
               fontWeight: 700,
             }}
           >
@@ -1127,7 +1121,7 @@ export default function Header({
           title="View Activity & Audit Trail"
           style={{ height: '32px', width: '32px', padding: 0 }}
         >
-          <Activity size={14} style={{ color: '#38bdf8' }} />
+          <Activity size={14} style={{ color: 'var(--primary)' }} />
         </button>
 
         {/* Sign Out Action Button */}

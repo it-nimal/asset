@@ -235,14 +235,14 @@ export default function TransferDetailsModal({
             <div
               style={{
                 padding: '1rem 1.25rem',
-                backgroundColor: 'rgba(0, 0, 0, 0.2)',
+                backgroundColor: 'var(--bg-surface-raised)',
                 border: '1px solid var(--border-default)',
                 borderRadius: 'var(--radius-md)',
               }}
             >
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '0.5rem' }}>
                 <div style={{ display: 'flex', alignItems: 'center', gap: '0.65rem' }}>
-                  <Laptop size={20} color="#38bdf8" />
+                  <Laptop size={20} color="var(--primary)" />
                   <div>
                     <div style={{ fontWeight: 800, color: 'var(--text-primary)', fontSize: '0.95rem' }}>
                       {currentTransfer.assetMake} {currentTransfer.assetModel}
@@ -255,19 +255,19 @@ export default function TransferDetailsModal({
 
                 <div style={{ textAlign: 'right' }}>
                   <span
+                    className="font-mono"
                     style={{
-                      fontFamily: 'var(--font-mono)',
                       fontSize: '0.78rem',
                       fontWeight: 700,
-                      backgroundColor: 'rgba(56, 189, 248, 0.12)',
-                      color: '#38bdf8',
+                      backgroundColor: 'var(--primary-light)',
+                      color: 'var(--primary)',
                       padding: '0.2rem 0.5rem',
                       borderRadius: 'var(--radius-xs)',
                     }}
                   >
                     {currentTransfer.assetTag || 'AST-N/A'}
                   </span>
-                  <div style={{ fontSize: '0.72rem', color: 'var(--text-faint)', fontFamily: 'var(--font-mono)', marginTop: '0.2rem' }}>
+                  <div className="font-mono" style={{ fontSize: '0.72rem', color: 'var(--text-faint)', marginTop: '0.2rem' }}>
                     S/N: {currentTransfer.assetSerial || 'N/A'}
                   </div>
                 </div>
@@ -281,7 +281,7 @@ export default function TransferDetailsModal({
                 gridTemplateColumns: 'repeat(auto-fit, minmax(160px, 1fr))',
                 gap: '0.75rem',
                 padding: '0.85rem 1rem',
-                backgroundColor: 'rgba(255, 255, 255, 0.02)',
+                backgroundColor: 'var(--bg-surface-raised)',
                 border: '1px solid var(--border-subtle)',
                 borderRadius: 'var(--radius-md)',
                 fontSize: '0.78rem',
@@ -289,7 +289,7 @@ export default function TransferDetailsModal({
             >
               <div>
                 <div style={{ color: 'var(--text-faint)', fontSize: '0.7rem' }}>Condition</div>
-                <div style={{ fontWeight: 600, color: '#34d399', marginTop: '0.15rem' }}>
+                <div style={{ fontWeight: 600, color: 'var(--status-available-text)', marginTop: '0.15rem' }}>
                   {currentTransfer.assetCondition || 'Good'}
                 </div>
               </div>
@@ -436,13 +436,13 @@ export default function TransferDetailsModal({
                       alignItems: 'flex-start',
                       gap: '0.75rem',
                       padding: '0.65rem 0.85rem',
-                      backgroundColor: 'rgba(255, 255, 255, 0.02)',
+                      backgroundColor: 'var(--bg-surface-raised)',
                       border: '1px solid var(--border-subtle)',
                       borderRadius: 'var(--radius-sm)',
                       fontSize: '0.78rem',
                     }}
                   >
-                    <Clock size={14} color="#38bdf8" style={{ marginTop: '2px', flexShrink: 0 }} />
+                    <Clock size={14} color="var(--primary)" style={{ marginTop: '2px', flexShrink: 0 }} />
                     <div style={{ flex: 1 }}>
                       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
                         <strong style={{ color: 'var(--text-primary)' }}>{h.action}</strong>
@@ -451,7 +451,7 @@ export default function TransferDetailsModal({
                         </span>
                       </div>
                       <div style={{ color: 'var(--text-muted)', marginTop: '0.15rem' }}>
-                        {h.details} • <span style={{ color: '#38bdf8' }}>By {h.performedBy}</span>
+                        {h.details} • <span style={{ color: 'var(--primary)' }}>By {h.performedBy}</span>
                       </div>
                     </div>
                   </div>

@@ -10,6 +10,7 @@
     "server": "cd server && npm run dev",
     "client": "cd client && npm run dev",
     "dev": "concurrently --kill-others-on-fail \"npm run server\" \"npm run client\"",
+    "db:start": "cd server && npm run db:start",
     "build": "cd client && npm run build",
     "start": "cd server && npm start"
   },

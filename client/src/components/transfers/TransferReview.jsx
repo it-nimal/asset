@@ -128,14 +128,14 @@ export default function TransferReview({
       <div
         style={{
           padding: '1rem 1.25rem',
-          backgroundColor: 'rgba(0, 0, 0, 0.2)',
+          backgroundColor: 'var(--bg-surface-raised)',
           border: '1px solid var(--border-default)',
           borderRadius: 'var(--radius-md)',
         }}
       >
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', flexWrap: 'wrap', gap: '0.5rem' }}>
           <div style={{ display: 'flex', alignItems: 'center', gap: '0.6rem' }}>
-            <Laptop size={18} color="#38bdf8" />
+            <Laptop size={18} color="var(--primary)" />
             <div>
               <div style={{ fontWeight: 700, color: 'var(--text-primary)', fontSize: '0.95rem' }}>
                 {asset?.make} {asset?.model}
@@ -147,19 +147,19 @@ export default function TransferReview({
           </div>
           <div style={{ textAlign: 'right' }}>
             <span
+              className="font-mono"
               style={{
-                fontFamily: 'var(--font-mono)',
                 fontSize: '0.78rem',
                 fontWeight: 700,
-                backgroundColor: 'rgba(56, 189, 248, 0.12)',
-                color: '#38bdf8',
+                backgroundColor: 'var(--primary-light)',
+                color: 'var(--primary)',
                 padding: '0.2rem 0.5rem',
                 borderRadius: 'var(--radius-xs)',
               }}
             >
               {asset?.assetNo || 'AST-N/A'}
             </span>
-            <div style={{ fontSize: '0.72rem', color: 'var(--text-faint)', fontFamily: 'var(--font-mono)', marginTop: '0.2rem' }}>
+            <div className="font-mono" style={{ fontSize: '0.72rem', color: 'var(--text-faint)', marginTop: '0.2rem' }}>
               S/N: {asset?.sr || 'N/A'}
             </div>
           </div>
@@ -173,7 +173,7 @@ export default function TransferReview({
           gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))',
           gap: '0.75rem',
           padding: '1rem',
-          backgroundColor: 'rgba(255, 255, 255, 0.02)',
+          backgroundColor: 'var(--bg-surface-raised)',
           border: '1px solid var(--border-subtle)',
           borderRadius: 'var(--radius-md)',
           fontSize: '0.8rem',

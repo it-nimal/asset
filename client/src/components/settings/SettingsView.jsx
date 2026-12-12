@@ -42,7 +42,7 @@ export default function SettingsView({ onRefreshMaster }) {
     { name: 'IT', code: 'IT' },
     { name: 'Admin', code: 'ADM' },
     { name: 'Purchase', code: 'PUR' },
-    { name: 'Store (Main Store)', code: 'STR' },
+    { name: 'Store', code: 'STR' },
     { name: 'Maintenance', code: 'MNT' },
   ]);
 
@@ -343,8 +343,8 @@ export default function SettingsView({ onRefreshMaster }) {
                 cursor: 'pointer',
                 fontSize: '0.84rem',
                 fontWeight: isActive ? 700 : 500,
-                color: isActive ? '#38bdf8' : 'var(--text-muted)',
-                borderBottom: isActive ? '2px solid #38bdf8' : '2px solid transparent',
+                color: isActive ? 'var(--primary)' : 'var(--text-muted)',
+                borderBottom: isActive ? '2px solid var(--primary)' : '2px solid transparent',
                 marginBottom: '-1px',
                 whiteSpace: 'nowrap',
                 transition: 'all 0.15s ease',
@@ -357,8 +357,8 @@ export default function SettingsView({ onRefreshMaster }) {
                   fontSize: '0.68rem',
                   padding: '0.1rem 0.45rem',
                   borderRadius: 'var(--radius-full)',
-                  backgroundColor: isActive ? 'rgba(56, 189, 248, 0.15)' : 'rgba(255, 255, 255, 0.05)',
-                  color: isActive ? '#38bdf8' : 'var(--text-faint)',
+                  backgroundColor: isActive ? 'var(--primary-light)' : 'var(--bg-surface-elevated)',
+                  color: isActive ? 'var(--primary)' : 'var(--text-faint)',
                 }}
               >
                 {tab.count}

@@ -4,6 +4,7 @@ import {
   Vendor,
   Maintenance,
 } from '../models/Asset.js';
+import { normalizeDepartmentName } from '../utils/textHelpers.js';
 
 // ==========================================
 // ORGCONTROLLER
@@ -27,14 +28,12 @@ export const COMPANY_DEPARTMENTS = [
   'Admin',
   'Avacara',
   'Audit',
-  'Store (Main Store)',
+  'Store',
   'OPEX',
   'Tubing',
-  'Store (Component)',
-  'Store (Metal gate)',
   'Trocar',
   'Marketing',
-  'Store (Duplex & MFG)',
+  'Bio Tech & Marketing',
 ];
 
 let departmentsEnsured = false;
@@ -44,7 +43,7 @@ export const getDepartments = async (req, res) => {
   try {
     if (!departmentsEnsured) {
       const existingCount = await Department.countDocuments();
-      if (existingCount < 25) {
+      if (existingCount === 0) {
         for (let i = 0; i < COMPANY_DEPARTMENTS.length; i++) {
           const name = COMPANY_DEPARTMENTS[i];
           await Department.findOneAndUpdate(
@@ -79,7 +78,7 @@ export const createDepartment = async (req, res) => {
     if (!name || !name.trim()) {
       return res.status(400).json({ success: false, message: 'Department name is required' });
     }
-    const cleanName = name.trim();
+    const cleanName = normalizeDepartmentName(name);
     const cleanCode = code?.trim() || `DEPT-${Math.floor(100 + Math.random() * 900)}`;
     const dept = await Department.findOneAndUpdate(
       { name: cleanName },
@@ -94,7 +93,9 @@ export const createDepartment = async (req, res) => {
 
 export const updateDepartment = async (req, res) => {
   try {
-    const dept = await Department.findByIdAndUpdate(req.params.id, req.body, { new: true });
+    const payload = { ...req.body };
+    if (payload.name) payload.name = normalizeDepartmentName(payload.name);
+    const dept = await Department.findByIdAndUpdate(req.params.id, payload, { new: true });
     if (!dept) return res.status(404).json({ success: false, message: 'Department not found' });
     res.status(200).json({ success: true, data: dept, message: 'Department updated successfully' });
   } catch (err) {

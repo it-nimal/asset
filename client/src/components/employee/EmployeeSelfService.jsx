@@ -25,6 +25,7 @@ export default function EmployeeSelfService({ onRefresh }) {
   const [myAssets, setMyAssets] = useState([]);
   const [pendingTransfers, setPendingTransfers] = useState([]);
   const [acknowledgingTransferId, setAcknowledgingTransferId] = useState(null);
+  const [acknowledgingAssetId, setAcknowledgingAssetId] = useState(null);
   const [selectedAssetForIssue, setSelectedAssetForIssue] = useState(null);
   const [issueDescription, setIssueDescription] = useState('');
   const [issueCategory, setIssueCategory] = useState('Hardware Performance');
@@ -98,16 +99,37 @@ export default function EmployeeSelfService({ onRefresh }) {
 
   // Handle receipt acknowledgement
   const handleAcknowledge = async (asset) => {
+    setAcknowledgingAssetId(asset._id);
     try {
-      await api.acknowledgeAssetReceipt(asset._id, {
+      const res = await api.acknowledgeAssetReceipt(asset._id, {
         notes: `Acknowledged by ${user?.name || 'Employee'} on ${new Date().toLocaleDateString('en-GB')}`,
         actorName: user?.name || 'Employee',
       });
-      toast.success(`Asset ${asset.assetNo} acknowledged successfully!`, 'Receipt Confirmed');
+      setMyAssets((prev) =>
+        prev.map((a) =>
+          a._id === asset._id
+            ? { ...a, receiptAcknowledged: true, receiptAcknowledgedAt: new Date().toISOString() }
+            : a
+        )
+      );
+      setPendingTransfers((prev) =>
+        prev.filter(
+          (t) =>
+            String(t.assetId || '') !== String(asset._id || '') &&
+            (t.assetTag || '').toLowerCase() !== (asset.assetNo || '').toLowerCase()
+        )
+      );
+      if (res?.alreadyAcknowledged) {
+        toast.info(`Asset ${asset.assetNo} receipt is already confirmed.`);
+      } else {
+        toast.success(`Asset ${asset.assetNo} acknowledged successfully!`, 'Receipt Confirmed');
+      }
       fetchMyAssets();
       if (onRefresh) onRefresh();
     } catch (err) {
       toast.error('Failed to acknowledge: ' + err.message);
+    } finally {
+      setAcknowledgingAssetId(null);
     }
   };
 
@@ -140,15 +162,7 @@ export default function EmployeeSelfService({ onRefresh }) {
   return (
     <div style={{ padding: '1.5rem 2rem 4rem', maxWidth: '1280px', margin: '0 auto' }}>
       {/* Employee Profile Header Card */}
-      <div
-        className="card"
-        style={{
-          padding: '1.5rem',
-          marginBottom: '2rem',
-          background: 'linear-gradient(135deg, rgba(30, 41, 59, 0.7) 0%, rgba(15, 23, 42, 0.9) 100%)',
-          borderColor: 'rgba(56, 189, 248, 0.2)',
-        }}
-      >
+      <div className="dash-hero-banner" style={{ marginBottom: '1.75rem' }}>
         <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: '1.25rem' }}>
           <div style={{ display: 'flex', alignItems: 'center', gap: '1rem' }}>
             <div
@@ -156,14 +170,14 @@ export default function EmployeeSelfService({ onRefresh }) {
                 width: '54px',
                 height: '54px',
                 borderRadius: 'var(--radius-lg)',
-                backgroundColor: 'rgba(56, 189, 248, 0.15)',
-                color: '#38bdf8',
+                backgroundColor: 'var(--primary-light)',
+                color: 'var(--primary)',
                 display: 'flex',
                 alignItems: 'center',
                 justifyContent: 'center',
                 fontSize: '1.4rem',
                 fontWeight: 800,
-                border: '1px solid rgba(56, 189, 248, 0.3)',
+                border: '1px solid var(--status-assigned-border)',
               }}
             >
               {(user?.name || 'E').charAt(0).toUpperCase()}
@@ -174,21 +188,19 @@ export default function EmployeeSelfService({ onRefresh }) {
                 <h1 style={{ fontSize: '1.35rem', fontWeight: 800, color: 'var(--text-primary)', margin: 0 }}>
                   {user?.name || 'Employee'}
                 </h1>
-                <span className="badge" style={{ backgroundColor: 'rgba(16, 185, 129, 0.15)', color: '#34d399', borderColor: 'rgba(16, 185, 129, 0.3)' }}>
-                  Active Staff
-                </span>
+                <span className="badge badge-available">Active Staff</span>
               </div>
               <div style={{ display: 'flex', alignItems: 'center', gap: '1rem', marginTop: '0.35rem', fontSize: '0.8rem', color: 'var(--text-muted)', flexWrap: 'wrap' }}>
                 <span style={{ display: 'flex', alignItems: 'center', gap: '0.3rem' }}>
-                  <Mail size={13} color="var(--text-faint)" />
+                  <Mail size={13} color="var(--primary)" />
                   {user?.email || 'N/A'}
                 </span>
                 <span style={{ display: 'flex', alignItems: 'center', gap: '0.3rem' }}>
-                  <Building2 size={13} color="var(--text-faint)" />
+                  <Building2 size={13} color="var(--primary)" />
                   {user?.department || 'Vitromed Operations'}
                 </span>
                 <span style={{ display: 'flex', alignItems: 'center', gap: '0.3rem' }}>
-                  <MapPin size={13} color="var(--text-faint)" />
+                  <MapPin size={13} color="var(--primary)" />
                   Vitromed Facility (22Godam)
                 </span>
               </div>
@@ -199,13 +211,13 @@ export default function EmployeeSelfService({ onRefresh }) {
             style={{
               padding: '0.75rem 1.25rem',
               borderRadius: 'var(--radius-md)',
-              backgroundColor: 'rgba(56, 189, 248, 0.08)',
-              border: '1px solid rgba(56, 189, 248, 0.2)',
+              backgroundColor: 'var(--primary-light)',
+              border: '1px solid var(--status-assigned-border)',
               textAlign: 'center',
             }}
           >
-            <div style={{ fontSize: '0.72rem', color: '#94a3b8', fontWeight: 600, textTransform: 'uppercase' }}>Assigned Hardware</div>
-            <div style={{ fontSize: '1.6rem', fontWeight: 800, color: '#38bdf8', lineHeight: 1.1, marginTop: '0.2rem' }}>
+            <div style={{ fontSize: '0.72rem', color: 'var(--text-muted)', fontWeight: 600, textTransform: 'uppercase' }}>Assigned Hardware</div>
+            <div style={{ fontSize: '1.6rem', fontWeight: 800, color: 'var(--primary)', lineHeight: 1.1, marginTop: '0.2rem' }}>
               {myAssets.length} <span style={{ fontSize: '0.85rem', fontWeight: 500, color: 'var(--text-muted)' }}>Items</span>
             </div>
           </div>
@@ -272,7 +284,8 @@ export default function EmployeeSelfService({ onRefresh }) {
                     <div
                       style={{
                         padding: '0.75rem',
-                        backgroundColor: 'rgba(0, 0, 0, 0.2)',
+                        backgroundColor: 'var(--bg-surface-raised)',
+                        border: '1px solid var(--border-default)',
                         borderRadius: 'var(--radius-sm)',
                         fontSize: '0.78rem',
                         display: 'flex',
@@ -283,11 +296,11 @@ export default function EmployeeSelfService({ onRefresh }) {
                     >
                       <div>
                         <span style={{ color: 'var(--text-faint)' }}>Transferred from: </span>
-                        <strong style={{ color: '#f87171' }}>{t.fromEmployeeName}</strong> ({t.fromDepartment})
+                        <strong style={{ color: 'var(--status-lost-text)' }}>{t.fromEmployeeName}</strong> ({t.fromDepartment})
                       </div>
                       <div>
                         <span style={{ color: 'var(--text-faint)' }}>Transfer ID: </span>
-                        <span style={{ fontFamily: 'var(--font-mono)', color: '#38bdf8' }}>{t.transferId}</span>
+                        <span className="font-mono" style={{ color: 'var(--primary)' }}>{t.transferId}</span>
                       </div>
                       <div>
                         <span style={{ color: 'var(--text-faint)' }}>Reason: </span>
@@ -350,7 +363,7 @@ export default function EmployeeSelfService({ onRefresh }) {
             gap: '0.75rem',
           }}
         >
-          <div style={{ width: '50px', height: '50px', borderRadius: '50%', backgroundColor: 'rgba(255,255,255,0.04)', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+          <div style={{ width: '50px', height: '50px', borderRadius: '50%', backgroundColor: 'var(--bg-surface-elevated)', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
             <Boxes size={24} color="var(--text-faint)" />
           </div>
           <div style={{ fontWeight: 700, fontSize: '1.05rem', color: 'var(--text-primary)' }}>No IT Hardware Currently Assigned</div>
@@ -372,7 +385,7 @@ export default function EmployeeSelfService({ onRefresh }) {
                   display: 'flex',
                   flexDirection: 'column',
                   justifyContent: 'space-between',
-                  border: isAcknowledged ? '1px solid var(--border-default)' : '1px solid rgba(245, 158, 11, 0.4)',
+                  border: isAcknowledged ? '1px solid var(--border-default)' : '1px solid var(--status-pending-border)',
                 }}
               >
                 <div>
@@ -384,16 +397,17 @@ export default function EmployeeSelfService({ onRefresh }) {
                           width: '38px',
                           height: '38px',
                           borderRadius: 'var(--radius-md)',
-                          backgroundColor: 'rgba(56, 189, 248, 0.1)',
+                          backgroundColor: 'var(--primary-light)',
+                          color: 'var(--primary)',
                           display: 'flex',
                           alignItems: 'center',
                           justifyContent: 'center',
                         }}
                       >
                         {asset.deviceType?.toLowerCase().includes('laptop') ? (
-                          <Laptop size={18} color="#38bdf8" />
+                          <Laptop size={18} />
                         ) : (
-                          <Monitor size={18} color="#818cf8" />
+                          <Monitor size={18} />
                         )}
                       </div>
                       <div>
@@ -405,12 +419,12 @@ export default function EmployeeSelfService({ onRefresh }) {
                     </div>
 
                     <span
+                      className="font-mono"
                       style={{
-                        fontFamily: 'var(--font-mono)',
                         fontSize: '0.75rem',
                         fontWeight: 700,
-                        backgroundColor: 'rgba(56, 189, 248, 0.12)',
-                        color: '#38bdf8',
+                        backgroundColor: 'var(--primary-light)',
+                        color: 'var(--primary)',
                         padding: '0.2rem 0.5rem',
                         borderRadius: 'var(--radius-xs)',
                       }}
@@ -426,7 +440,8 @@ export default function EmployeeSelfService({ onRefresh }) {
                       gridTemplateColumns: '1fr 1fr',
                       gap: '0.6rem',
                       padding: '0.75rem',
-                      backgroundColor: 'rgba(255, 255, 255, 0.02)',
+                      backgroundColor: 'var(--bg-surface-raised)',
+                      border: '1px solid var(--border-subtle)',
                       borderRadius: 'var(--radius-sm)',
                       fontSize: '0.78rem',
                       marginBottom: '1rem',
@@ -492,12 +507,12 @@ export default function EmployeeSelfService({ onRefresh }) {
                   {/* Acknowledgement Indicator */}
                   <div style={{ marginBottom: '1rem' }}>
                     {isAcknowledged ? (
-                      <div style={{ display: 'flex', alignItems: 'center', gap: '0.35rem', fontSize: '0.75rem', color: '#34d399' }}>
+                      <div style={{ display: 'flex', alignItems: 'center', gap: '0.35rem', fontSize: '0.75rem', color: 'var(--status-available-text)' }}>
                         <CheckCircle2 size={14} />
                         <span>Receipt confirmed on {asset.receiptAcknowledgedAt ? new Date(asset.receiptAcknowledgedAt).toLocaleDateString('en-GB') : 'file'}</span>
                       </div>
                     ) : (
-                      <div style={{ display: 'flex', alignItems: 'center', gap: '0.35rem', fontSize: '0.75rem', color: '#fbbf24' }}>
+                      <div style={{ display: 'flex', alignItems: 'center', gap: '0.35rem', fontSize: '0.75rem', color: 'var(--status-pending-text)' }}>
                         <AlertTriangle size={14} />
                         <span>Pending your receipt acknowledgement</span>
                       </div>
@@ -510,12 +525,13 @@ export default function EmployeeSelfService({ onRefresh }) {
                   {!isAcknowledged && (
                     <button
                       type="button"
+                      disabled={acknowledgingAssetId === asset._id}
                       onClick={() => handleAcknowledge(asset)}
                       className="btn btn-primary btn-xs"
                       style={{ flex: 1 }}
                     >
                       <CheckCircle2 size={13} />
-                      <span>Confirm Receipt</span>
+                      <span>{acknowledgingAssetId === asset._id ? 'Confirming...' : 'Confirm Receipt'}</span>
                     </button>
                   )}
 

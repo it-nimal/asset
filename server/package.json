@@ -5,8 +5,11 @@
   "main": "server.js",
   "type": "module",
   "scripts": {
+    "prestart": "node scripts/ensure_postgres.js",
     "start": "node server.js",
+    "predev": "node scripts/ensure_postgres.js",
     "dev": "nodemon server.js",
+    "db:start": "node scripts/ensure_postgres.js",
     "db:generate": "prisma generate",
     "db:push": "prisma db push",
     "db:studio": "prisma studio",

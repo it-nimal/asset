@@ -2467,7 +2467,7 @@ export default function AssetDetailsModal({
                         style={{
                           padding: '0.75rem 1rem',
                           borderRadius: 'var(--radius-md)',
-                          backgroundColor: 'rgba(255, 255, 255, 0.02)',
+                          backgroundColor: 'var(--bg-surface-raised)',
                           border: '1px solid var(--border-subtle)',
                           display: 'flex',
                           justifyContent: 'space-between',

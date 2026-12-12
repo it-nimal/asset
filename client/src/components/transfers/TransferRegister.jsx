@@ -272,10 +272,10 @@ export default function TransferRegister({ onRefresh }) {
                   borderRadius: 'var(--radius-md)',
                   fontSize: '0.78rem',
                   fontWeight: isActive ? 700 : 500,
-                  backgroundColor: isActive ? 'var(--color-primary)' : 'rgba(255, 255, 255, 0.04)',
-                  color: isActive ? '#fff' : 'var(--text-muted)',
+                  backgroundColor: isActive ? 'var(--primary)' : 'var(--bg-surface-elevated)',
+                  color: isActive ? '#ffffff' : 'var(--text-muted)',
                   border: '1px solid',
-                  borderColor: isActive ? 'var(--color-primary)' : 'transparent',
+                  borderColor: isActive ? 'var(--primary)' : 'var(--border-default)',
                   cursor: 'pointer',
                   display: 'flex',
                   alignItems: 'center',
@@ -290,8 +290,8 @@ export default function TransferRegister({ onRefresh }) {
                     fontSize: '0.7rem',
                     padding: '0.1rem 0.35rem',
                     borderRadius: 'var(--radius-xs)',
-                    backgroundColor: isActive ? 'rgba(0, 0, 0, 0.25)' : 'rgba(255, 255, 255, 0.08)',
-                    color: isActive ? '#fff' : 'var(--text-faint)',
+                    backgroundColor: isActive ? 'rgba(255, 255, 255, 0.2)' : 'var(--bg-surface)',
+                    color: isActive ? '#ffffff' : 'var(--text-muted)',
                   }}
                 >
                   {count}
@@ -354,7 +354,7 @@ export default function TransferRegister({ onRefresh }) {
               gap: '0.75rem',
             }}
           >
-            <div style={{ width: '48px', height: '48px', borderRadius: '50%', backgroundColor: 'rgba(255, 255, 255, 0.04)', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+            <div style={{ width: '48px', height: '48px', borderRadius: '50%', backgroundColor: 'var(--bg-surface-elevated)', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
               <ArrowRightLeft size={22} color="var(--text-faint)" />
             </div>
             <div style={{ fontWeight: 700, fontSize: '1rem', color: 'var(--text-primary)' }}>
