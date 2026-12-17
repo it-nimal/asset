@@ -16,9 +16,11 @@ import {
   ArrowRightLeft,
   Undo2,
   Eye,
+  QrCode,
 } from 'lucide-react';
 import { useToast } from '../common/Toast';
 import { normalizeDepartmentName } from '../../utils/format';
+import InventoryQrModal from '../assets/InventoryQrModal';
 
 const INVENTORY_STATUSES = [
   { id: 'all', label: 'All Inventory', icon: Boxes, color: '#38bdf8' },
@@ -70,6 +72,7 @@ export default function InventoryView({
   const [selectedDept, setSelectedDept] = useState('All');
   const [searchTerm, setSearchTerm] = useState('');
   const [currentPage, setCurrentPage] = useState(1);
+  const [showInventoryQrModal, setShowInventoryQrModal] = useState(false);
   const itemsPerPage = 15;
 
   // Counts by status
@@ -290,6 +293,17 @@ export default function InventoryView({
     return { bg: 'var(--status-maintenance-bg)', color: 'var(--status-maintenance-text)', text: status || 'Unknown' };
   };
 
+  const qrFilterSummary = useMemo(() => {
+    const parts = [];
+    if (selectedStatus !== 'all') parts.push(`Status=${selectedStatus}`);
+    if (selectedCategory !== 'All') parts.push(`Cat=${selectedCategory}`);
+    if (selectedDeviceType !== 'All') parts.push(`Type=${selectedDeviceType}`);
+    if (selectedPlant !== 'All') parts.push(`Plant=${selectedPlant}`);
+    if (selectedDept !== 'All') parts.push(`Dept=${selectedDept}`);
+    if (searchTerm.trim()) parts.push(`Search="${searchTerm.trim()}"`);
+    return parts.length > 0 ? parts.join(' | ') : 'All Inventory';
+  }, [selectedStatus, selectedCategory, selectedDeviceType, selectedPlant, selectedDept, searchTerm]);
+
   return (
     <div className="page-container" style={{ maxWidth: '1600px', margin: '0 auto', padding: '1.5rem 2rem 4rem' }}>
       {/* Header */}
@@ -312,7 +326,21 @@ export default function InventoryView({
           </p>
         </div>
 
-        <div style={{ display: 'flex', gap: '0.65rem' }}>
+        <div style={{ display: 'flex', gap: '0.65rem', flexWrap: 'wrap' }}>
+          <button
+            type="button"
+            onClick={() => setShowInventoryQrModal(true)}
+            className="btn btn-outline btn-sm"
+            style={{
+              borderColor: 'rgba(2, 132, 199, 0.35)',
+              color: '#0284c7',
+              fontWeight: 600,
+            }}
+            title="Generate offline phone-scannable QR showing asset count & info"
+          >
+            <QrCode size={14} />
+            <span>Inventory QR ({filteredAssets.length})</span>
+          </button>
           <button
             type="button"
             onClick={handleExportCSV}
@@ -349,7 +377,18 @@ export default function InventoryView({
           const isSelected = selectedStatus === st.id;
           const count = statusCounts[st.id] || 0;
 
-          return (
+          const qrFilterSummary = useMemo(() => {
+    const parts = [];
+    if (selectedStatus !== 'all') parts.push(`Status=${selectedStatus}`);
+    if (selectedCategory !== 'All') parts.push(`Cat=${selectedCategory}`);
+    if (selectedDeviceType !== 'All') parts.push(`Type=${selectedDeviceType}`);
+    if (selectedPlant !== 'All') parts.push(`Plant=${selectedPlant}`);
+    if (selectedDept !== 'All') parts.push(`Dept=${selectedDept}`);
+    if (searchTerm.trim()) parts.push(`Search="${searchTerm.trim()}"`);
+    return parts.length > 0 ? parts.join(' | ') : 'All Inventory';
+  }, [selectedStatus, selectedCategory, selectedDeviceType, selectedPlant, selectedDept, searchTerm]);
+
+  return (
             <div
               key={st.id}
               onClick={() => {
@@ -582,7 +621,18 @@ export default function InventoryView({
           </span>
           {CATEGORIES.map((cat) => {
             const isActive = selectedCategory === cat;
-            return (
+            const qrFilterSummary = useMemo(() => {
+    const parts = [];
+    if (selectedStatus !== 'all') parts.push(`Status=${selectedStatus}`);
+    if (selectedCategory !== 'All') parts.push(`Cat=${selectedCategory}`);
+    if (selectedDeviceType !== 'All') parts.push(`Type=${selectedDeviceType}`);
+    if (selectedPlant !== 'All') parts.push(`Plant=${selectedPlant}`);
+    if (selectedDept !== 'All') parts.push(`Dept=${selectedDept}`);
+    if (searchTerm.trim()) parts.push(`Search="${searchTerm.trim()}"`);
+    return parts.length > 0 ? parts.join(' | ') : 'All Inventory';
+  }, [selectedStatus, selectedCategory, selectedDeviceType, selectedPlant, selectedDept, searchTerm]);
+
+  return (
               <button
                 key={cat}
                 type="button"
@@ -647,7 +697,18 @@ export default function InventoryView({
                   const isAvailable = asset.status === 'Available' || asset.status === 'In Stock';
                   const isAssigned = asset.status === 'Assigned';
 
-                  return (
+                  const qrFilterSummary = useMemo(() => {
+    const parts = [];
+    if (selectedStatus !== 'all') parts.push(`Status=${selectedStatus}`);
+    if (selectedCategory !== 'All') parts.push(`Cat=${selectedCategory}`);
+    if (selectedDeviceType !== 'All') parts.push(`Type=${selectedDeviceType}`);
+    if (selectedPlant !== 'All') parts.push(`Plant=${selectedPlant}`);
+    if (selectedDept !== 'All') parts.push(`Dept=${selectedDept}`);
+    if (searchTerm.trim()) parts.push(`Search="${searchTerm.trim()}"`);
+    return parts.length > 0 ? parts.join(' | ') : 'All Inventory';
+  }, [selectedStatus, selectedCategory, selectedDeviceType, selectedPlant, selectedDept, searchTerm]);
+
+  return (
                     <tr key={asset._id || asset.id}>
                       {/* Asset Tag */}
                       <td style={{ fontWeight: 700, fontFamily: 'var(--font-mono)', color: 'var(--primary)' }}>
@@ -891,6 +952,15 @@ export default function InventoryView({
           </div>
         </div>
       </div>
+
+      <InventoryQrModal
+        isOpen={showInventoryQrModal}
+        onClose={() => setShowInventoryQrModal(false)}
+        filteredAssets={filteredAssets}
+        allAssets={assets}
+        filterSummary={qrFilterSummary}
+        initialScope="filtered"
+      />
     </div>
   );
 }

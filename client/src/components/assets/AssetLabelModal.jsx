@@ -12,6 +12,7 @@ import {
 import JsBarcode from 'jsbarcode';
 import QRCode from 'qrcode';
 import logo from '../photos/VitromedLogo.png';
+import { buildSingleAssetQrText } from '../../utils/inventoryQr';
 
 export default function AssetLabelModal({ asset, onClose }) {
   // 'barcode' (Default 1D Barcode) | 'qr' (2D QR Code)
@@ -65,23 +66,16 @@ export default function AssetLabelModal({ asset, onClose }) {
     }
   }, [asset, barcodeValue, labelSize, codeType]);
 
-  // 2. Render 2D QR Code as secondary option
+  // 2. Render 2D QR Code as secondary option (offline phone-readable plain text)
   useEffect(() => {
     if (!asset || codeType !== 'qr') return;
 
-    const payload = JSON.stringify({
-      tag: assetTag,
-      sn: serialNo,
-      category: asset.deviceCategory || asset.category || 'Asset',
-      model: modelName,
-      dept: department,
-      custodian: custodian !== 'Unassigned' ? custodian : undefined,
-      org: 'Vitromed Healthcare',
-    });
+    const payload = buildSingleAssetQrText(asset);
 
     QRCode.toDataURL(payload, {
-      width: 256,
-      margin: 1,
+      width: 280,
+      margin: 2,
+      errorCorrectionLevel: 'M',
       color: {
         dark: '#0f172a',
         light: '#ffffff',
@@ -89,7 +83,7 @@ export default function AssetLabelModal({ asset, onClose }) {
     })
       .then((url) => setQrDataUrl(url))
       .catch((err) => console.error('QR Generation failed:', err));
-  }, [asset, assetTag, serialNo, modelName, department, custodian, codeType]);
+  }, [asset, codeType]);
 
   if (!asset) return null;
 

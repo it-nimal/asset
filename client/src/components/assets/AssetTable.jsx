@@ -22,6 +22,7 @@ import {
   Archive,
   FileSpreadsheet,
   Barcode,
+  QrCode,
   ShieldAlert,
   RefreshCw,
 } from 'lucide-react';
@@ -30,6 +31,7 @@ import { STATUS_COLORS, getStatusStyle } from '../../constants/statusConstants';
 import { getWarrantyStatus } from '../../utils/warrantyUtils';
 import { normalizeDepartmentName } from '../../utils/format';
 import BulkImportExportModal from './BulkImportExportModal';
+import InventoryQrModal from './InventoryQrModal';
 
 export { STATUS_COLORS, getStatusStyle };
 
@@ -115,6 +117,8 @@ export default function AssetTable({
   onRefresh,
 }) {
   const [showBulkModal, setShowBulkModal] = useState(false);
+  const [showInventoryQrModal, setShowInventoryQrModal] = useState(false);
+  const [qrInitialScope, setQrInitialScope] = useState('auto');
   const [localSearch, setLocalSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState('All');
   const [deviceTypeFilter, setDeviceTypeFilter] = useState('All');
@@ -283,6 +287,23 @@ export default function AssetTable({
     const start = (currentPage - 1) * pageSize;
     return sortedAssets.slice(start, start + pageSize);
   }, [sortedAssets, currentPage, pageSize]);
+
+  const selectedAssetsList = useMemo(() => {
+    if (selectedIds.length === 0) return [];
+    const idSet = new Set(selectedIds);
+    return sortedAssets.filter((a) => idSet.has(a._id));
+  }, [sortedAssets, selectedIds]);
+
+  const qrFilterSummary = useMemo(() => {
+    const parts = [];
+    if (categoryFilter && categoryFilter !== 'All') parts.push(`Cat=${categoryFilter.replace('assets-', '')}`);
+    if (statusFilter !== 'All') parts.push(`Status=${statusFilter}`);
+    if (deviceTypeFilter !== 'All') parts.push(`Type=${deviceTypeFilter}`);
+    if (deptFilter !== 'All') parts.push(`Dept=${deptFilter}`);
+    if (locationFilter !== 'All') parts.push(`Plant=${locationFilter}`);
+    if (effectiveSearch) parts.push(`Search="${effectiveSearch}"`);
+    return parts.length > 0 ? parts.join(' | ') : 'All Assets';
+  }, [categoryFilter, statusFilter, deviceTypeFilter, deptFilter, locationFilter, effectiveSearch]);
 
   const handleSelectAll = () => {
     if (selectedIds.length === paginatedAssets.length) {
@@ -562,6 +583,27 @@ export default function AssetTable({
 
           <button
             type="button"
+            onClick={() => {
+              setQrInitialScope('filtered');
+              setShowInventoryQrModal(true);
+            }}
+            className="btn btn-outline btn-xs"
+            style={{
+              display: 'flex',
+              alignItems: 'center',
+              gap: '0.35rem',
+              borderColor: 'rgba(2, 132, 199, 0.35)',
+              color: '#0284c7',
+              fontWeight: 600,
+            }}
+            title="Generate offline phone-scannable QR showing asset count & info"
+          >
+            <QrCode size={13} />
+            <span>Inventory QR ({sortedAssets.length})</span>
+          </button>
+
+          <button
+            type="button"
             onClick={exportFilteredCSV}
             className="btn btn-outline btn-xs"
             title="Export Quick CSV"
@@ -611,6 +653,18 @@ export default function AssetTable({
             {selectedIds.length} {selectedIds.length === 1 ? 'asset' : 'assets'} selected
           </span>
           <div style={{ display: 'flex', gap: '0.5rem' }}>
+            <button
+              type="button"
+              onClick={() => {
+                setQrInitialScope('selected');
+                setShowInventoryQrModal(true);
+              }}
+              className="btn btn-outline btn-xs"
+              style={{ borderColor: 'rgba(2, 132, 199, 0.45)', color: '#0284c7', fontWeight: 700 }}
+            >
+              <QrCode size={13} />
+              <span>QR Selected</span>
+            </button>
             <button
               type="button"
               onClick={exportFilteredCSV}
@@ -1161,6 +1215,16 @@ export default function AssetTable({
           if (onRefresh) onRefresh();
           else window.location.reload();
         }}
+      />
+
+      <InventoryQrModal
+        isOpen={showInventoryQrModal}
+        onClose={() => setShowInventoryQrModal(false)}
+        filteredAssets={sortedAssets}
+        selectedAssets={selectedAssetsList}
+        allAssets={assets}
+        filterSummary={qrFilterSummary}
+        initialScope={qrInitialScope}
       />
     </div>
   );
