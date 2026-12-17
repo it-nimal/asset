@@ -6,6 +6,31 @@ import {
   Transfer,
 } from '../models/Asset.js';
 import { recordAuditLog } from '../utils/auditService.js';
+import { normalizeRole } from '../middleware/auth.js';
+import { escapeRegex, isNAOrDummy } from '../utils/textHelpers.js';
+
+const cleanMatchValue = (val) => {
+  const s = String(val || '').trim();
+  if (!s || isNAOrDummy(s)) return '';
+  return s.toLowerCase();
+};
+
+const doesUserMatchTransferParty = (user, transfer, side = 'to') => {
+  if (!user || !transfer) return false;
+  const uEmail = cleanMatchValue(user.email);
+  const uEmpId = cleanMatchValue(user.employeeId);
+  const uName = cleanMatchValue(user.name);
+
+  const tEmail = cleanMatchValue(side === 'from' ? transfer.fromEmail : transfer.toEmail);
+  const tCode = cleanMatchValue(side === 'from' ? transfer.fromEmpCode : transfer.toEmpCode);
+  const tEmpId = cleanMatchValue(side === 'from' ? transfer.fromEmployeeId : transfer.toEmployeeId);
+  const tName = cleanMatchValue(side === 'from' ? transfer.fromEmployeeName : transfer.toEmployeeName);
+
+  if (uEmail && tEmail && uEmail === tEmail) return true;
+  if (uEmpId && ((tCode && uEmpId === tCode) || (tEmpId && uEmpId === tEmpId))) return true;
+  if (uName && tName && uName === tName) return true;
+  return false;
+};
 
 // ==========================================
 // TRANSFERCONTROLLER
@@ -27,6 +52,32 @@ export const getTransfers = async (req, res) => {
   try {
     const { status, search, assetId, fromEmployeeId, toEmployeeId, fromEmpCode, toEmpCode, employeeId } = req.query;
     let query = {};
+
+    // RBAC: Regular 'User' only sees transfers addressed to (or initiated for) their own custodian ID/account
+    if (req.user && normalizeRole(req.user.role) === 'User') {
+      const userConditions = [];
+      const uEmail = cleanMatchValue(req.user.email);
+      const uEmpId = cleanMatchValue(req.user.employeeId);
+      const uName = String(req.user.name || '').trim();
+
+      if (uEmail) {
+        userConditions.push({ toEmail: { $regex: new RegExp(`^${escapeRegex(uEmail)}$`, 'i') } });
+      }
+      if (uEmpId) {
+        const codeRegex = new RegExp(`^${escapeRegex(uEmpId)}$`, 'i');
+        userConditions.push({ toEmpCode: { $regex: codeRegex } });
+        userConditions.push({ toEmployeeId: { $regex: codeRegex } });
+      }
+      if (uName && !isNAOrDummy(uName)) {
+        userConditions.push({ toEmployeeName: { $regex: new RegExp(`^${escapeRegex(uName)}$`, 'i') } });
+      }
+
+      if (userConditions.length > 0) {
+        query.$or = userConditions;
+      } else {
+        query.toEmployeeName = '__NONE__';
+      }
+    }
 
     if (status && status !== 'All') {
       query.status = status;
@@ -429,6 +480,16 @@ export const acknowledgeTransfer = async (req, res) => {
       return res.status(400).json({ success: false, message: 'This transfer has been cancelled.' });
     }
 
+    // RBAC: Regular 'User' can only accept transfers addressed to their own custodian account
+    if (req.user && normalizeRole(req.user.role) === 'User') {
+      if (!doesUserMatchTransferParty(req.user, transfer, 'to')) {
+        return res.status(403).json({
+          success: false,
+          message: 'Access Denied: Only the designated recipient custodian can accept this transfer.',
+        });
+      }
+    }
+
     const asset = await Asset.findById(transfer.assetId);
     if (!asset) return res.status(404).json({ success: false, message: 'Underlying asset not found' });
 
@@ -461,11 +522,50 @@ export const acknowledgeTransfer = async (req, res) => {
     // ATOMIC UPDATE: Switch Asset Master custodian to new employee
     const oldUserName = isAlreadyWithRecipient ? (transfer.fromEmployeeName || asset.userName) : asset.userName;
     const oldEmpCode = isAlreadyWithRecipient ? (transfer.fromEmpCode || asset.empCode) : asset.empCode;
+    const oldAssignedEmployeeId = asset.assignedEmployeeId || null;
 
-    asset.userName = transfer.toEmployeeName;
-    asset.empCode = transfer.toEmpCode || transfer.toEmployeeId;
-    asset.department = transfer.toDepartment || asset.department;
-    asset.mailId = transfer.toEmail || asset.mailId;
+    // Resolve recipient Employee record so assignedEmployeeId & allocatedAssetsCount stay accurate
+    let destEmp = null;
+    const toCodeClean = cleanMatchValue(transfer.toEmpCode || transfer.toEmployeeId);
+    const toEmailClean = cleanMatchValue(transfer.toEmail);
+    const toNameClean = String(transfer.toEmployeeName || '').trim();
+    const empOr = [];
+    if (toCodeClean) {
+      const codeRx = new RegExp(`^${escapeRegex(toCodeClean)}$`, 'i');
+      empOr.push({ employeeId: { $regex: codeRx } });
+      empOr.push({ empCode: { $regex: codeRx } });
+    }
+    if (toEmailClean) {
+      empOr.push({ email: { $regex: new RegExp(`^${escapeRegex(toEmailClean)}$`, 'i') } });
+    }
+    if (toNameClean && !isNAOrDummy(toNameClean)) {
+      empOr.push({ name: { $regex: new RegExp(`^${escapeRegex(toNameClean)}$`, 'i') } });
+    }
+    if (empOr.length > 0) {
+      destEmp = await Employee.findOne({ $or: empOr });
+    }
+
+    const resolvedRecipientEmail =
+      cleanMatchValue(transfer.toEmail)
+        ? transfer.toEmail.trim()
+        : cleanMatchValue(destEmp?.email)
+        ? destEmp.email.trim()
+        : (req.user && doesUserMatchTransferParty(req.user, transfer, 'to') && cleanMatchValue(req.user.email))
+        ? req.user.email.trim()
+        : '';
+
+    asset.assignedEmployeeId = destEmp ? destEmp._id : null;
+    asset.userName = destEmp?.name || transfer.toEmployeeName;
+    asset.empCode = destEmp?.employeeId || transfer.toEmpCode || transfer.toEmployeeId;
+    asset.department = transfer.toDepartment || destEmp?.department || asset.department;
+    if (resolvedRecipientEmail) {
+      asset.mailId = resolvedRecipientEmail;
+    } else if (isNAOrDummy(asset.mailId) || cleanMatchValue(asset.mailId) === cleanMatchValue(transfer.fromEmail)) {
+      asset.mailId = '';
+    }
+    if (destEmp?.phone && !isNAOrDummy(destEmp.phone)) {
+      asset.officialNumber = destEmp.phone;
+    }
     if (transfer.destinationLocation) {
       asset.plant = transfer.destinationLocation;
     }
@@ -474,36 +574,63 @@ export const acknowledgeTransfer = async (req, res) => {
     asset.workingCondition = transfer.assetCondition || asset.workingCondition || 'Good';
     asset.receiptAcknowledged = true;
     asset.receiptAcknowledgedAt = new Date();
-    asset.acknowledgementNotes = acknowledgementNotes || notes || 'Transfer receipt acknowledged';
+    asset.acknowledgementNotes = acknowledgementNotes || notes || 'Transfer accepted and receipt acknowledged';
 
     // Append custody timeline events to Asset history
     const transEvent = {
       action: 'Transferred',
       date: transfer.transferDate || new Date(),
-      user: actorName || 'IT Admin',
-      details: `Custody transferred from ${oldUserName} (${oldEmpCode || 'N/A'}) to ${transfer.toEmployeeName} (${transfer.toEmpCode || 'N/A'}) [${transfer.transferId}]. Reason: ${transfer.reason}`,
+      user: actorName || req.user?.name || 'IT Admin',
+      details: `Custody transferred from ${oldUserName} (${oldEmpCode || 'N/A'}) to ${asset.userName} (${asset.empCode || 'N/A'}) [${transfer.transferId}]. Reason: ${transfer.reason}`,
     };
     const ackEvent = {
       action: 'Acknowledged',
       date: new Date(),
-      user: transfer.toEmployeeName,
-      details: `Receipt acknowledged by new custodian ${transfer.toEmployeeName} (${transfer.toEmpCode || 'N/A'}): "${asset.acknowledgementNotes}"`,
+      user: asset.userName,
+      details: `Transfer accepted by custodian ${asset.userName} (${asset.empCode || 'N/A'}): "${asset.acknowledgementNotes}"`,
     };
     asset.history.unshift(ackEvent);
     asset.history.unshift(transEvent);
 
     await asset.save();
 
+    // Update allocatedAssetsCount for previous & destination employees
+    const recalcEmpCount = async (empDoc) => {
+      if (!empDoc) return;
+      const count = await Asset.countDocuments({
+        assignedEmployeeId: empDoc._id,
+        status: { $nin: ['Available', 'Retired', 'Disposed'] },
+      });
+      empDoc.allocatedAssetsCount = count;
+      await empDoc.save();
+    };
+
+    if (oldAssignedEmployeeId && (!destEmp || String(oldAssignedEmployeeId) !== String(destEmp._id))) {
+      const prevEmp = await Employee.findById(oldAssignedEmployeeId);
+      await recalcEmpCount(prevEmp);
+    } else if (oldEmpCode && (!destEmp || oldEmpCode.toLowerCase() !== (destEmp.employeeId || '').toLowerCase())) {
+      const prevEmp = await Employee.findOne({ employeeId: oldEmpCode });
+      await recalcEmpCount(prevEmp);
+    }
+    await recalcEmpCount(destEmp);
+
     // Update transfer document
     transfer.status = 'Completed';
-    transfer.acknowledgedBy = actorName || transfer.toEmployeeName;
+    if (!transfer.approvedBy) {
+      transfer.approvedBy = actorName || req.user?.name || asset.userName;
+      transfer.approvedDate = new Date();
+    }
+    if (resolvedRecipientEmail && isNAOrDummy(transfer.toEmail)) {
+      transfer.toEmail = resolvedRecipientEmail;
+    }
+    transfer.acknowledgedBy = actorName || req.user?.name || asset.userName;
     transfer.acknowledgementDate = new Date();
     transfer.acknowledgementNotes = asset.acknowledgementNotes;
     transfer.history.push({
       date: new Date(),
-      action: 'Acknowledgement Received',
-      performedBy: actorName || transfer.toEmployeeName,
-      details: `Custody confirmed and receipt acknowledged by ${transfer.toEmployeeName}. Transfer completed.`,
+      action: 'Transfer Accepted & Completed',
+      performedBy: actorName || req.user?.name || asset.userName,
+      details: `Custody accepted and receipt acknowledged by ${asset.userName}. Transfer completed.`,
     });
 
     await transfer.save();

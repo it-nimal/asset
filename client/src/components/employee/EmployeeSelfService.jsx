@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useMemo } from 'react';
 import {
   Laptop,
   Monitor,
@@ -15,6 +15,7 @@ import {
 } from 'lucide-react';
 import { api } from '../../services/api';
 import { useToast } from '../common/Toast';
+import LoadingSpinner from '../common/LoadingAnimation';
 import { useAuth } from '../../context/AuthContext';
 import { isComputingDevice } from '../../constants/specifications';
 
@@ -30,6 +31,21 @@ export default function EmployeeSelfService({ onRefresh }) {
   const [issueDescription, setIssueDescription] = useState('');
   const [issueCategory, setIssueCategory] = useState('Hardware Performance');
   const [submittingIssue, setSubmittingIssue] = useState(false);
+  const [deviceTypeFilter, setDeviceTypeFilter] = useState('All');
+
+  const deviceTypeOptions = useMemo(() => {
+    const set = new Set();
+    myAssets.forEach((a) => {
+      const dt = (a.deviceType || '').trim();
+      if (dt) set.add(dt);
+    });
+    return Array.from(set).sort();
+  }, [myAssets]);
+
+  const filteredMyAssets = useMemo(() => {
+    if (deviceTypeFilter === 'All') return myAssets;
+    return myAssets.filter((a) => (a.deviceType || '').trim() === deviceTypeFilter);
+  }, [myAssets, deviceTypeFilter]);
 
   // Fetch logged in employee's assets and pending incoming transfers
   const fetchMyAssets = async () => {
@@ -37,28 +53,40 @@ export default function EmployeeSelfService({ onRefresh }) {
     try {
       const [allAssetsRes, transfersRes] = await Promise.all([
         api.getAssets(),
-        api.getTransfers({ status: 'Acknowledgement Pending' }),
+        api.getTransfers(),
       ]);
       const assetsList = allAssetsRes?.data || allAssetsRes || [];
       const transfersList = transfersRes?.data || transfersRes || [];
 
-      const userEmail = (user?.email || '').trim().toLowerCase();
-      const userName = (user?.name || '').trim().toLowerCase();
+      const cleanVal = (v) => {
+        const s = String(v || '').trim().toLowerCase();
+        return s && !['n/a', 'na', 'n\\a', 'none', '-', '--', 'null'].includes(s) ? s : '';
+      };
+      const userEmail = cleanVal(user?.email);
+      const userEmpId = cleanVal(user?.employeeId || user?.empCode);
+      const userName = cleanVal(user?.name);
 
       // Match assets belonging to this user
       const filteredAssets = assetsList.filter((a) => {
-        const aMail = (a.mailId || '').trim().toLowerCase();
-        const aUser = (a.userName || '').trim().toLowerCase();
+        const aMail = cleanVal(a.mailId);
+        const aCode = cleanVal(a.empCode);
+        const aUser = cleanVal(a.userName);
         if (userEmail && aMail === userEmail) return true;
+        if (userEmpId && aCode === userEmpId) return true;
         if (userName && aUser === userName) return true;
         return false;
       });
 
-      // Match pending incoming transfers targeted to this user
+      // Match active incoming transfers targeted to this user
+      const activeStatuses = ['Pending', 'Approved', 'Handover Pending', 'Acknowledgement Pending'];
       const matchingTransfers = transfersList.filter((t) => {
-        const toMail = (t.toEmail || '').trim().toLowerCase();
-        const toName = (t.toEmployeeName || '').trim().toLowerCase();
+        if (!activeStatuses.includes(t.status)) return false;
+        const toMail = cleanVal(t.toEmail);
+        const toCode = cleanVal(t.toEmpCode);
+        const toId = cleanVal(t.toEmployeeId);
+        const toName = cleanVal(t.toEmployeeName);
         if (userEmail && toMail === userEmail) return true;
+        if (userEmpId && (toCode === userEmpId || toId === userEmpId)) return true;
         if (userName && toName === userName) return true;
         return false;
       });
@@ -325,7 +353,7 @@ export default function EmployeeSelfService({ onRefresh }) {
                     }}
                   >
                     <CheckCircle2 size={16} />
-                    {isAcknowledging ? 'Confirming Receipt...' : 'Acknowledge & Accept Custody'}
+                    {isAcknowledging ? 'Accepting...' : 'Accept Transfer & Confirm Custody'}
                   </button>
                 </div>
               );
@@ -335,7 +363,7 @@ export default function EmployeeSelfService({ onRefresh }) {
       )}
 
       {/* Section Title */}
-      <div style={{ marginBottom: '1.25rem', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+      <div style={{ marginBottom: '1.25rem', display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '0.75rem' }}>
         <div>
           <h2 style={{ fontSize: '1.15rem', fontWeight: 700, color: 'var(--text-primary)', margin: 0 }}>
             My Active Workstation & Assigned Assets
@@ -344,14 +372,30 @@ export default function EmployeeSelfService({ onRefresh }) {
             Hardware issued by IT Administration for your daily operations.
           </p>
         </div>
+
+        <div style={{ display: 'flex', alignItems: 'center', gap: '0.45rem' }}>
+          <span style={{ fontSize: '0.75rem', color: 'var(--text-muted)', fontWeight: 600 }}>Device Type:</span>
+          <select
+            value={deviceTypeFilter}
+            onChange={(e) => setDeviceTypeFilter(e.target.value)}
+            className="form-select"
+            style={{ padding: '0.28rem 1.8rem 0.28rem 0.65rem', fontSize: '0.78rem', width: 'auto' }}
+            aria-label="Filter assigned assets by Device Type"
+          >
+            <option value="All">All Device Types</option>
+            {deviceTypeOptions.map((dt) => (
+              <option key={dt} value={dt}>
+                {dt}
+              </option>
+            ))}
+          </select>
+        </div>
       </div>
 
       {/* Assets Grid */}
       {loading ? (
-        <div style={{ textAlign: 'center', padding: '3rem', color: 'var(--text-muted)' }}>
-          Loading your assigned workstation...
-        </div>
-      ) : myAssets.length === 0 ? (
+        <LoadingSpinner message="Loading your assigned workstation" padding="3rem 1rem" />
+      ) : filteredMyAssets.length === 0 ? (
         <div
           className="card"
           style={{
@@ -366,14 +410,18 @@ export default function EmployeeSelfService({ onRefresh }) {
           <div style={{ width: '50px', height: '50px', borderRadius: '50%', backgroundColor: 'var(--bg-surface-elevated)', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
             <Boxes size={24} color="var(--text-faint)" />
           </div>
-          <div style={{ fontWeight: 700, fontSize: '1.05rem', color: 'var(--text-primary)' }}>No IT Hardware Currently Assigned</div>
+          <div style={{ fontWeight: 700, fontSize: '1.05rem', color: 'var(--text-primary)' }}>
+            {myAssets.length === 0 ? 'No IT Hardware Currently Assigned' : 'No Matching Devices Found'}
+          </div>
           <p style={{ fontSize: '0.82rem', color: 'var(--text-muted)', maxWidth: '420px', margin: 0 }}>
-            If you have been issued a Laptop, Desktop, or Peripherals that do not appear here, please contact the IT Administrator.
+            {myAssets.length === 0
+              ? 'If you have been issued a Laptop, Desktop, or Peripherals that do not appear here, please contact the IT Administrator.'
+              : 'Try selecting All Device Types to see all assigned hardware.'}
           </p>
         </div>
       ) : (
         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(360px, 1fr))', gap: '1.25rem' }}>
-          {myAssets.map((asset) => {
+          {filteredMyAssets.map((asset) => {
             const isAcknowledged = Boolean(asset.receiptAcknowledged);
 
             return (

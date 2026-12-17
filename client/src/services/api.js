@@ -100,7 +100,11 @@ export const api = {
   returnAsset: (id, data) => http.post(`/assets/${id}/return`, data),
   transferAsset: (id, data) => http.post(`/assets/${id}/transfer`, data),
   returnFromMaintenance: (id, data) => http.post(`/assets/${id}/maintenance-return`, data),
+  replaceAsset: (id, data) => http.post(`/assets/${id}/replace`, data),
   retireAsset: (id, data) => http.post(`/assets/${id}/retire`, data),
+  getRetiredAndDeletedAssets: () => http.get('/assets/retired-deleted'),
+  restoreRetiredAsset: (id, data) => http.post(`/assets/${id}/restore`, data),
+  restoreDeletedAsset: (auditLogId, data) => http.post(`/assets/restore-deleted/${auditLogId}`, data),
   acknowledgeAssetReceipt: (id, data) => http.post(`/assets/${id}/acknowledge`, data),
   bulkImportAssets: (items, overwrite = false, actor = 'IT Admin') =>
     http.post('/assets/bulk-import', { items, overwrite, actor }),

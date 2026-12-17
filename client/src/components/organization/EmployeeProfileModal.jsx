@@ -32,7 +32,7 @@ import { getEmployeeAssets } from '../../utils/employeeAssets';
 import AssetAllocationModal from '../allocation/AssetAllocationModal';
 
 export default function EmployeeProfileModal({
-  employee,
+  employee: rawEmployee,
   assets = [],
   allEmployees = [],
   onClose,
@@ -42,6 +42,23 @@ export default function EmployeeProfileModal({
 }) {
   const { user } = useAuth();
   const toast = useToast();
+
+  // Resolve partial custodian object (e.g. from AssetTable row click) to the full Employee record
+  const employee = useMemo(() => {
+    if (!rawEmployee) return rawEmployee;
+    const rawId = rawEmployee._id || rawEmployee.id;
+    const rawCode = (rawEmployee.employeeId || rawEmployee.empCode || '').trim().toLowerCase();
+    const rawEmail = (rawEmployee.email || '').trim().toLowerCase();
+    const rawName = (rawEmployee.name || '').trim().toLowerCase();
+    const match = (allEmployees || []).find((e) => {
+      if (rawId && (e._id === rawId || e.id === rawId)) return true;
+      if (rawCode && ((e.employeeId || '').trim().toLowerCase() === rawCode || (e.empCode || '').trim().toLowerCase() === rawCode)) return true;
+      if (rawEmail && (e.email || '').trim().toLowerCase() === rawEmail) return true;
+      if (rawName && (e.name || '').trim().toLowerCase() === rawName) return true;
+      return false;
+    });
+    return match ? { ...rawEmployee, ...match } : rawEmployee;
+  }, [rawEmployee, allEmployees]);
 
   const [activeTab, setActiveTab] = useState('assets'); // 'overview' | 'assets' | 'history' | 'software' | 'undertaking'
   const [historyEvents, setHistoryEvents] = useState([]);
@@ -1091,8 +1108,8 @@ export default function EmployeeProfileModal({
                           </div>
                         </div>
 
-                        {/* Peripherals & Accessories */}
-                        {peripherals.length > 0 && (
+                        {/* Peripherals & Accessories + PC/Laptop Association */}
+                        {(peripherals.length > 0 || asset.specifications?.pairedWithAssetNo || assets.some((p) => !['Retired', 'Disposed'].includes(p.status) && ((p.specifications?.pairedWithAssetId && p.specifications.pairedWithAssetId === asset._id) || (asset.assetNo && p.specifications?.pairedWithAssetNo === asset.assetNo)))) && (
                           <div
                             style={{
                               backgroundColor: 'var(--bg-surface-raised, #f8fafc)',
@@ -1101,34 +1118,78 @@ export default function EmployeeProfileModal({
                               border: '1px solid var(--border-subtle, #e2e8f0)',
                             }}
                           >
-                            <div style={{ fontSize: '0.68rem', fontWeight: 700, color: 'var(--text-faint)', textTransform: 'uppercase', marginBottom: '0.35rem' }}>
-                              Allocated Peripherals & Workstation Bundle:
-                            </div>
-                            <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.4rem' }}>
-                              {peripherals.map((p, pIdx) => {
-                                const PIcon = p.icon;
-                                return (
-                                  <span
-                                    key={pIdx}
-                                    style={{
-                                      display: 'inline-flex',
-                                      alignItems: 'center',
-                                      gap: '0.35rem',
-                                      fontSize: '0.72rem',
-                                      fontWeight: 600,
-                                      backgroundColor: 'rgba(2, 132, 199, 0.08)',
-                                      color: '#0284c7',
-                                      border: '1px solid rgba(2, 132, 199, 0.2)',
-                                      padding: '0.18rem 0.5rem',
-                                      borderRadius: '4px',
-                                    }}
-                                  >
-                                    <PIcon size={12} color={p.color} />
-                                    <span>{p.name}</span>
-                                  </span>
-                                );
-                              })}
-                            </div>
+                            {asset.specifications?.pairedWithAssetNo && (
+                              <div style={{ fontSize: '0.72rem', fontWeight: 700, color: 'var(--primary)', marginBottom: peripherals.length > 0 ? '0.35rem' : 0 }}>
+                                Associated PC / Laptop: <span style={{ fontFamily: 'monospace' }}>{asset.specifications.pairedWithAssetNo}</span>
+                              </div>
+                            )}
+                            {(() => {
+                              const linkedUnits = (assets || []).filter(
+                                (p) =>
+                                  p._id !== asset._id &&
+                                  !['Retired', 'Disposed'].includes(p.status) &&
+                                  ((p.specifications?.pairedWithAssetId && p.specifications.pairedWithAssetId === asset._id) ||
+                                    (asset.assetNo && p.specifications?.pairedWithAssetNo === asset.assetNo))
+                              );
+                              if (linkedUnits.length === 0) return null;
+                              return (
+                                <div style={{ marginBottom: peripherals.length > 0 ? '0.4rem' : 0 }}>
+                                  <div style={{ fontSize: '0.68rem', fontWeight: 700, color: 'var(--text-faint)', textTransform: 'uppercase', marginBottom: '0.3rem' }}>
+                                    Associated Individual Peripherals ({linkedUnits.length}):
+                                  </div>
+                                  <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.35rem' }}>
+                                    {linkedUnits.map((lu) => (
+                                      <span
+                                        key={lu._id || lu.assetNo}
+                                        style={{
+                                          fontSize: '0.71rem',
+                                          fontWeight: 600,
+                                          backgroundColor: 'var(--status-available-bg)',
+                                          color: 'var(--status-available-text)',
+                                          border: '1px solid var(--status-available-border)',
+                                          padding: '0.15rem 0.45rem',
+                                          borderRadius: '4px',
+                                        }}
+                                      >
+                                        {lu.deviceType}: {lu.assetNo} ({lu.model})
+                                      </span>
+                                    ))}
+                                  </div>
+                                </div>
+                              );
+                            })()}
+                            {peripherals.length > 0 && (
+                              <>
+                                <div style={{ fontSize: '0.68rem', fontWeight: 700, color: 'var(--text-faint)', textTransform: 'uppercase', marginBottom: '0.35rem' }}>
+                                  Allocated Peripherals & Workstation Bundle:
+                                </div>
+                                <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.4rem' }}>
+                                  {peripherals.map((p, pIdx) => {
+                                    const PIcon = p.icon;
+                                    return (
+                                      <span
+                                        key={pIdx}
+                                        style={{
+                                          display: 'inline-flex',
+                                          alignItems: 'center',
+                                          gap: '0.35rem',
+                                          fontSize: '0.72rem',
+                                          fontWeight: 600,
+                                          backgroundColor: 'rgba(2, 132, 199, 0.08)',
+                                          color: '#0284c7',
+                                          border: '1px solid rgba(2, 132, 199, 0.2)',
+                                          padding: '0.18rem 0.5rem',
+                                          borderRadius: '4px',
+                                        }}
+                                      >
+                                        <PIcon size={12} color={p.color} />
+                                        <span>{p.name}</span>
+                                      </span>
+                                    );
+                                  })}
+                                </div>
+                              </>
+                            )}
                           </div>
                         )}
 

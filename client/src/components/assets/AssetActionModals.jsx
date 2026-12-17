@@ -18,6 +18,7 @@ import {
   FileText,
   Upload,
   ExternalLink,
+  RefreshCw,
 } from "lucide-react";
 import { api } from "../../services/api";
 import { useAuth } from "../../context/AuthContext";
@@ -303,7 +304,7 @@ export function ReturnModal({ asset, onClose, onSuccess }) {
 }
 
 // 4. COMPREHENSIVE EDIT ASSET MODAL (ALL ASSET FIELDS)
-export function EditAssetModal({ asset, employees = [], departments = [], locations = [], vendors = [], onClose, onSuccess }) {
+export function EditAssetModal({ asset, assets = [], employees = [], departments = [], locations = [], vendors = [], onClose, onSuccess }) {
   const { user } = useAuth();
   const toast = useToast();
   const [activeTab, setActiveTab] = useState("hardware"); // hardware | custody | network | software | procurement
@@ -336,6 +337,10 @@ export function EditAssetModal({ asset, employees = [], departments = [], locati
     serverRaid: asset.serverRaid || "",
     portConfig: asset.portConfig || "",
     networkRole: asset.networkRole || "",
+    printHead: asset.specifications?.printHead || "",
+    tonerCartridge: asset.specifications?.tonerCartridgeModel || asset.specifications?.tonerCartridge || asset.storage || "",
+    drumFuserUnit: asset.specifications?.drumFuserUnit || "",
+    printerConnectivity: asset.specifications?.connectivity || asset.osVersion || "",
 
     // 2. Custodian & Allocation
     status: asset.status || "Available",
@@ -378,6 +383,8 @@ export function EditAssetModal({ asset, employees = [], departments = [], locati
     poNumber: asset.poNumber || "",
     purchaseCost: asset.purchaseCost || "",
     remarks: asset.remarks || "",
+    pairedWithAssetId: asset.specifications?.pairedWithAssetId || "",
+    pairedWithAssetNo: asset.specifications?.pairedWithAssetNo || "",
   });
 
   const handleChange = (field, value) => {
@@ -407,10 +414,24 @@ export function EditAssetModal({ asset, employees = [], departments = [], locati
     }
     setLoading(true);
     try {
-      const res = await api.updateAsset(asset._id, {
+      const payload = {
         ...form,
         actorName: user?.name || "IT Admin",
-      });
+      };
+      if (isPrinter) {
+        payload.storage = form.tonerCartridge || form.storage;
+        payload.specifications = {
+          ...(asset.specifications || {}),
+          printTechnology: form.processor || asset.specifications?.printTechnology || "",
+          printHead: form.printHead || "",
+          tonerCartridge: form.tonerCartridge || "",
+          tonerCartridgeModel: form.tonerCartridge || "",
+          drumFuserUnit: form.drumFuserUnit || "",
+          connectivity: form.printerConnectivity || asset.specifications?.connectivity || "",
+          printerAccessories: form.accessories || "",
+        };
+      }
+      const res = await api.updateAsset(asset._id, payload);
       toast.success("Asset specifications & details updated successfully", "Asset Updated");
       if (onSuccess) onSuccess(res.data);
       onClose();
@@ -434,7 +455,25 @@ export function EditAssetModal({ asset, employees = [], departments = [], locati
   const isUps = (dt.includes('ups') || dt.includes('inverter')) && !isBattery && !isBatteryRack && !isPdu;
   const isStabilizer = dt.includes('stabilizer') || dt.includes('servo');
   const isBiometric = dt.includes('biometric');
-  const isAdapterOrPeripheral = dt.includes('adapter') || dt.includes('charger') || dt.includes('converter') || dt.includes('hub') || dt.includes('dock') || dt.includes('smps') || dt.includes('injector') || dt.includes('projector') || dt.includes('webcam') || dt.includes('drive') || dt.includes('storage') || cat === 'other' || cat === 'other hardware';
+  const isAdapterOrPeripheral =
+    dt.includes('mouse') ||
+    dt.includes('keyboard') ||
+    dt.includes('headphone') ||
+    dt.includes('headset') ||
+    dt.includes('earphone') ||
+    dt.includes('adapter') ||
+    dt.includes('charger') ||
+    dt.includes('converter') ||
+    dt.includes('hub') ||
+    dt.includes('dock') ||
+    dt.includes('smps') ||
+    dt.includes('injector') ||
+    dt.includes('projector') ||
+    dt.includes('webcam') ||
+    dt.includes('drive') ||
+    dt.includes('storage') ||
+    cat === 'other' ||
+    cat === 'other hardware';
   const isPower = (isPdu || isBattery || isBatteryRack || isUps || isStabilizer || isBiometric || cat === 'power' || cat === 'power & infrastructure') && !isAdapterOrPeripheral;
 
   const isCctv = (dt.includes('cctv') || dt.includes('camera') || dt.includes('nvr') || dt.includes('dvr') || cat === 'cctv' || cat === 'cctv & surveillance') && !isAdapterOrPeripheral;
@@ -987,24 +1026,103 @@ export function EditAssetModal({ asset, employees = [], departments = [], locati
                       />
                     </div>
                     <div className="form-group">
-                      <label className="form-label">Connectivity & Features</label>
+                      <label className="form-label">Print Head / Imaging Unit</label>
+                      <input
+                        type="text"
+                        placeholder="e.g. Thermal Head 203 dpi / PrecisionCore Head / CIS Scan Head"
+                        value={form.printHead}
+                        onChange={(e) => handleChange("printHead", e.target.value)}
+                        className="form-control"
+                      />
+                    </div>
+                    <div className="form-group">
+                      <label className="form-label">Toner / Cartridge / Ribbon</label>
+                      <input
+                        type="text"
+                        placeholder="e.g. HP 88A / Canon 326 / Pantum TL-412HK / Ribbon Roll"
+                        value={form.tonerCartridge}
+                        onChange={(e) => {
+                          handleChange("tonerCartridge", e.target.value);
+                          handleChange("storage", e.target.value);
+                        }}
+                        className="form-control"
+                      />
+                    </div>
+                    <div className="form-group">
+                      <label className="form-label">Drum / Fuser / Rollers / Cutter</label>
+                      <input
+                        type="text"
+                        placeholder="e.g. Imaging Drum, Fuser Assembly, Pickup Roller, Platen Roller"
+                        value={form.drumFuserUnit}
+                        onChange={(e) => handleChange("drumFuserUnit", e.target.value)}
+                        className="form-control"
+                      />
+                    </div>
+                    <div className="form-group">
+                      <label className="form-label">Connectivity & Interfaces</label>
                       <input
                         type="text"
                         placeholder="e.g. Network LAN + USB + Duplex Printing"
-                        value={form.storage}
-                        onChange={(e) => handleChange("storage", e.target.value)}
+                        value={form.printerConnectivity}
+                        onChange={(e) => handleChange("printerConnectivity", e.target.value)}
                         className="form-control"
                       />
                     </div>
                     <div className="form-group" style={{ gridColumn: '1 / -1' }}>
-                      <label className="form-label">Included Accessories & Cartridge</label>
+                      <label className="form-label">Included Printer Parts & Accessories</label>
                       <input
                         type="text"
-                        placeholder="e.g. Power Cord, USB Cable, Toner Cartridge"
+                        placeholder="e.g. Print Head, Toner Cartridge, Power Cord, USB Cable, Paper Tray, Ribbon Spindle"
                         value={form.accessories}
                         onChange={(e) => handleChange("accessories", e.target.value)}
                         className="form-control"
                       />
+                      <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.35rem', marginTop: '0.45rem' }}>
+                        {[
+                          'Print Head',
+                          'Toner / Ink Cartridge',
+                          'Drum Unit',
+                          'Fuser Assembly',
+                          'Pickup / Platen Roller',
+                          'Ribbon Spindle',
+                          'Cutter / Peeler',
+                          'Power Cord / Adapter',
+                          'USB Cable',
+                          'LAN Cable',
+                          'Paper Tray',
+                          'ADF Tray',
+                        ].map((part) => {
+                          const currentParts = (form.accessories || '')
+                            .split(',')
+                            .map((s) => s.trim())
+                            .filter(Boolean);
+                          const active = currentParts.some((p) => p.toLowerCase() === part.toLowerCase());
+                          return (
+                            <button
+                              key={part}
+                              type="button"
+                              onClick={() => {
+                                const nextParts = active
+                                  ? currentParts.filter((p) => p.toLowerCase() !== part.toLowerCase())
+                                  : [...currentParts, part];
+                                handleChange("accessories", nextParts.join(', '));
+                              }}
+                              style={{
+                                fontSize: '0.7rem',
+                                fontWeight: 600,
+                                padding: '0.18rem 0.5rem',
+                                borderRadius: '999px',
+                                cursor: 'pointer',
+                                border: active ? '1px solid var(--primary)' : '1px solid var(--border-default)',
+                                backgroundColor: active ? 'var(--primary-light)' : 'var(--bg-surface)',
+                                color: active ? 'var(--primary)' : 'var(--text-secondary)',
+                              }}
+                            >
+                              {active ? `✓ ${part}` : `+ ${part}`}
+                            </button>
+                          );
+                        })}
+                      </div>
                     </div>
                   </div>
                 </div>
@@ -1357,6 +1475,51 @@ export function EditAssetModal({ asset, employees = [], departments = [], locati
                   />
                 </div>
               </div>
+
+              {!isComputing && !isServer && (
+                <div className="form-group" style={{ marginTop: "0.25rem" }}>
+                  <label className="form-label">Associated PC / Laptop Workstation (Optional)</label>
+                  <select
+                    value={form.pairedWithAssetId || form.pairedWithAssetNo || ""}
+                    onChange={(e) => {
+                      const val = e.target.value;
+                      if (!val) {
+                        setForm((prev) => ({ ...prev, pairedWithAssetId: "", pairedWithAssetNo: "" }));
+                        return;
+                      }
+                      const pc = (assets || []).find((a) => a._id === val || a.assetNo === val);
+                      setForm((prev) => ({
+                        ...prev,
+                        pairedWithAssetId: pc?._id || "",
+                        pairedWithAssetNo: pc?.assetNo || val,
+                      }));
+                    }}
+                    className="form-select"
+                  >
+                    <option value="">-- Not Paired with Specific PC / Laptop --</option>
+                    {(assets || [])
+                      .filter(
+                        (a) =>
+                          a._id !== asset._id &&
+                          (a.category === "computing" ||
+                            ["laptop", "desktop", "all in one", "workstation", "mini", "eto machine"].some((t) =>
+                              (a.deviceType || "").toLowerCase().includes(t)
+                            ))
+                      )
+                      .sort((a, b) => {
+                        const aMatch = form.userName && a.userName === form.userName ? 0 : 1;
+                        const bMatch = form.userName && b.userName === form.userName ? 0 : 1;
+                        if (aMatch !== bMatch) return aMatch - bMatch;
+                        return String(a.assetNo || "").localeCompare(String(b.assetNo || ""));
+                      })
+                      .map((pc) => (
+                        <option key={pc._id || pc.assetNo} value={pc._id || pc.assetNo}>
+                          {pc.assetNo} • {pc.deviceType} ({pc.make} {pc.model}) — {pc.userName || "Unassigned"}{pc.hostName ? ` [${pc.hostName}]` : ""}
+                        </option>
+                      ))}
+                  </select>
+                </div>
+              )}
             </div>
           )}
 
@@ -2083,6 +2246,224 @@ export function RetireAssetModal({ asset, onClose, onSuccess }) {
         <div className="modal-footer">
           <button type="button" onClick={onClose} className="btn btn-secondary btn-sm" disabled={loading}>Cancel</button>
           <button type="submit" className="btn btn-danger btn-sm" disabled={loading}>{loading ? "Retiring..." : "Retire Hardware"}</button>
+        </div>
+      </form>
+    </ModalContainer>
+  );
+}
+
+// 8. REPLACE ASSET MODAL (Faulty/Damaged Peripheral, UPS, Screen, or Hardware Replacement)
+export function ReplaceAssetModal({ asset, assets = [], onClose, onSuccess }) {
+  const { user } = useAuth();
+  const toast = useToast();
+  const [replaceMode, setReplaceMode] = useState("stock"); // stock | new
+  const [replacementAssetId, setReplacementAssetId] = useState("");
+  const [oldDisposition, setOldDisposition] = useState("Retired");
+  const [reason, setReason] = useState("Hardware Fault / Not Working");
+  const [remarks, setRemarks] = useState("");
+  const [quickNew, setQuickNew] = useState({
+    make: asset.make || "Generic",
+    model: asset.model || asset.deviceType || "",
+    sr: "",
+    connectivity: asset.specifications?.connectivity || asset.osVersion || "USB",
+  });
+  const [loading, setLoading] = useState(false);
+
+  const targetDeviceType = (asset.deviceType || "").trim().toLowerCase();
+  const matchingStock = (assets || []).filter(
+    (a) =>
+      (a.status === "Available" || a.status === "In Stock") &&
+      a._id !== asset._id &&
+      (a.deviceType || "").trim().toLowerCase() === targetDeviceType
+  );
+
+  const handleSubmit = async (e) => {
+    e.preventDefault();
+    if (replaceMode === "stock" && !replacementAssetId) {
+      return toast.error("Please select an available replacement asset from stock (or switch to Quick Add New).");
+    }
+    if (replaceMode === "new" && !quickNew.model.trim()) {
+      return toast.error("Replacement model/name is required.");
+    }
+
+    setLoading(true);
+    try {
+      const payload = {
+        oldDisposition,
+        reason,
+        remarks,
+        actorName: user?.name || "IT Admin",
+        ...(replaceMode === "stock"
+          ? { replacementAssetId }
+          : {
+              quickNewReplacement: {
+                deviceType: asset.deviceType,
+                category: asset.category,
+                make: quickNew.make.trim() || "Generic",
+                model: quickNew.model.trim(),
+                sr: quickNew.sr.trim(),
+                connectivity: quickNew.connectivity.trim(),
+              },
+            }),
+      };
+      const res = await api.replaceAsset(asset._id, payload);
+      toast.success(res.message || "Asset replaced successfully!", "Replacement Complete");
+      if (onSuccess) {
+        const updated = [res.data?.oldAsset, res.data?.newAsset].filter(Boolean);
+        onSuccess(updated.length > 0 ? updated : undefined);
+      }
+      onClose();
+    } catch (err) {
+      toast.error(err.message || "Failed to replace asset", "Replacement Failed");
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  return (
+    <ModalContainer title="Replace Hardware Asset" icon={RefreshCw} iconColor="#38bdf8" onClose={onClose} maxWidth="580px">
+      <form onSubmit={handleSubmit}>
+        <div className="modal-body" style={{ display: "flex", flexDirection: "column", gap: "1rem" }}>
+          <div style={{ padding: "0.75rem", backgroundColor: "var(--bg-surface-raised)", borderRadius: "6px", fontSize: "0.82rem", border: "1px solid var(--border-default)" }}>
+            <div style={{ fontWeight: 700, color: "var(--text-primary)" }}>
+              Current Asset: {asset.make} {asset.model} ({asset.deviceType})
+            </div>
+            <div style={{ fontSize: "0.75rem", color: "var(--text-muted)", marginTop: "2px" }}>
+              Tag: <span style={{ fontFamily: "monospace", color: "var(--primary)" }}>{asset.assetNo}</span> • Custodian: <strong>{asset.userName}</strong> ({asset.department})
+            </div>
+          </div>
+
+          <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "0.75rem" }}>
+            <div className="form-group">
+              <label className="form-label">Old Asset Disposition</label>
+              <select value={oldDisposition} onChange={(e) => setOldDisposition(e.target.value)} className="form-select">
+                <option value="Retired">Retired / Scrapped</option>
+                <option value="Damaged">Damaged / Defective</option>
+                <option value="Under Maintenance">Send to Maintenance</option>
+                <option value="Available">Return to Stock (Available)</option>
+              </select>
+            </div>
+
+            <div className="form-group">
+              <label className="form-label">Replacement Reason</label>
+              <input
+                type="text"
+                value={reason}
+                onChange={(e) => setReason(e.target.value)}
+                placeholder="e.g. Hardware Fault, Damaged"
+                className="form-control"
+              />
+            </div>
+          </div>
+
+          <div style={{ display: "flex", backgroundColor: "var(--bg-surface-raised)", padding: "3px", borderRadius: "6px" }}>
+            <button
+              type="button"
+              onClick={() => setReplaceMode("stock")}
+              className={`btn btn-sm ${replaceMode === "stock" ? "btn-primary" : "btn-ghost"}`}
+              style={{ flex: 1 }}
+            >
+              From Available Stock ({matchingStock.length})
+            </button>
+            <button
+              type="button"
+              onClick={() => setReplaceMode("new")}
+              className={`btn btn-sm ${replaceMode === "new" ? "btn-primary" : "btn-ghost"}`}
+              style={{ flex: 1 }}
+            >
+              + Quick Add New Unit
+            </button>
+          </div>
+
+          {replaceMode === "stock" ? (
+            <div className="form-group">
+              <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "0.3rem" }}>
+                <label className="form-label" style={{ margin: 0 }}>
+                  Select Replacement {asset.deviceType || "Asset"} *
+                </label>
+                <span style={{ fontSize: "0.72rem", color: "var(--text-muted)", fontWeight: 600 }}>
+                  Same type only: {asset.deviceType || "Asset"}
+                </span>
+              </div>
+              <select
+                value={replacementAssetId}
+                onChange={(e) => setReplacementAssetId(e.target.value)}
+                className="form-select"
+              >
+                <option value="">
+                  {matchingStock.length === 0
+                    ? `-- No Available ${asset.deviceType || "Asset"} in Stock (Use Quick Add New Unit) --`
+                    : `-- Choose ${asset.deviceType || "Asset"} (${matchingStock.length} available) --`}
+                </option>
+                {matchingStock.map((a) => (
+                  <option key={a._id} value={a._id}>
+                    {a.assetNo || a.sr} • {a.deviceType}: {a.make} {a.model} ({a.plant})
+                  </option>
+                ))}
+              </select>
+            </div>
+          ) : (
+            <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "0.75rem", padding: "0.75rem", backgroundColor: "var(--bg-surface-raised)", borderRadius: "6px" }}>
+              <div className="form-group">
+                <label className="form-label">New Make / Brand</label>
+                <input
+                  type="text"
+                  value={quickNew.make}
+                  onChange={(e) => setQuickNew({ ...quickNew, make: e.target.value })}
+                  placeholder="e.g. Logitech, Dell, APC"
+                  className="form-control"
+                />
+              </div>
+              <div className="form-group">
+                <label className="form-label">New Model / Description *</label>
+                <input
+                  type="text"
+                  value={quickNew.model}
+                  onChange={(e) => setQuickNew({ ...quickNew, model: e.target.value })}
+                  placeholder="e.g. USB Mouse, 24 inch Monitor"
+                  className="form-control"
+                />
+              </div>
+              <div className="form-group">
+                <label className="form-label">Serial No (Optional)</label>
+                <input
+                  type="text"
+                  value={quickNew.sr}
+                  onChange={(e) => setQuickNew({ ...quickNew, sr: e.target.value })}
+                  placeholder="Auto-generated if blank"
+                  className="form-control"
+                />
+              </div>
+              <div className="form-group">
+                <label className="form-label">Interface / Specs</label>
+                <input
+                  type="text"
+                  value={quickNew.connectivity}
+                  onChange={(e) => setQuickNew({ ...quickNew, connectivity: e.target.value })}
+                  placeholder="e.g. USB, Wireless, 600VA"
+                  className="form-control"
+                />
+              </div>
+            </div>
+          )}
+
+          <div className="form-group">
+            <label className="form-label">Replacement Notes</label>
+            <textarea
+              value={remarks}
+              onChange={(e) => setRemarks(e.target.value)}
+              placeholder="Optional notes about the replacement..."
+              className="form-control"
+              rows={2}
+            />
+          </div>
+        </div>
+
+        <div className="modal-footer">
+          <button type="button" onClick={onClose} className="btn btn-secondary btn-sm" disabled={loading}>Cancel</button>
+          <button type="submit" className="btn btn-primary btn-sm" disabled={loading}>
+            {loading ? "Replacing..." : "Confirm Replacement"}
+          </button>
         </div>
       </form>
     </ModalContainer>

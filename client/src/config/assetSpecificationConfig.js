@@ -49,9 +49,11 @@ export const DEVICE_TYPES_BY_CATEGORY = {
     'Laser Printer',
     'Inkjet Printer',
     'Multifunction Printer',
+    'Multi-Function Copier',
     'Printer',
     'Scanner',
     'Barcode Printer',
+    'Barcode / Label Printer',
     'Other',
   ],
   'Monitors & Displays': [
@@ -109,6 +111,9 @@ export const DEVICE_TYPES_BY_CATEGORY = {
     'Other',
   ],
   'Other Hardware': [
+    'Mouse',
+    'Keyboard',
+    'Headphone',
     'Power Adapter / Charger',
     'Display / Video Adapter',
     'USB-C Hub / Multiport Adapter',
@@ -123,6 +128,31 @@ export const DEVICE_TYPES_BY_CATEGORY = {
  * Field specifications for each device type / category.
  * Each field definition contains: key, label, type, placeholder, options (optional).
  */
+const PRINTER_COMMON_PARTS = [
+  { key: 'printHead', label: 'Print Head / Imaging Unit', type: 'text', placeholder: 'e.g. PrecisionCore Print Head / Thermal Head 203 dpi / Laser Drum' },
+  { key: 'tonerCartridgeModel', label: 'Toner / Ink / Ribbon', type: 'text', placeholder: 'e.g. HP 88A / Canon 326 / Pantum TL-412HK / TSC Ribbon' },
+  { key: 'drumFuserUnit', label: 'Drum / Fuser / Rollers', type: 'text', placeholder: 'e.g. Imaging Drum, Fuser Unit, Pickup Roller, Cutter' },
+  { key: 'printerAccessories', label: 'Included Parts & Accessories', type: 'text', placeholder: 'e.g. Power Cord, USB/LAN Cable, Paper Tray, Ribbon Spindle' },
+];
+
+const BARCODE_PRINTER_SPECS = [
+  { key: 'printTechnology', label: 'Printing Method', type: 'select', options: ['Direct Thermal', 'Thermal Transfer'], placeholder: 'Select Method' },
+  { key: 'maxLabelWidth', label: 'Max Print Width', type: 'text', placeholder: 'e.g. 4 inch (104 mm)' },
+  { key: 'resolution', label: 'Print Resolution', type: 'select', options: ['203 dpi', '300 dpi', '600 dpi'], placeholder: 'Resolution' },
+  { key: 'printHead', label: 'Thermal Print Head', type: 'text', placeholder: 'e.g. 203 dpi / 300 dpi Thermal Print Head' },
+  { key: 'tonerCartridgeModel', label: 'Thermal Ribbon / Label Roll', type: 'text', placeholder: 'e.g. 110mm x 300m Wax/Resin Ribbon' },
+  { key: 'drumFuserUnit', label: 'Platen Roller / Cutter / Peeler', type: 'text', placeholder: 'e.g. Platen Roller, Auto Cutter, Label Peeler' },
+  { key: 'printerAccessories', label: 'Included Parts & Accessories', type: 'text', placeholder: 'e.g. 24V Power Adapter, USB Cable, Ribbon Spindles, Core Holders' },
+];
+
+const MULTIFUNCTION_PRINTER_SPECS = [
+  { key: 'functions', label: 'Functions Supported', type: 'text', placeholder: 'e.g. Print, Scan, Copy, Fax' },
+  { key: 'printType', label: 'Print Technology', type: 'select', options: ['Monochrome Laser', 'Color Laser', 'Ink Tank'], placeholder: 'Select Type' },
+  { key: 'adf', label: 'Automatic Document Feeder', type: 'select', options: ['Yes (50-Sheet ADF)', 'No'], placeholder: 'ADF' },
+  { key: 'connectivity', label: 'Network Connectivity', type: 'text', placeholder: 'e.g. Gigabit Ethernet, Wi-Fi Direct, USB' },
+  ...PRINTER_COMMON_PARTS,
+];
+
 export const SPECIFICATION_CONFIG = {
   // Computers & Laptops
   Laptop: [
@@ -207,28 +237,36 @@ export const SPECIFICATION_CONFIG = {
   ],
 
   // Printers & Imaging
+  Printer: [
+    { key: 'printTechnology', label: 'Print Technology', type: 'select', options: ['Monochrome Laser', 'Color Laser', 'Inkjet / Ink Tank', 'Dot Matrix (Ribbon)', 'Thermal'], placeholder: 'Select Technology' },
+    { key: 'connectivity', label: 'Connectivity', type: 'text', placeholder: 'e.g. USB 2.0, Ethernet LAN, Wi-Fi' },
+    ...PRINTER_COMMON_PARTS,
+  ],
   'Laser Printer': [
     { key: 'printType', label: 'Color / Monochrome', type: 'select', options: ['Monochrome (Black & White)', 'Color Laser'], placeholder: 'Select Color Mode' },
     { key: 'printSpeed', label: 'Print Speed', type: 'text', placeholder: 'e.g. 30 ppm / 40 ppm' },
     { key: 'duplex', label: 'Auto Duplex', type: 'select', options: ['Yes (Automatic Double-sided)', 'No (Manual)'], placeholder: 'Duplex' },
     { key: 'connectivity', label: 'Connectivity', type: 'text', placeholder: 'e.g. USB 2.0, Ethernet LAN, Wi-Fi' },
+    ...PRINTER_COMMON_PARTS,
   ],
-  'Multifunction Printer': [
-    { key: 'functions', label: 'Functions Supported', type: 'text', placeholder: 'e.g. Print, Scan, Copy, Fax' },
-    { key: 'printType', label: 'Print Technology', type: 'select', options: ['Monochrome Laser', 'Color Laser', 'Ink Tank'], placeholder: 'Select Type' },
-    { key: 'adf', label: 'Automatic Document Feeder', type: 'select', options: ['Yes (50-Sheet ADF)', 'No'], placeholder: 'ADF' },
-    { key: 'connectivity', label: 'Network Connectivity', type: 'text', placeholder: 'e.g. Gigabit Ethernet, Wi-Fi Direct, USB' },
+  'Inkjet Printer': [
+    { key: 'printType', label: 'Ink System', type: 'select', options: ['Ink Tank (EcoTank / MegaTank)', 'Color Inkjet Cartridge', 'Photo Inkjet'], placeholder: 'Select Ink System' },
+    { key: 'printSpeed', label: 'Print Speed', type: 'text', placeholder: 'e.g. 15 ppm Black / 8 ppm Color' },
+    { key: 'connectivity', label: 'Connectivity', type: 'text', placeholder: 'e.g. USB 2.0, Wi-Fi, Ethernet' },
+    ...PRINTER_COMMON_PARTS,
   ],
+  'Multifunction Printer': MULTIFUNCTION_PRINTER_SPECS,
+  'Multi-Function Copier': MULTIFUNCTION_PRINTER_SPECS,
   Scanner: [
     { key: 'scanType', label: 'Scanner Type', type: 'select', options: ['Flatbed + ADF', 'Sheet-fed Document Scanner', 'Handheld / Portable'], placeholder: 'Select Scanner Type' },
     { key: 'scanResolution', label: 'Optical Resolution', type: 'text', placeholder: 'e.g. 600 x 600 dpi / 1200 dpi' },
     { key: 'scanSpeed', label: 'Scan Speed', type: 'text', placeholder: 'e.g. 40 ppm / 80 ipm Duplex' },
+    { key: 'printHead', label: 'CIS / CCD Scan Head & Lamp', type: 'text', placeholder: 'e.g. Dual CIS Sensor / LED Lamp Assembly' },
+    { key: 'drumFuserUnit', label: 'ADF Pickup Roller / Pad', type: 'text', placeholder: 'e.g. Pickup Roller Kit, Separation Pad' },
+    { key: 'printerAccessories', label: 'Included Parts & Accessories', type: 'text', placeholder: 'e.g. USB Cable, Power Adapter, Input/Output Tray' },
   ],
-  'Barcode Printer': [
-    { key: 'printTechnology', label: 'Printing Method', type: 'select', options: ['Direct Thermal', 'Thermal Transfer'], placeholder: 'Select Method' },
-    { key: 'maxLabelWidth', label: 'Max Print Width', type: 'text', placeholder: 'e.g. 4 inch (104 mm)' },
-    { key: 'resolution', label: 'Print Resolution', type: 'select', options: ['203 dpi', '300 dpi', '600 dpi'], placeholder: 'Resolution' },
-  ],
+  'Barcode Printer': BARCODE_PRINTER_SPECS,
+  'Barcode / Label Printer': BARCODE_PRINTER_SPECS,
 
   // Monitors & Displays
   Monitor: [
@@ -398,6 +436,18 @@ export const SPECIFICATION_CONFIG = {
   'PoE Injector / Power Adapter': [
     { key: 'poeStandard', label: 'PoE Standard & Voltage', type: 'select', options: ['48V 802.3af/at Gigabit PoE (30W)', '24V Passive Gigabit PoE (12W/24W)', '48V Passive PoE', '802.3bt Ultra PoE (60W/90W)'], placeholder: 'Select PoE Standard' },
     { key: 'lanSpeed', label: 'Ethernet Data Speed', type: 'select', options: ['Gigabit 10/100/1000 Mbps', 'Fast Ethernet 10/100 Mbps', '2.5G Multi-Gigabit'], placeholder: 'Select Speed' },
+  ],
+  Mouse: [
+    { key: 'connectivity', label: 'Connectivity', type: 'select', options: ['USB Wired', 'Wireless (2.4GHz Dongle)', 'Bluetooth', 'Dual Wireless + Bluetooth'], placeholder: 'Select Connectivity' },
+    { key: 'sensorType', label: 'Sensor / DPI', type: 'text', placeholder: 'e.g. Optical 1000 DPI / 1600 DPI' },
+  ],
+  Keyboard: [
+    { key: 'connectivity', label: 'Connectivity', type: 'select', options: ['USB Wired', 'Wireless (2.4GHz Dongle)', 'Bluetooth'], placeholder: 'Select Connectivity' },
+    { key: 'layout', label: 'Keyboard Layout', type: 'select', options: ['Full-Size (with Numpad)', 'Tenkeyless (TKL)', 'Compact 75%'], placeholder: 'Select Layout' },
+  ],
+  Headphone: [
+    { key: 'connectivity', label: 'Interface / Connectivity', type: 'select', options: ['USB Wired', '3.5mm Audio Jack', 'Bluetooth Wireless', 'USB-C'], placeholder: 'Select Interface' },
+    { key: 'micType', label: 'Microphone', type: 'select', options: ['Built-in Boom Mic (Noise Cancelling)', 'Inline Mic', 'No Mic'], placeholder: 'Select Mic' },
   ],
 };
 

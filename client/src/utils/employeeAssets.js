@@ -1,7 +1,7 @@
 // Robust helper to find all hardware assets currently assigned to an employee
 export function getEmployeeAssets(emp, allAssets = []) {
   if (!emp || !allAssets || allAssets.length === 0) return [];
-  const empDbId = emp._id ? String(emp._id) : '';
+  const empDbId = emp._id ? String(emp._id) : (emp.id ? String(emp.id) : '');
   const empCode = (emp.employeeId || emp.empCode || '').trim().toLowerCase();
   const empName = (emp.name || '').trim().toLowerCase();
 
@@ -18,18 +18,14 @@ export function getEmployeeAssets(emp, allAssets = []) {
     // 1. Primary Authority: Direct relational link by assignedEmployeeId
     if (a.assignedEmployeeId) {
       const aEmpId =
-        typeof a.assignedEmployeeId === 'object' && a.assignedEmployeeId._id
-          ? String(a.assignedEmployeeId._id)
+        typeof a.assignedEmployeeId === 'object' && (a.assignedEmployeeId._id || a.assignedEmployeeId.id)
+          ? String(a.assignedEmployeeId._id || a.assignedEmployeeId.id)
           : String(a.assignedEmployeeId);
 
       if (empDbId) {
         return aEmpId === empDbId;
       }
-    }
-
-    // If asset is linked to another employee, do not assign it here
-    if (a.assignedEmployeeId) {
-      return false;
+      // If emp lacks a DB id (partial custodian object from table row), fall through to empCode/name match
     }
 
     // 2. Fallback for unlinked legacy assets: Exact Employee Code match

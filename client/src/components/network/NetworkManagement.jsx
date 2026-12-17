@@ -1,8 +1,9 @@
-import React, { useState } from 'react';
+import React, { useState, useMemo } from 'react';
 import {
   Radio,
   Server,
   Plus,
+  Search,
   X,
 } from 'lucide-react';
 import { api } from '../../services/api';
@@ -11,6 +12,34 @@ import { useToast } from '../common/Toast';
 export default function NetworkManagement({ devices = [], onRefresh }) {
   const toast = useToast();
   const [showAddModal, setShowAddModal] = useState(false);
+  const [deviceTypeFilter, setDeviceTypeFilter] = useState('All');
+  const [searchTerm, setSearchTerm] = useState('');
+
+  const deviceTypeOptions = useMemo(() => {
+    const set = new Set();
+    devices.forEach((d) => {
+      const dt = (d.deviceType || '').trim();
+      if (dt) set.add(dt);
+    });
+    return Array.from(set).sort();
+  }, [devices]);
+
+  const filteredDevices = useMemo(() => {
+    const q = searchTerm.trim().toLowerCase();
+    return devices.filter((d) => {
+      if (deviceTypeFilter !== 'All' && (d.deviceType || '').trim() !== deviceTypeFilter) {
+        return false;
+      }
+      if (q) {
+        const text = [d.hostname, d.deviceType, d.ipAddress, d.managementIp, d.macAddress, d.vendor, d.model, d.location, d.rack]
+          .filter(Boolean)
+          .join(' ')
+          .toLowerCase();
+        if (!text.includes(q)) return false;
+      }
+      return true;
+    });
+  }, [devices, deviceTypeFilter, searchTerm]);
   const [newDev, setNewDev] = useState({
     hostname: '',
     deviceType: 'Switch',
@@ -90,6 +119,66 @@ export default function NetworkManagement({ devices = [], onRefresh }) {
         </button>
       </div>
 
+      {/* Filter Bar */}
+      <div
+        className="card"
+        style={{
+          padding: '0.85rem 1.15rem',
+          marginBottom: '1.25rem',
+          display: 'flex',
+          justifyContent: 'space-between',
+          alignItems: 'center',
+          flexWrap: 'wrap',
+          gap: '0.75rem',
+        }}
+      >
+        <div style={{ display: 'flex', alignItems: 'center', gap: '0.65rem', flexWrap: 'wrap', flex: 1 }}>
+          <div style={{ position: 'relative', width: '280px', maxWidth: '100%' }}>
+            <Search size={14} style={{ position: 'absolute', left: '10px', top: '50%', transform: 'translateY(-50%)', color: 'var(--text-faint)' }} />
+            <input
+              type="text"
+              placeholder="Search hostname, IP, vendor, rack..."
+              value={searchTerm}
+              onChange={(e) => setSearchTerm(e.target.value)}
+              className="form-control"
+              style={{ paddingLeft: '2rem', paddingRight: searchTerm ? '1.8rem' : '0.65rem', height: '34px', fontSize: '0.8rem' }}
+            />
+            {searchTerm && (
+              <button
+                type="button"
+                onClick={() => setSearchTerm('')}
+                style={{ position: 'absolute', right: '8px', top: '50%', transform: 'translateY(-50%)', background: 'none', border: 'none', color: 'var(--text-faint)', cursor: 'pointer', display: 'flex' }}
+                title="Clear search"
+              >
+                <X size={13} />
+              </button>
+            )}
+          </div>
+
+          <div style={{ display: 'flex', alignItems: 'center', gap: '0.35rem' }}>
+            <span style={{ fontSize: '0.75rem', color: 'var(--text-muted)', fontWeight: 600 }}>Device Type:</span>
+            <select
+              value={deviceTypeFilter}
+              onChange={(e) => setDeviceTypeFilter(e.target.value)}
+              className="form-select"
+              style={{ padding: '0.28rem 1.8rem 0.28rem 0.65rem', fontSize: '0.78rem', width: 'auto' }}
+              aria-label="Filter by Device Type"
+            >
+              <option value="All">All Device Types</option>
+              {deviceTypeOptions.map((dt) => (
+                <option key={dt} value={dt}>
+                  {dt}
+                </option>
+              ))}
+            </select>
+          </div>
+        </div>
+
+        <span style={{ fontSize: '0.76rem', color: 'var(--text-muted)' }}>
+          Showing <strong>{filteredDevices.length}</strong> of {devices.length} nodes
+        </span>
+      </div>
+
       {/* Network Devices Table */}
       <div className="table-container">
         <div style={{ overflowX: 'auto' }}>
@@ -108,20 +197,24 @@ export default function NetworkManagement({ devices = [], onRefresh }) {
               </tr>
             </thead>
             <tbody>
-              {devices.length === 0 ? (
+              {filteredDevices.length === 0 ? (
                 <tr>
                   <td colSpan={9} style={{ textAlign: 'center', padding: '3rem 1rem' }}>
                     <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '0.5rem' }}>
                       <Radio size={32} color="var(--text-faint)" />
-                      <div style={{ fontWeight: 600, color: 'var(--text-primary)' }}>No Network Nodes Registered</div>
+                      <div style={{ fontWeight: 600, color: 'var(--text-primary)' }}>
+                        {devices.length === 0 ? 'No Network Nodes Registered' : 'No Matching Network Nodes'}
+                      </div>
                       <div style={{ color: 'var(--text-faint)', fontSize: '0.78rem' }}>
-                        Register core switches, firewalls, and server rack gear using "+ Add Network Node".
+                        {devices.length === 0
+                          ? 'Register core switches, firewalls, and server rack gear using "+ Add Network Node".'
+                          : 'Try adjusting your device type filter or search query.'}
                       </div>
                     </div>
                   </td>
                 </tr>
               ) : (
-                devices.map((dev, idx) => (
+                filteredDevices.map((dev, idx) => (
                   <tr key={dev._id || idx}>
                     <td>
                       <span className="font-mono" style={{ fontWeight: 700, color: 'var(--primary)' }}>

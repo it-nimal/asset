@@ -55,7 +55,7 @@ if (fs.existsSync(clientDistPath)) {
   });
 } else {
   app.get('/', (req, res) => {
-    res.send('MERN Asset Management API is running. Check /api/health for system status.');
+    res.send('PERN Asset Management API is running. Check /api/health for system status.');
   });
 }
 

@@ -269,6 +269,13 @@ export const createAsset = async (req, res) => {
     if (assetData.department) {
       assetData.department = normalizeDepartmentName(assetData.department);
     }
+    if (assetData.pairedWithAssetId || assetData.pairedWithAssetNo) {
+      assetData.specifications = {
+        ...(assetData.specifications || {}),
+        ...(assetData.pairedWithAssetId ? { pairedWithAssetId: assetData.pairedWithAssetId } : {}),
+        ...(assetData.pairedWithAssetNo ? { pairedWithAssetNo: assetData.pairedWithAssetNo } : {}),
+      };
+    }
     if (!assetData.sn) {
       const highest = await Asset.findOne({ sn: { $ne: null } }).sort({ sn: -1 });
       assetData.sn = (highest?.sn || 0) + 1;
@@ -348,6 +355,16 @@ export const updateAsset = async (req, res) => {
     if (payload.department) {
       payload.department = normalizeDepartmentName(payload.department);
     }
+    if ('pairedWithAssetId' in payload || 'pairedWithAssetNo' in payload) {
+      const nextSpecs = { ...(oldState.specifications || {}), ...(payload.specifications || {}) };
+      if (payload.pairedWithAssetId) nextSpecs.pairedWithAssetId = payload.pairedWithAssetId;
+      else delete nextSpecs.pairedWithAssetId;
+      if (payload.pairedWithAssetNo) nextSpecs.pairedWithAssetNo = payload.pairedWithAssetNo;
+      else delete nextSpecs.pairedWithAssetNo;
+      payload.specifications = nextSpecs;
+      delete payload.pairedWithAssetId;
+      delete payload.pairedWithAssetNo;
+    }
     const updated = await Asset.findByIdAndUpdate(req.params.id, payload, { new: true, runValidators: true });
     const diff = calculateDiff(oldState, updated.toObject());
 
@@ -379,6 +396,13 @@ export const deleteAsset = async (req, res) => {
       return res.status(404).json({ success: false, message: 'Asset not found' });
     }
 
+    if (asset.assignedEmployeeId) {
+      try {
+        const count = await Asset.countDocuments({ assignedEmployeeId: asset.assignedEmployeeId });
+        await Employee.findByIdAndUpdate(asset.assignedEmployeeId, { $set: { allocatedAssetsCount: count } });
+      } catch {}
+    }
+
     try {
       await recordAuditLog({
         req,
@@ -401,7 +425,7 @@ export const deleteAsset = async (req, res) => {
 // @route   POST /api/assets/:id/assign
 export const assignAsset = async (req, res) => {
   try {
-    const { userName, empCode, mailId, department, plant, assignedDate, expectedReturnDate, remarks, actorName } = req.body;
+    const { userName, empCode, mailId, department, plant, assignedDate, expectedReturnDate, remarks, actorName, pairedWithAssetId, pairedWithAssetNo } = req.body;
     const asset = await Asset.findById(req.params.id);
     if (!asset) return res.status(404).json({ success: false, message: 'Asset not found' });
 
@@ -423,6 +447,13 @@ export const assignAsset = async (req, res) => {
     asset.plant = plant || asset.plant;
     asset.assignedDate = assignedDate ? new Date(assignedDate) : new Date();
     asset.expectedReturnDate = expectedReturnDate ? new Date(expectedReturnDate) : null;
+    if (pairedWithAssetId || pairedWithAssetNo) {
+      asset.specifications = {
+        ...(asset.specifications || {}),
+        ...(pairedWithAssetId ? { pairedWithAssetId } : {}),
+        ...(pairedWithAssetNo ? { pairedWithAssetNo } : {}),
+      };
+    }
     if (remarks) asset.remarks = remarks;
 
     asset.history.unshift({
@@ -475,6 +506,12 @@ export const returnAsset = async (req, res) => {
     asset.workingCondition = returnCondition || asset.workingCondition || 'Good';
     asset.assignedDate = null;
     asset.expectedReturnDate = null;
+    if (asset.specifications && (asset.specifications.pairedWithAssetId || asset.specifications.pairedWithAssetNo)) {
+      const nextSpecs = { ...asset.specifications };
+      delete nextSpecs.pairedWithAssetId;
+      delete nextSpecs.pairedWithAssetNo;
+      asset.specifications = nextSpecs;
+    }
     if (remarks) asset.remarks = remarks;
 
     asset.history.unshift({
@@ -674,6 +711,222 @@ export const returnFromMaintenance = async (req, res) => {
   }
 };
 
+// @desc    Replace an assigned asset with a stock item or new unit
+// @route   POST /api/assets/:id/replace
+export const replaceAsset = async (req, res) => {
+  try {
+    const {
+      replacementAssetId,
+      quickNewReplacement,
+      oldDisposition = 'Retired',
+      reason = 'Hardware Fault / Replaced',
+      remarks,
+      actorName,
+    } = req.body;
+
+    const oldAsset = await Asset.findById(req.params.id);
+    if (!oldAsset) {
+      return res.status(404).json({ success: false, message: 'Original asset not found' });
+    }
+
+    const allowedDispositions = ['Retired', 'Damaged', 'Under Maintenance', 'Available'];
+    const targetDisposition = allowedDispositions.includes(oldDisposition) ? oldDisposition : 'Retired';
+    const actor = req.user?.name || actorName || 'IT Admin';
+    const now = new Date();
+    const formattedDate = now.toLocaleDateString('en-GB');
+
+    const prevCustodian = {
+      assignedEmployeeId: oldAsset.assignedEmployeeId || null,
+      userName: oldAsset.userName || 'Unassigned',
+      empCode: oldAsset.empCode || '',
+      mailId: oldAsset.mailId || '',
+      officialNumber: oldAsset.officialNumber || '',
+      department: oldAsset.department || 'General',
+      plant: oldAsset.plant || 'Vitromed',
+      floorCabin: oldAsset.floorCabin || 'Main Floor',
+      pairedWithAssetId: oldAsset.specifications?.pairedWithAssetId || '',
+      pairedWithAssetNo: oldAsset.specifications?.pairedWithAssetNo || '',
+    };
+
+    let newAsset = null;
+
+    if (replacementAssetId) {
+      newAsset = await Asset.findById(replacementAssetId);
+      if (!newAsset) {
+        return res.status(404).json({ success: false, message: 'Replacement asset not found in inventory' });
+      }
+      if (String(newAsset._id) === String(oldAsset._id)) {
+        return res.status(400).json({ success: false, message: 'Replacement asset must be different from the original asset' });
+      }
+      if (newAsset.status !== 'Available' && newAsset.status !== 'In Stock') {
+        return res.status(400).json({
+          success: false,
+          message: `Replacement asset ${newAsset.assetNo || newAsset.sr} is currently "${newAsset.status}" and not Available`,
+        });
+      }
+      if ((newAsset.deviceType || '').trim().toLowerCase() !== (oldAsset.deviceType || '').trim().toLowerCase()) {
+        return res.status(400).json({
+          success: false,
+          message: `Replacement asset must be the same device type (${oldAsset.deviceType}). Selected unit is "${newAsset.deviceType}".`,
+        });
+      }
+
+      newAsset.status = prevCustodian.userName !== 'Unassigned' ? 'Assigned' : 'Available';
+      newAsset.assignedEmployeeId = prevCustodian.assignedEmployeeId;
+      newAsset.userName = prevCustodian.userName;
+      newAsset.empCode = prevCustodian.empCode;
+      newAsset.mailId = prevCustodian.mailId;
+      newAsset.officialNumber = prevCustodian.officialNumber;
+      newAsset.department = prevCustodian.department;
+      newAsset.plant = prevCustodian.plant;
+      newAsset.floorCabin = prevCustodian.floorCabin;
+      newAsset.assignedDate = now;
+      if (prevCustodian.pairedWithAssetId || prevCustodian.pairedWithAssetNo) {
+        newAsset.specifications = {
+          ...(newAsset.specifications || {}),
+          ...(prevCustodian.pairedWithAssetId ? { pairedWithAssetId: prevCustodian.pairedWithAssetId } : {}),
+          ...(prevCustodian.pairedWithAssetNo ? { pairedWithAssetNo: prevCustodian.pairedWithAssetNo } : {}),
+        };
+      }
+      newAsset.remarks = [
+        `Replacement for ${oldAsset.assetNo || oldAsset.sr} (${reason})`,
+        remarks || '',
+      ].filter(Boolean).join(' • ');
+      newAsset.history.unshift({
+        action: 'Assigned (Replacement)',
+        date: now,
+        user: actor,
+        details: `Issued as replacement for ${oldAsset.assetNo || oldAsset.sr} (${oldAsset.make} ${oldAsset.model}) to ${prevCustodian.userName} on ${formattedDate}. Reason: ${reason}`,
+      });
+      await newAsset.save();
+    } else if (quickNewReplacement && typeof quickNewReplacement === 'object') {
+      const existingAssets = await Asset.find({}, { assetNo: 1, department: 1, sn: 1 }).lean();
+      const highestSn = existingAssets.reduce((m, a) => (a.sn && a.sn > m ? a.sn : m), 0);
+      const deviceType = quickNewReplacement.deviceType || oldAsset.deviceType;
+      const category = deriveCategoryFromDeviceType(deviceType, quickNewReplacement.category || oldAsset.category);
+      const assetNo = generateNextDepartmentAssetTag({
+        deviceType,
+        category,
+        department: prevCustodian.department,
+        existingAssets,
+      });
+      const cleanPlant = (prevCustodian.plant || 'Vitromed').toUpperCase().replace(/[^A-Z0-9]/g, '');
+      const sr = !isNAOrDummy(quickNewReplacement.sr)
+        ? quickNewReplacement.sr.trim()
+        : `SR-${cleanPlant}-${assetNo}`;
+
+      newAsset = await Asset.create({
+        sn: highestSn + 1,
+        plant: prevCustodian.plant,
+        assetNo,
+        assignedEmployeeId: prevCustodian.assignedEmployeeId,
+        userStatus: 'Active',
+        userName: prevCustodian.userName,
+        empCode: prevCustodian.empCode,
+        mailId: prevCustodian.mailId,
+        department: prevCustodian.department,
+        officialNumber: prevCustodian.officialNumber,
+        floorCabin: prevCustodian.floorCabin,
+        deviceType,
+        category,
+        make: (quickNewReplacement.make || oldAsset.make || 'Generic').trim(),
+        model: (quickNewReplacement.model || oldAsset.model || deviceType).trim(),
+        sr,
+        processor: quickNewReplacement.processor || oldAsset.processor || '',
+        storage: quickNewReplacement.storage || oldAsset.storage || '',
+        osVersion: quickNewReplacement.connectivity || oldAsset.osVersion || '',
+        status: prevCustodian.userName !== 'Unassigned' ? 'Assigned' : 'Available',
+        workingCondition: 'Good',
+        assignedDate: now,
+        specifications: {
+          ...(oldAsset.specifications || {}),
+          ...(quickNewReplacement.connectivity ? { connectivity: quickNewReplacement.connectivity } : {}),
+          ...(prevCustodian.pairedWithAssetId ? { pairedWithAssetId: prevCustodian.pairedWithAssetId } : {}),
+          ...(prevCustodian.pairedWithAssetNo ? { pairedWithAssetNo: prevCustodian.pairedWithAssetNo } : {}),
+          replacedAssetNo: oldAsset.assetNo || oldAsset.sr,
+        },
+        remarks: [
+          `Replacement for ${oldAsset.assetNo || oldAsset.sr} (${reason})`,
+          remarks || '',
+        ].filter(Boolean).join(' • '),
+        history: [
+          {
+            action: 'Created & Assigned (Replacement)',
+            date: now,
+            user: actor,
+            details: `New replacement unit created and issued for ${oldAsset.assetNo || oldAsset.sr} (${oldAsset.make} ${oldAsset.model}) to ${prevCustodian.userName}. Reason: ${reason}`,
+          },
+        ],
+      });
+    } else {
+      return res.status(400).json({
+        success: false,
+        message: 'Select an Available replacement asset or provide new replacement details.',
+      });
+    }
+
+    // Update old asset disposition
+    const oldStatus = oldAsset.status;
+    oldAsset.status = targetDisposition;
+    oldAsset.workingCondition =
+      targetDisposition === 'Retired' || targetDisposition === 'Damaged'
+        ? 'Damaged / Faulty'
+        : targetDisposition === 'Under Maintenance'
+        ? 'Needs Repair'
+        : 'Good';
+    oldAsset.assignedEmployeeId = null;
+    oldAsset.userName = 'Unassigned';
+    oldAsset.empCode = '';
+    oldAsset.mailId = '';
+    oldAsset.assignedDate = null;
+    if (oldAsset.specifications) {
+      const nextOldSpecs = { ...oldAsset.specifications, replacedByAssetNo: newAsset.assetNo || newAsset.sr };
+      delete nextOldSpecs.pairedWithAssetId;
+      delete nextOldSpecs.pairedWithAssetNo;
+      oldAsset.specifications = nextOldSpecs;
+    }
+    oldAsset.remarks = `Replaced on ${formattedDate} by ${newAsset.assetNo || newAsset.sr} (${reason})${remarks ? ` • ${remarks}` : ''}`;
+    oldAsset.history.unshift({
+      action: `Replaced (${targetDisposition})`,
+      date: now,
+      user: actor,
+      details: `Replaced for ${prevCustodian.userName} with ${newAsset.assetNo || newAsset.sr} (${newAsset.make} ${newAsset.model}). Disposition: ${targetDisposition}. Reason: ${reason}`,
+    });
+    await oldAsset.save();
+
+    if (prevCustodian.assignedEmployeeId) {
+      try {
+        const count = await Asset.countDocuments({ assignedEmployeeId: prevCustodian.assignedEmployeeId });
+        await Employee.findByIdAndUpdate(prevCustodian.assignedEmployeeId, { $set: { allocatedAssetsCount: count } });
+      } catch {}
+    }
+
+    await recordAuditLog({
+      req,
+      action: 'REPLACE',
+      module: 'Assets',
+      recordId: oldAsset._id,
+      recordIdentifier: oldAsset.assetNo || oldAsset.sr,
+      oldValues: { status: oldStatus, userName: prevCustodian.userName },
+      newValues: {
+        oldAssetStatus: targetDisposition,
+        replacementAssetNo: newAsset.assetNo || newAsset.sr,
+        custodian: prevCustodian.userName,
+        reason,
+      },
+      details: `Replaced ${oldAsset.assetNo || oldAsset.sr} (${oldAsset.deviceType}) with ${newAsset.assetNo || newAsset.sr} for ${prevCustodian.userName}. Reason: ${reason}`,
+    });
+
+    res.status(200).json({
+      success: true,
+      message: `Replaced ${oldAsset.assetNo || oldAsset.sr} with ${newAsset.assetNo || newAsset.sr} for ${prevCustodian.userName}`,
+      data: { oldAsset, newAsset },
+    });
+  } catch (error) {
+    res.status(500).json({ success: false, message: error.message });
+  }
+};
+
 // @desc    Retire / Decommission asset
 // @route   POST /api/assets/:id/retire
 export const retireAsset = async (req, res) => {
@@ -683,21 +936,37 @@ export const retireAsset = async (req, res) => {
     if (!asset) return res.status(404).json({ success: false, message: 'Asset not found' });
 
     const actor = req.user?.name || actorName || 'IT Admin';
+    const reasonText = retireReason || req.body.reason || 'End of Lifecycle';
     const oldStatus = asset.status;
+    const prevEmpId = asset.assignedEmployeeId;
     asset.status = 'Retired';
+    asset.assignedEmployeeId = null;
     asset.userName = 'Unassigned';
     asset.empCode = '';
     asset.mailId = '';
-    asset.remarks = `Retired on ${new Date().toLocaleDateString('en-GB')}: ${retireReason || 'End of Lifecycle'}`;
+    if (asset.specifications && (asset.specifications.pairedWithAssetId || asset.specifications.pairedWithAssetNo)) {
+      const nextSpecs = { ...asset.specifications };
+      delete nextSpecs.pairedWithAssetId;
+      delete nextSpecs.pairedWithAssetNo;
+      asset.specifications = nextSpecs;
+    }
+    asset.remarks = `Retired on ${new Date().toLocaleDateString('en-GB')}: ${reasonText}`;
 
     asset.history.unshift({
       action: 'Retired',
       date: new Date(),
       user: actor,
-      details: `Asset decommissioned/retired: ${retireReason || 'End of useful life'}`,
+      details: `Asset decommissioned/retired: ${reasonText}`,
     });
 
     await asset.save();
+
+    if (prevEmpId) {
+      try {
+        const count = await Asset.countDocuments({ assignedEmployeeId: prevEmpId });
+        await Employee.findByIdAndUpdate(prevEmpId, { $set: { allocatedAssetsCount: count } });
+      } catch {}
+    }
 
     await recordAuditLog({
       req,
@@ -707,10 +976,216 @@ export const retireAsset = async (req, res) => {
       recordIdentifier: asset.assetNo || asset.sr,
       oldValues: { status: oldStatus },
       newValues: { status: 'Retired', remarks: asset.remarks },
-      details: `Asset decommissioned/retired: ${retireReason || 'End of useful life'}`,
+      details: `Asset decommissioned/retired: ${reasonText}`,
     });
 
     res.status(200).json({ success: true, data: asset, message: 'Asset retired successfully' });
+  } catch (error) {
+    res.status(500).json({ success: false, message: error.message });
+  }
+};
+
+// @desc    Get retired/disposed/damaged assets and deleted asset snapshots
+// @route   GET /api/assets/retired-deleted
+export const getRetiredAndDeletedAssets = async (req, res) => {
+  try {
+    const retiredAssetsRaw = await Asset.find({
+      status: { $in: ['Retired', 'Disposed', 'Damaged', 'Lost', 'Stolen'] },
+    }).sort({ updatedAt: -1 });
+    const retiredAssets = retiredAssetsRaw.map((doc) => sanitizeAssetCategoryFields(doc.toObject()));
+
+    const { AuditLog } = await import('../models/AuditLog.js');
+    const deleteLogs = await AuditLog.find({
+      module: 'Assets',
+      action: 'DELETE',
+    }).sort({ timestamp: -1 });
+
+    const restoreLogs = await AuditLog.find({
+      module: 'Assets',
+      action: 'RESTORE',
+    });
+
+    const restoredAuditIds = new Set(
+      restoreLogs
+        .map((l) => l.newValues?.restoredFromAuditId)
+        .filter(Boolean)
+        .map(String)
+    );
+
+    const deletedAssets = deleteLogs
+      .filter((log) => !restoredAuditIds.has(String(log._id)))
+      .map((log) => {
+        const snap = log.oldValues || {};
+        return {
+          _id: `DEL-${log._id}`,
+          auditLogId: log._id,
+          recordId: log.recordId || '',
+          assetNo: snap.assetNo || log.recordIdentifier || 'N/A',
+          sr: snap.sr || 'N/A',
+          make: snap.make || 'Unknown',
+          model: snap.model || 'Unknown',
+          deviceType: snap.deviceType || 'Hardware',
+          category: snap.category || 'computing',
+          plant: snap.plant || 'Vitromed',
+          department: snap.department || 'General',
+          userName: snap.userName || 'Unassigned',
+          empCode: snap.empCode || '',
+          hostName: snap.hostName || '',
+          ipAddress: snap.ipAddress || '',
+          previousStatus: snap.status || 'Unknown',
+          status: 'Deleted',
+          remarks: snap.remarks || log.details || '',
+          deletedBy: log.userFullName || log.username || 'Admin',
+          deletedAt: log.timestamp || log.createdAt,
+          deleteDetails: log.details || '',
+          snapshot: snap,
+        };
+      });
+
+    res.status(200).json({
+      success: true,
+      data: {
+        retiredAssets,
+        deletedAssets,
+      },
+    });
+  } catch (error) {
+    res.status(500).json({ success: false, message: error.message });
+  }
+};
+
+// @desc    Restore a retired/disposed/damaged asset back to Available stock
+// @route   POST /api/assets/:id/restore
+export const restoreRetiredAsset = async (req, res) => {
+  try {
+    const asset = await Asset.findById(req.params.id);
+    if (!asset) return res.status(404).json({ success: false, message: 'Asset not found' });
+
+    const actor = req.user?.name || req.body.actorName || 'IT Admin';
+    const oldStatus = asset.status;
+    const notes = (req.body.remarks || req.body.reason || 'Reactivated back to Available inventory').trim();
+
+    asset.status = 'Available';
+    asset.workingCondition = 'Good';
+    asset.assignedEmployeeId = null;
+    asset.userName = 'Unassigned';
+    asset.empCode = '';
+    asset.mailId = '';
+    asset.remarks = `Restored from ${oldStatus} on ${new Date().toLocaleDateString('en-GB')}: ${notes}`;
+    asset.history.unshift({
+      action: 'Restored to Stock',
+      date: new Date(),
+      user: actor,
+      details: `Restored from "${oldStatus}" to Available stock. Note: ${notes}`,
+    });
+
+    await asset.save();
+
+    await recordAuditLog({
+      req,
+      action: 'RESTORE',
+      module: 'Assets',
+      recordId: asset._id,
+      recordIdentifier: asset.assetNo || asset.sr,
+      oldValues: { status: oldStatus },
+      newValues: { status: 'Available', workingCondition: 'Good' },
+      details: `Restored ${asset.assetNo || asset.sr} from ${oldStatus} back to Available stock`,
+    });
+
+    res.status(200).json({ success: true, data: asset, message: `${asset.assetNo || asset.sr} restored to Available stock` });
+  } catch (error) {
+    res.status(500).json({ success: false, message: error.message });
+  }
+};
+
+// @desc    Restore a deleted asset from its AuditLog snapshot
+// @route   POST /api/assets/restore-deleted/:auditLogId
+export const restoreDeletedAsset = async (req, res) => {
+  try {
+    const { AuditLog } = await import('../models/AuditLog.js');
+    const log = await AuditLog.findById(req.params.auditLogId);
+    if (!log || log.module !== 'Assets' || log.action !== 'DELETE' || !log.oldValues) {
+      return res.status(404).json({ success: false, message: 'Deleted asset snapshot not found' });
+    }
+
+    const restoreLogs = await AuditLog.find({
+      module: 'Assets',
+      action: 'RESTORE',
+    });
+    const alreadyRestored = restoreLogs.some(
+      (r) => String(r.newValues?.restoredFromAuditId || '') === String(log._id)
+    );
+    if (alreadyRestored) {
+      return res.status(400).json({ success: false, message: 'This deleted asset snapshot has already been restored' });
+    }
+
+    const snap = { ...log.oldValues };
+    delete snap.id;
+    delete snap._id;
+
+    const existingAll = await Asset.find({}, { assetNo: 1, sr: 1, department: 1, sn: 1 }).lean();
+    const usedTags = new Set(existingAll.map((a) => String(a.assetNo || '').toUpperCase()).filter(Boolean));
+    const usedSerials = new Set(existingAll.map((a) => String(a.sr || '').toUpperCase()).filter(Boolean));
+    const maxSn = existingAll.reduce((m, a) => (a.sn && a.sn > m ? a.sn : m), 0);
+
+    let assetNo = snap.assetNo || '';
+    if (!assetNo || usedTags.has(assetNo.toUpperCase())) {
+      assetNo = generateNextDepartmentAssetTag({
+        deviceType: snap.deviceType || 'Laptop',
+        category: snap.category || 'computing',
+        department: snap.department || 'General',
+        existingAssets: existingAll,
+      });
+    }
+
+    let sr = snap.sr || `SR-${assetNo}`;
+    if (usedSerials.has(sr.toUpperCase())) {
+      let suffix = 2;
+      while (usedSerials.has(`${sr}-R${suffix}`.toUpperCase())) suffix++;
+      sr = `${sr}-R${suffix}`;
+    }
+
+    const actor = req.user?.name || req.body?.actorName || 'IT Admin';
+    const history = Array.isArray(snap.history) ? [...snap.history] : [];
+    history.unshift({
+      action: 'Restored (From Deleted)',
+      date: new Date(),
+      user: actor,
+      details: `Restored from deleted archive (originally deleted on ${new Date(log.timestamp || log.createdAt).toLocaleDateString('en-GB')})`,
+    });
+
+    const restored = await Asset.create({
+      ...snap,
+      sn: maxSn + 1,
+      assetNo,
+      sr,
+      status: 'Available',
+      workingCondition: 'Good',
+      assignedEmployeeId: null,
+      userName: 'Unassigned',
+      empCode: '',
+      mailId: '',
+      assignedDate: null,
+      remarks: `Restored from deleted archive on ${new Date().toLocaleDateString('en-GB')}${snap.remarks ? ` • ${snap.remarks}` : ''}`,
+      history,
+    });
+
+    await recordAuditLog({
+      req,
+      action: 'RESTORE',
+      module: 'Assets',
+      recordId: restored._id,
+      recordIdentifier: restored.assetNo || restored.sr,
+      oldValues: { deletedRecordId: log.recordId, originalTag: snap.assetNo },
+      newValues: { status: 'Available', restoredFromAuditId: String(log._id), assetNo: restored.assetNo },
+      details: `Restored deleted asset ${restored.make} ${restored.model} as ${restored.assetNo} (${restored.sr})`,
+    });
+
+    res.status(201).json({
+      success: true,
+      data: restored,
+      message: `Deleted asset restored as ${restored.assetNo} (Available in Stock)`,
+    });
   } catch (error) {
     res.status(500).json({ success: false, message: error.message });
   }
@@ -773,7 +1248,19 @@ const deriveCategoryFromDeviceType = (deviceType = '', rawCategory = '') => {
   if (t.includes('monitor') || t.includes('display') || t.includes('projector') || t.includes('signage')) return 'displays';
   if (t.includes('phone') || t.includes('tablet') || t.includes('smartphone') || t.includes('pda') || t.includes('handheld')) return 'mobile';
   if (t.includes('ups') || t.includes('inverter') || t.includes('battery') || t.includes('pdu') || t.includes('stabilizer') || t.includes('servo') || t.includes('biometric')) return 'power';
-  if (t.includes('peripheral') || t.includes('cable') || t.includes('adapter') || t.includes('dongle') || t.includes('webcam') || t.includes('accessory')) return 'other';
+  if (
+    t.includes('mouse') ||
+    t.includes('keyboard') ||
+    t.includes('headphone') ||
+    t.includes('headset') ||
+    t.includes('earphone') ||
+    t.includes('peripheral') ||
+    t.includes('cable') ||
+    t.includes('adapter') ||
+    t.includes('dongle') ||
+    t.includes('webcam') ||
+    t.includes('accessory')
+  ) return 'other';
   return 'computing';
 };
 

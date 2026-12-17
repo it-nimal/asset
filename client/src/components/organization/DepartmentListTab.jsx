@@ -1,4 +1,4 @@
-﻿import React, { useState } from 'react';
+﻿import React, { useState, useMemo } from 'react';
 import {
   Building2,
   Plus,
@@ -15,6 +15,16 @@ export default function DepartmentListTab({ departments = [], employees = [], as
   const [deptToEdit, setDeptToEdit] = useState(null);
   const [deptToDelete, setDeptToDelete] = useState(null);
   const [loading, setLoading] = useState(false);
+  const [deviceTypeFilter, setDeviceTypeFilter] = useState('All');
+
+  const deviceTypeOptions = useMemo(() => {
+    const set = new Set();
+    assets.forEach((a) => {
+      const dt = (a.deviceType || '').trim();
+      if (dt) set.add(dt);
+    });
+    return Array.from(set).sort();
+  }, [assets]);
 
   const [form, setForm] = useState({
     name: '',
@@ -74,26 +84,47 @@ export default function DepartmentListTab({ departments = [], employees = [], as
             Configure organizational divisions, department managers, and location sites.
           </p>
         </div>
-        <button
-          type="button"
-          className="btn btn-primary"
-          onClick={() => {
-            setDeptToEdit(null);
-            setForm({ name: '', code: '', manager: '', location: 'Vitromed' });
-            setShowAddModal(true);
-          }}
-          style={{ display: 'flex', alignItems: 'center', gap: '0.45rem' }}
-        >
-          <Plus size={16} />
-          <span>Add Department</span>
-        </button>
+        <div style={{ display: 'flex', alignItems: 'center', gap: '0.65rem', flexWrap: 'wrap' }}>
+          <select
+            value={deviceTypeFilter}
+            onChange={(e) => setDeviceTypeFilter(e.target.value)}
+            className="form-select"
+            style={{ height: '36px', fontSize: '0.8rem', width: 'auto' }}
+            aria-label="Filter department assets by Device Type"
+          >
+            <option value="All">All Device Types</option>
+            {deviceTypeOptions.map((dt) => (
+              <option key={dt} value={dt}>
+                {dt}
+              </option>
+            ))}
+          </select>
+
+          <button
+            type="button"
+            className="btn btn-primary"
+            onClick={() => {
+              setDeptToEdit(null);
+              setForm({ name: '', code: '', manager: '', location: 'Vitromed' });
+              setShowAddModal(true);
+            }}
+            style={{ display: 'flex', alignItems: 'center', gap: '0.45rem' }}
+          >
+            <Plus size={16} />
+            <span>Add Department</span>
+          </button>
+        </div>
       </div>
 
       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(320px, 1fr))', gap: '1.25rem' }}>
         {departments.map((dept) => {
           const targetDept = normalizeDepartmentName(dept.name).toLowerCase();
           const deptEmps = employees.filter((e) => normalizeDepartmentName(e.department).toLowerCase() === targetDept);
-          const deptAssets = assets.filter((a) => normalizeDepartmentName(a.department).toLowerCase() === targetDept);
+          const deptAssets = assets.filter(
+            (a) =>
+              normalizeDepartmentName(a.department).toLowerCase() === targetDept &&
+              (deviceTypeFilter === 'All' || (a.deviceType || '').trim() === deviceTypeFilter)
+          );
 
           return (
             <div key={dept._id || dept.code} className="card card-hoverable" style={{ padding: '1.25rem' }}>
@@ -156,7 +187,9 @@ export default function DepartmentListTab({ departments = [], employees = [], as
                   <div style={{ fontSize: '1.1rem', fontWeight: 700, color: 'var(--text-primary)' }}>{deptEmps.length}</div>
                 </div>
                 <div style={{ backgroundColor: 'var(--bg-surface-raised)', padding: '0.65rem', borderRadius: '6px' }}>
-                  <div style={{ fontSize: '0.7rem', color: 'var(--text-muted)' }}>Assigned Assets</div>
+                  <div style={{ fontSize: '0.7rem', color: 'var(--text-muted)' }}>
+                    {deviceTypeFilter === 'All' ? 'Assigned Assets' : `${deviceTypeFilter} Assets`}
+                  </div>
                   <div style={{ fontSize: '1.1rem', fontWeight: 700, color: '#0284c7' }}>{deptAssets.length}</div>
                 </div>
               </div>

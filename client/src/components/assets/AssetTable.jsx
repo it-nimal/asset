@@ -23,6 +23,7 @@ import {
   FileSpreadsheet,
   Barcode,
   ShieldAlert,
+  RefreshCw,
 } from 'lucide-react';
 import { COMPANY_DEPARTMENTS, COMPANY_PLANTS } from '../../constants/organization';
 import { STATUS_COLORS, getStatusStyle } from '../../constants/statusConstants';
@@ -31,6 +32,69 @@ import { normalizeDepartmentName } from '../../utils/format';
 import BulkImportExportModal from './BulkImportExportModal';
 
 export { STATUS_COLORS, getStatusStyle };
+
+const CATEGORY_DEVICE_TYPE_MAP = {
+  'assets-laptops': ['Laptop'],
+  'assets-desktops': ['Desktop', 'All in One Desktop', 'Workstation'],
+  'assets-servers': ['Server', 'Rack Server', 'Tower Server', 'Blade Server', 'Storage Server', 'Storage Server / NAS'],
+  'assets-monitors': ['Monitor', 'TV Display', 'Interactive Display / Signage', 'Projector', 'Digital Display'],
+  'assets-network': ['Network Switch', 'Router / Gateway', 'Firewall', 'Wireless Access Point', 'Switch', 'Router', 'Access Point', 'Network Appliance', 'Network Infrastructure'],
+  'assets-cctv': ['IP Camera', 'CCTV Camera', 'NVR', 'DVR', 'CCTV Monitor', 'CCTV Storage', 'Video Doorbell', 'CCTV', 'CCTV & Surveillance'],
+  'assets-printers': ['Printer', 'Scanner', 'Multi-Function Copier', 'Barcode / Label Printer'],
+  'assets-tablets': ['Tablet', 'Smartphone', 'Keypad Phone', 'Feature Phone', 'Keypad Mobile', 'Mobile Phone', 'Barcode Terminal / PDA'],
+  'assets-power': ['UPS / Inverter', 'UPS / Inverter Battery', 'Battery Bank / Rack', 'PDU / Power Distribution', 'Voltage Stabilizer / Servo', 'Biometric Attendance Device', 'UPS', 'Inverter', 'Battery Bank', 'PDU', 'Stabilizer', 'Power & Infrastructure'],
+  'assets-peripherals': ['Mouse', 'USB Mouse', 'Wireless Mouse', 'Keyboard', 'USB Keyboard', 'Wireless Keyboard', 'Headphone', 'Headset', 'Earphone', 'Power Adapter / Charger', 'Display / Video Adapter', 'USB-C Hub / Multiport Adapter', 'External Storage / Backup Drive', 'Webcam / Conference System', 'Other'],
+  'Laptop': ['Laptop'],
+  'Desktop': ['Desktop', 'All in One Desktop', 'Workstation'],
+  'Server': ['Server', 'Rack Server', 'Tower Server', 'Blade Server', 'Storage Server', 'Storage Server / NAS'],
+  'Monitor': ['Monitor', 'TV Display', 'Interactive Display / Signage', 'Projector', 'Digital Display'],
+  'Network Switch': ['Network Switch', 'Router / Gateway', 'Firewall', 'Wireless Access Point', 'Switch', 'Router', 'Access Point', 'Network Appliance', 'Network Infrastructure'],
+  'CCTV Camera': ['IP Camera', 'CCTV Camera', 'NVR', 'DVR', 'CCTV Monitor', 'CCTV Storage', 'Video Doorbell', 'CCTV', 'CCTV & Surveillance'],
+  'Printer': ['Printer', 'Scanner', 'Multi-Function Copier', 'Barcode / Label Printer'],
+  'Tablet': ['Tablet', 'Smartphone', 'Keypad Phone', 'Feature Phone', 'Keypad Mobile', 'Mobile Phone', 'Barcode Terminal / PDA'],
+  'Power & Infrastructure': ['UPS / Inverter', 'UPS / Inverter Battery', 'Battery Bank / Rack', 'PDU / Power Distribution', 'Voltage Stabilizer / Servo', 'Biometric Attendance Device', 'UPS', 'Inverter', 'Battery Bank', 'PDU', 'Stabilizer', 'Power & Infrastructure'],
+};
+
+function matchesCategoryFilter(item, categoryFilter) {
+  if (!categoryFilter || categoryFilter === 'All') return true;
+  if (categoryFilter === 'assets-servers' || categoryFilter === 'Server') {
+    const isServerCat = (item.category || '').toLowerCase().includes('server');
+    const isServerType = CATEGORY_DEVICE_TYPE_MAP['assets-servers'].some((t) => (item.deviceType || '').toLowerCase().includes(t.toLowerCase()));
+    const isServerDept = (item.department || '').toLowerCase().includes('server');
+    const isServerText =
+      (item.hostName || '').toLowerCase().includes('server') ||
+      (item.userName || '').toLowerCase().includes('server');
+    return isServerCat || isServerType || isServerDept || isServerText;
+  }
+  if (categoryFilter === 'assets-cctv' || categoryFilter === 'CCTV Camera') {
+    const isCctvCategory = (item.category || '').toLowerCase().includes('cctv') || (item.category || '').toLowerCase().includes('surveillance');
+    const isCctvType = CATEGORY_DEVICE_TYPE_MAP['assets-cctv'].some((t) => (item.deviceType || '').toLowerCase().includes(t.toLowerCase()));
+    const isCctvPcGroup = (item.pcGroup || '').toUpperCase() === 'CCTV' || (item.pcGroup || '').toLowerCase().includes('cctv');
+    const isCctvText = (item.hostName || '').toLowerCase().includes('cctv') || (item.userName || '').toLowerCase().includes('cctv');
+    return isCctvCategory || isCctvType || isCctvPcGroup || isCctvText;
+  }
+  if (categoryFilter === 'assets-network' || categoryFilter === 'Network Switch') {
+    const isNetCategory = (item.category || '').toLowerCase().includes('network');
+    const isNetType = CATEGORY_DEVICE_TYPE_MAP['assets-network'].some((t) => (item.deviceType || '').toLowerCase().includes(t.toLowerCase()));
+    const isNetPcGroup = (item.pcGroup || '').toLowerCase().includes('network');
+    return isNetCategory || isNetType || isNetPcGroup;
+  }
+  if (categoryFilter === 'assets-power' || categoryFilter === 'Power & Infrastructure') {
+    const isPowerCat = (item.category || '').toLowerCase().includes('power');
+    const isPowerType = ['ups', 'inverter', 'battery', 'pdu', 'stabilizer', 'servo', 'biometric'].some((t) => (item.deviceType || '').toLowerCase().includes(t));
+    return isPowerCat || isPowerType;
+  }
+  if (categoryFilter === 'assets-peripherals') {
+    const isOtherCat = (item.category || '').toLowerCase() === 'other' || (item.category || '').toLowerCase() === 'other hardware';
+    const isPeriphType = ['mouse', 'keyboard', 'headphone', 'headset', 'earphone', 'adapter', 'charger', 'hub', 'webcam', 'drive'].some((t) => (item.deviceType || '').toLowerCase().includes(t));
+    return isOtherCat || isPeriphType;
+  }
+  const allowed = CATEGORY_DEVICE_TYPE_MAP[categoryFilter];
+  if (allowed) {
+    return allowed.includes(item.deviceType);
+  }
+  return item.deviceType === categoryFilter;
+}
 
 export default function AssetTable({
   assets = [],
@@ -43,6 +107,7 @@ export default function AssetTable({
   onTransfer,
   onReturn,
   onMaintenanceReturn,
+  onReplace,
   onEdit,
   onMaintenance,
   onRetire,
@@ -52,6 +117,7 @@ export default function AssetTable({
   const [showBulkModal, setShowBulkModal] = useState(false);
   const [localSearch, setLocalSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState('All');
+  const [deviceTypeFilter, setDeviceTypeFilter] = useState('All');
   const [deptFilter, setDeptFilter] = useState('All');
   const [locationFilter, setLocationFilter] = useState('All');
   const [sortBy, setSortBy] = useState('assetNo');
@@ -63,10 +129,29 @@ export default function AssetTable({
   // Combine local table search with global header search
   const effectiveSearch = (localSearch || globalSearch || '').trim();
 
+  // Reset device type filter when switching sidebar asset pages
+  useEffect(() => {
+    setDeviceTypeFilter('All');
+  }, [categoryFilter]);
+
   // Reset pagination to page 1 whenever search query or filters change
   useEffect(() => {
     setCurrentPage(1);
-  }, [effectiveSearch, categoryFilter, statusFilter, deptFilter, locationFilter]);
+  }, [effectiveSearch, categoryFilter, statusFilter, deviceTypeFilter, deptFilter, locationFilter]);
+
+  const categoryScopedAssets = useMemo(
+    () => (categoryFilter === 'All' ? assets : assets.filter((item) => matchesCategoryFilter(item, categoryFilter))),
+    [assets, categoryFilter]
+  );
+
+  // Device type options derived from scoped assets
+  const deviceTypes = useMemo(
+    () => [
+      'All',
+      ...Array.from(new Set(categoryScopedAssets.map((a) => (a.deviceType || '').trim()).filter(Boolean))).sort(),
+    ],
+    [categoryScopedAssets]
+  );
 
   // Filter options derived from company standards & data
   const departments = useMemo(
@@ -84,65 +169,33 @@ export default function AssetTable({
     [assets]
   );
 
+  // Bidirectional PC <-> Peripheral association lookup maps
+  const { assetByIdOrNo, peripheralsByParentKey } = useMemo(() => {
+    const byIdOrNo = new Map();
+    const byParent = new Map();
+    for (const a of assets) {
+      if (a._id) byIdOrNo.set(String(a._id), a);
+      if (a.assetNo) byIdOrNo.set(a.assetNo.toUpperCase(), a);
+    }
+    for (const a of assets) {
+      if (['Retired', 'Disposed'].includes(a.status)) continue;
+      const pId = a.specifications?.pairedWithAssetId;
+      const pNo = a.specifications?.pairedWithAssetNo;
+      const parent = (pId && byIdOrNo.get(String(pId))) || (pNo && byIdOrNo.get(pNo.toUpperCase()));
+      if (parent && parent._id !== a._id) {
+        const key = String(parent._id);
+        if (!byParent.has(key)) byParent.set(key, []);
+        byParent.get(key).push(a);
+      }
+    }
+    return { assetByIdOrNo: byIdOrNo, peripheralsByParentKey: byParent };
+  }, [assets]);
+
   // Multi-attribute search & filter logic
   const filteredAssets = useMemo(() => {
-    return assets.filter((item) => {
-      // Category filter (from sidebar or tabs)
-      if (categoryFilter !== 'All') {
-        const catMap = {
-          'assets-laptops': ['Laptop'],
-          'assets-desktops': ['Desktop', 'All in One Desktop', 'Workstation'],
-          'assets-servers': ['Server', 'Rack Server', 'Tower Server', 'Blade Server', 'Storage Server', 'Storage Server / NAS'],
-          'assets-monitors': ['Monitor', 'Interactive Display / Signage'],
-          'assets-network': ['Network Switch', 'Router / Gateway', 'Firewall', 'Wireless Access Point', 'Switch', 'Router', 'Access Point', 'Network Appliance', 'Network Infrastructure'],
-          'assets-cctv': ['IP Camera', 'CCTV Camera', 'NVR', 'DVR', 'CCTV Monitor', 'CCTV Storage', 'Video Doorbell', 'CCTV', 'CCTV & Surveillance'],
-          'assets-printers': ['Printer', 'Scanner', 'Multi-Function Copier', 'Barcode / Label Printer'],
-          'assets-tablets': ['Tablet', 'Smartphone', 'Keypad Phone', 'Feature Phone', 'Keypad Mobile', 'Mobile Phone', 'Barcode Terminal / PDA'],
-          'assets-power': ['UPS / Inverter', 'UPS / Inverter Battery', 'Battery Bank / Rack', 'PDU / Power Distribution', 'Voltage Stabilizer / Servo', 'Biometric Attendance Device', 'UPS', 'Inverter', 'Battery Bank', 'PDU', 'Stabilizer', 'Power & Infrastructure'],
-          // Direct deviceType aliases
-          'Laptop': ['Laptop'],
-          'Desktop': ['Desktop', 'All in One Desktop', 'Workstation'],
-          'Server': ['Server', 'Rack Server', 'Tower Server', 'Blade Server', 'Storage Server', 'Storage Server / NAS'],
-          'Monitor': ['Monitor', 'Interactive Display / Signage'],
-          'Network Switch': ['Network Switch', 'Router / Gateway', 'Firewall', 'Wireless Access Point', 'Switch', 'Router', 'Access Point', 'Network Appliance', 'Network Infrastructure'],
-          'CCTV Camera': ['IP Camera', 'CCTV Camera', 'NVR', 'DVR', 'CCTV Monitor', 'CCTV Storage', 'Video Doorbell', 'CCTV', 'CCTV & Surveillance'],
-          'Printer': ['Printer', 'Scanner', 'Multi-Function Copier', 'Barcode / Label Printer'],
-          'Tablet': ['Tablet', 'Smartphone', 'Keypad Phone', 'Feature Phone', 'Keypad Mobile', 'Mobile Phone', 'Barcode Terminal / PDA'],
-          'Power & Infrastructure': ['UPS / Inverter', 'UPS / Inverter Battery', 'Battery Bank / Rack', 'PDU / Power Distribution', 'Voltage Stabilizer / Servo', 'Biometric Attendance Device', 'UPS', 'Inverter', 'Battery Bank', 'PDU', 'Stabilizer', 'Power & Infrastructure'],
-        };
-
-        if (categoryFilter === 'assets-servers' || categoryFilter === 'Server') {
-          const isServerCat = (item.category || '').toLowerCase().includes('server');
-          const isServerType = catMap['assets-servers'].some((t) => (item.deviceType || '').toLowerCase().includes(t.toLowerCase()));
-          const isServerDept = (item.department || '').toLowerCase().includes('server');
-          const isServerText =
-            (item.hostName || '').toLowerCase().includes('server') ||
-            (item.userName || '').toLowerCase().includes('server');
-          if (!isServerCat && !isServerType && !isServerDept && !isServerText) return false;
-        } else if (categoryFilter === 'assets-cctv' || categoryFilter === 'CCTV Camera') {
-          const isCctvCategory = (item.category || '').toLowerCase().includes('cctv') || (item.category || '').toLowerCase().includes('surveillance');
-          const isCctvType = catMap['assets-cctv'].some((t) => (item.deviceType || '').toLowerCase().includes(t.toLowerCase()));
-          const isCctvPcGroup = (item.pcGroup || '').toUpperCase() === 'CCTV' || (item.pcGroup || '').toLowerCase().includes('cctv');
-          const isCctvText = (item.hostName || '').toLowerCase().includes('cctv') || (item.userName || '').toLowerCase().includes('cctv');
-          if (!isCctvCategory && !isCctvType && !isCctvPcGroup && !isCctvText) return false;
-        } else if (categoryFilter === 'assets-network' || categoryFilter === 'Network Switch') {
-          const isNetCategory = (item.category || '').toLowerCase().includes('network');
-          const isNetType = catMap['assets-network'].some((t) => (item.deviceType || '').toLowerCase().includes(t.toLowerCase()));
-          const isNetPcGroup = (item.pcGroup || '').toLowerCase().includes('network');
-          if (!isNetCategory && !isNetType && !isNetPcGroup) return false;
-        } else if (categoryFilter === 'assets-power' || categoryFilter === 'Power & Infrastructure') {
-          const isPowerCat = (item.category || '').toLowerCase().includes('power');
-          const isPowerType = ['ups', 'inverter', 'battery', 'pdu', 'stabilizer', 'servo', 'biometric'].some((t) => (item.deviceType || '').toLowerCase().includes(t));
-          if (!isPowerCat && !isPowerType) return false;
-        } else {
-          const allowed = catMap[categoryFilter];
-          if (allowed) {
-            if (!allowed.includes(item.deviceType)) return false;
-          } else if (item.deviceType !== categoryFilter) {
-            return false;
-          }
-        }
-      }
+    return categoryScopedAssets.filter((item) => {
+      // Device Type filter
+      if (deviceTypeFilter !== 'All' && (item.deviceType || '').trim() !== deviceTypeFilter) return false;
 
       // Status filter
       if (statusFilter !== 'All' && item.status !== statusFilter) return false;
@@ -196,6 +249,8 @@ export default function AssetTable({
           item.remarks,
           item.operatingSystem,
           item.os,
+          item.specifications?.pairedWithAssetNo,
+          ...(peripheralsByParentKey.get(String(item._id)) || []).flatMap((p) => [p.assetNo, p.deviceType, p.model]),
         ]
           .filter(Boolean)
           .join(' ')
@@ -207,7 +262,7 @@ export default function AssetTable({
 
       return true;
     });
-  }, [assets, categoryFilter, statusFilter, deptFilter, locationFilter, effectiveSearch]);
+  }, [categoryScopedAssets, deviceTypeFilter, statusFilter, deptFilter, locationFilter, effectiveSearch, peripheralsByParentKey]);
 
   // Sort logic
   const sortedAssets = useMemo(() => {
@@ -365,6 +420,27 @@ export default function AssetTable({
                 </button>
               );
             })}
+          </div>
+
+          {/* Device Type Filter */}
+          <div style={{ display: 'flex', alignItems: 'center', gap: '0.35rem' }}>
+            <span style={{ fontSize: '0.75rem', color: 'var(--text-faint)' }}>Type:</span>
+            <select
+              value={deviceTypeFilter}
+              onChange={(e) => {
+                setDeviceTypeFilter(e.target.value);
+                setCurrentPage(1);
+              }}
+              className="form-select"
+              style={{ padding: '0.28rem 1.8rem 0.28rem 0.65rem', fontSize: '0.78rem', width: 'auto' }}
+              aria-label="Filter by Device Type"
+            >
+              {deviceTypes.map((dt) => (
+                <option key={dt} value={dt}>
+                  {dt === 'All' ? 'All Device Types' : dt}
+                </option>
+              ))}
+            </select>
           </div>
 
           {/* Department Filter */}
@@ -711,6 +787,58 @@ export default function AssetTable({
                             <span style={{ fontSize: '0.7rem', color: 'var(--text-muted)' }}>
                               {asset.deviceType || 'Hardware'} • {asset.processor || asset.ramSize || 'Standard'}
                             </span>
+                            {(() => {
+                              const pId = asset.specifications?.pairedWithAssetId;
+                              const pNo = asset.specifications?.pairedWithAssetNo;
+                              const parent = (pId && assetByIdOrNo.get(String(pId))) || (pNo && assetByIdOrNo.get(pNo.toUpperCase()));
+                              const pairedList = peripheralsByParentKey.get(String(asset._id)) || [];
+
+                              if (parent || pNo) {
+                                return (
+                                  <button
+                                    type="button"
+                                    onClick={() => parent && onViewDetails && onViewDetails(parent, 'overview')}
+                                    style={{
+                                      fontSize: '0.64rem',
+                                      padding: '0.06rem 0.38rem',
+                                      borderRadius: '4px',
+                                      fontWeight: 700,
+                                      backgroundColor: 'var(--primary-light)',
+                                      color: 'var(--primary)',
+                                      border: '1px solid var(--status-assigned-border)',
+                                      cursor: parent && onViewDetails ? 'pointer' : 'default',
+                                      fontFamily: 'var(--font-mono)',
+                                    }}
+                                    title={parent ? `Associated with ${parent.deviceType}: ${parent.make} ${parent.model} (${parent.hostName || parent.assetNo})` : `Associated PC: ${pNo}`}
+                                  >
+                                    PC: {parent?.assetNo || pNo}{parent?.hostName ? ` (${parent.hostName})` : ''}
+                                  </button>
+                                );
+                              }
+
+                              if (pairedList.length > 0) {
+                                return (
+                                  <button
+                                    type="button"
+                                    onClick={() => onViewDetails && onViewDetails(asset, 'overview')}
+                                    style={{
+                                      fontSize: '0.64rem',
+                                      padding: '0.06rem 0.38rem',
+                                      borderRadius: '4px',
+                                      fontWeight: 600,
+                                      backgroundColor: 'var(--status-available-bg)',
+                                      color: 'var(--status-available-text)',
+                                      border: '1px solid var(--status-available-border)',
+                                      cursor: onViewDetails ? 'pointer' : 'default',
+                                    }}
+                                    title={pairedList.map((p) => `${p.deviceType}: ${p.assetNo} (${p.make} ${p.model})`).join(', ')}
+                                  >
+                                    {pairedList.length} paired ({pairedList.map((p) => p.deviceType).join(', ')})
+                                  </button>
+                                );
+                              }
+                              return null;
+                            })()}
                             {((asset.pcGroup || '').toUpperCase() === 'CCTV' || (asset.hostName || '').toLowerCase().includes('cctv')) && (
                               <span
                                 style={{
@@ -881,6 +1009,18 @@ export default function AssetTable({
                               style={{ color: 'var(--primary)' }}
                             >
                               <Undo2 size={14} />
+                            </button>
+                          )}
+
+                          {asset.status === 'Assigned' && onReplace && (
+                            <button
+                              type="button"
+                              onClick={() => onReplace(asset)}
+                              className="btn btn-ghost btn-icon btn-xs"
+                              title="Replace Asset (Swap Faulty/Old Unit)"
+                              style={{ color: '#0ea5e9' }}
+                            >
+                              <RefreshCw size={14} />
                             </button>
                           )}
 

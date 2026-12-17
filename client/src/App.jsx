@@ -2,6 +2,7 @@ import React, { useState, useEffect, useCallback, useMemo } from 'react';
 import { AuthProvider, useAuth } from './context/AuthContext';
 import { ToastProvider, useToast } from './components/common/Toast';
 import ErrorBoundary from './components/common/ErrorBoundary';
+import { FullScreenLoader, TopProgressBar } from './components/common/LoadingAnimation';
 import Sidebar from './components/layout/Sidebar';
 import Header from './components/layout/Header';
 import AppLayout from './components/layout/AppLayout';
@@ -11,6 +12,7 @@ import { downloadInwardExcelTemplate } from './utils/excelTemplate';
 import BulkImportExportModal from './components/assets/BulkImportExportModal';
 import AssetTable from './components/assets/AssetTable';
 import AssetDetailsModal from './components/assets/AssetDetailsModal';
+import RetiredDeletedView from './components/assets/RetiredDeletedView';
 import AssetLabelModal from './components/assets/AssetLabelModal';
 import {
   ReturnModal,
@@ -18,6 +20,7 @@ import {
   QuickMaintenanceModal,
   MaintenanceReturnModal,
   RetireAssetModal,
+  ReplaceAssetModal,
 } from './components/assets/AssetActionModals';
 import AssetAllocationModal from './components/allocation/AssetAllocationModal';
 import Addasset from './components/addasset';
@@ -137,7 +140,8 @@ function ITAMApp() {
   const [networkDevices, setNetworkDevices] = useState([]);
   const [notifications, setNotifications] = useState([]);
   const [dbConnected, setDbConnected] = useState(false);
-  const [loading, setLoading] = useState(false);
+  const [loading, setLoading] = useState(true);
+  const [hasLoadedOnce, setHasLoadedOnce] = useState(false);
 
   // Modals state
   const [selectedAssetForDetails, setSelectedAssetForDetails] = useState(null);
@@ -150,6 +154,7 @@ function ITAMApp() {
   const [selectedAssetForEdit, setSelectedAssetForEdit] = useState(null);
   const [selectedAssetForMaintenance, setSelectedAssetForMaintenance] = useState(null);
   const [selectedAssetForMaintenanceReturn, setSelectedAssetForMaintenanceReturn] = useState(null);
+  const [selectedAssetForReplace, setSelectedAssetForReplace] = useState(null);
   const [selectedAssetForRetire, setSelectedAssetForRetire] = useState(null);
   const [selectedAssetForLabel, setSelectedAssetForLabel] = useState(null);
   const [assetToDelete, setAssetToDelete] = useState(null);
@@ -230,6 +235,7 @@ function ITAMApp() {
       console.warn('Data loading error:', err);
     } finally {
       setLoading(false);
+      setHasLoadedOnce(true);
     }
   }, []);
 
@@ -310,6 +316,37 @@ function ITAMApp() {
       if (isPower) {
         map['PowerTotal'] = (map['PowerTotal'] || 0) + 1;
       }
+
+      // Printers & Imaging fleet count
+      const isPrinter =
+        (a.category || '').toLowerCase().includes('printer') ||
+        ['Printer', 'Scanner', 'Multi-Function Copier', 'Barcode / Label Printer'].includes(a.deviceType);
+      if (isPrinter) {
+        map['PrinterTotal'] = (map['PrinterTotal'] || 0) + 1;
+      }
+
+      // Monitors & Displays fleet count
+      const isMonitor =
+        (a.category || '').toLowerCase() === 'displays' ||
+        ['Monitor', 'TV Display', 'Interactive Display / Signage', 'Projector', 'Digital Display'].includes(a.deviceType);
+      if (isMonitor) {
+        map['MonitorTotal'] = (map['MonitorTotal'] || 0) + 1;
+      }
+
+      // Peripherals & Accessories fleet count
+      const isPeripheral =
+        (a.category || '').toLowerCase() === 'other' ||
+        (a.category || '').toLowerCase() === 'other hardware' ||
+        ['mouse', 'keyboard', 'headphone', 'headset', 'earphone', 'adapter', 'charger', 'hub', 'webcam'].some((t) =>
+          (a.deviceType || '').toLowerCase().includes(t)
+        );
+      if (isPeripheral) {
+        map['PeripheralsTotal'] = (map['PeripheralsTotal'] || 0) + 1;
+      }
+
+      if (['Retired', 'Disposed', 'Damaged', 'Lost', 'Stolen'].includes(a.status)) {
+        map['RetiredTotal'] = (map['RetiredTotal'] || 0) + 1;
+      }
     });
     return map;
   }, [assets]);
@@ -354,6 +391,27 @@ function ITAMApp() {
     setAssetToDelete(asset);
   };
 
+  // Resolve partial custodian objects (e.g. from AssetTable rows) to canonical Employee record
+  const openEmployeeProfile = useCallback(
+    (empOrPartial) => {
+      if (!empOrPartial) return;
+      const rawId = empOrPartial._id || empOrPartial.id;
+      const rawCode = (empOrPartial.employeeId || empOrPartial.empCode || '').trim().toLowerCase();
+      const rawEmail = (empOrPartial.email || '').trim().toLowerCase();
+      const rawName = (empOrPartial.name || '').trim().toLowerCase();
+      const match = employees.find((e) => {
+        if (rawId && (e._id === rawId || e.id === rawId)) return true;
+        if (rawCode && ((e.employeeId || '').trim().toLowerCase() === rawCode || (e.empCode || '').trim().toLowerCase() === rawCode)) return true;
+        if (rawEmail && (e.email || '').trim().toLowerCase() === rawEmail) return true;
+        if (rawName && (e.name || '').trim().toLowerCase() === rawName) return true;
+        return false;
+      });
+      setSelectedAssetForDetails(null);
+      setSelectedEmployeeForProfile(match || empOrPartial);
+    },
+    [employees]
+  );
+
   // Determine current active asset category filter based on page id
   const getAssetCategoryFilter = () => {
     switch (activePage) {
@@ -373,6 +431,10 @@ function ITAMApp() {
         return 'assets-printers';
       case 'assets-tablets':
         return 'assets-tablets';
+      case 'assets-power':
+        return 'assets-power';
+      case 'assets-peripherals':
+        return 'assets-peripherals';
       default:
         return 'All';
     }
@@ -396,6 +458,10 @@ function ITAMApp() {
         return 'Printer & Scanner';
       case 'assets-tablets':
         return 'Mobile & Tablet';
+      case 'assets-power':
+        return 'Power & Infrastructure';
+      case 'assets-peripherals':
+        return 'Peripherals & Accessories';
       default:
         return 'Hardware';
     }
@@ -439,7 +505,7 @@ function ITAMApp() {
         setDetailsInitialTab('overview');
       }}
       onSelectEmployee={(emp) => {
-        setSelectedEmployeeForProfile(emp);
+        openEmployeeProfile(emp);
       }}
       onNavigate={(page) => setActivePage(page)}
     />
@@ -465,7 +531,7 @@ function ITAMApp() {
             setSelectedAssetForDetails(asset);
             setDetailsInitialTab(tab);
           }}
-          onViewEmployee={(emp) => setSelectedEmployeeForProfile(emp)}
+          onViewEmployee={(emp) => openEmployeeProfile(emp)}
           onAssign={(asset) => setSelectedAssetForAssign(asset)}
           onAssignEmployee={(emp) => setSelectedEmployeeForAssign(emp)}
           onTransfer={(asset) => setSelectedAssetForTransfer(asset)}
@@ -493,6 +559,7 @@ function ITAMApp() {
           onReturn={(asset) => setSelectedAssetForReturn(asset)}
           onMaintenance={(asset) => setSelectedAssetForMaintenance(asset)}
           onMaintenanceReturn={(asset) => setSelectedAssetForMaintenanceReturn(asset)}
+          onReplace={(asset) => setSelectedAssetForReplace(asset)}
           onRetire={(asset) => setSelectedAssetForRetire(asset)}
           onInwardNew={() => setActivePage('asset-add')}
           onRefresh={loadData}
@@ -573,12 +640,13 @@ function ITAMApp() {
               setSelectedAssetForDetails(asset);
               setDetailsInitialTab(tab);
             }}
-            onViewEmployee={(emp) => setSelectedEmployeeForProfile(emp)}
+            onViewEmployee={(emp) => openEmployeeProfile(emp)}
             onPrintLabel={(asset) => setSelectedAssetForLabel(asset)}
             onAssign={(asset) => setSelectedAssetForAssign(asset)}
             onTransfer={(asset) => setSelectedAssetForTransfer(asset)}
             onReturn={(asset) => setSelectedAssetForReturn(asset)}
             onMaintenanceReturn={(asset) => setSelectedAssetForMaintenanceReturn(asset)}
+            onReplace={(asset) => setSelectedAssetForReplace(asset)}
             onMaintenance={(asset) => setSelectedAssetForMaintenance(asset)}
             onEdit={(asset) => setSelectedAssetForEdit(asset)}
             onRetire={(asset) => setSelectedAssetForRetire(asset)}
@@ -626,12 +694,13 @@ function ITAMApp() {
               setSelectedAssetForDetails(asset);
               setDetailsInitialTab('assignment');
             }}
-            onViewEmployee={(emp) => setSelectedEmployeeForProfile(emp)}
+            onViewEmployee={(emp) => openEmployeeProfile(emp)}
             onPrintLabel={(asset) => setSelectedAssetForLabel(asset)}
             onAssign={(asset) => setSelectedAssetForAssign(asset)}
             onTransfer={(asset) => setSelectedAssetForTransfer(asset)}
             onReturn={(asset) => setSelectedAssetForReturn(asset)}
             onMaintenanceReturn={(asset) => setSelectedAssetForMaintenanceReturn(asset)}
+            onReplace={(asset) => setSelectedAssetForReplace(asset)}
             onMaintenance={(asset) => setSelectedAssetForMaintenance(asset)}
             onEdit={(asset) => setSelectedAssetForEdit(asset)}
             onRetire={(asset) => setSelectedAssetForRetire(asset)}
@@ -665,12 +734,13 @@ function ITAMApp() {
               setSelectedAssetForDetails(asset);
               setDetailsInitialTab('assignment');
             }}
-            onViewEmployee={(emp) => setSelectedEmployeeForProfile(emp)}
+            onViewEmployee={(emp) => openEmployeeProfile(emp)}
             onPrintLabel={(asset) => setSelectedAssetForLabel(asset)}
             onAssign={(asset) => setSelectedAssetForAssign(asset)}
             onTransfer={(asset) => setSelectedAssetForTransfer(asset)}
             onReturn={(asset) => setSelectedAssetForReturn(asset)}
             onMaintenanceReturn={(asset) => setSelectedAssetForMaintenanceReturn(asset)}
+            onReplace={(asset) => setSelectedAssetForReplace(asset)}
             onMaintenance={(asset) => setSelectedAssetForMaintenance(asset)}
             onEdit={(asset) => setSelectedAssetForEdit(asset)}
             onRetire={(asset) => setSelectedAssetForRetire(asset)}
@@ -693,6 +763,19 @@ function ITAMApp() {
             setDetailsInitialTab(tab);
           }}
           onEditAsset={(asset) => setSelectedAssetForEdit(asset)}
+        />
+      )}
+
+      {/* DELETED & RETIRED SYSTEMS */}
+      {activePage === 'asset-retired' && (
+        <RetiredDeletedView
+          assets={assets}
+          onViewDetails={(asset, tab = 'overview') => {
+            setSelectedAssetForDetails(asset);
+            setDetailsInitialTab(tab);
+          }}
+          onDelete={(asset) => handleDeleteAsset(asset)}
+          onRefresh={loadData}
         />
       )}
 
@@ -895,6 +978,7 @@ function ITAMApp() {
         'asset-return',
         'asset-maintenance',
         'asset-warranty',
+        'asset-retired',
         'org-employees',
         'employee-self-service',
         'org-departments',
@@ -918,7 +1002,7 @@ function ITAMApp() {
             setSelectedAssetForDetails(asset);
             setDetailsInitialTab(tab);
           }}
-          onViewEmployee={(emp) => setSelectedEmployeeForProfile(emp)}
+          onViewEmployee={(emp) => openEmployeeProfile(emp)}
           onAssign={(asset) => setSelectedAssetForAssign(asset)}
           onTransfer={(asset) => setSelectedAssetForTransfer(asset)}
           onReturn={(asset) => setSelectedAssetForReturn(asset)}
@@ -934,6 +1018,13 @@ function ITAMApp() {
 
   return (
     <>
+      <TopProgressBar active={loading && hasLoadedOnce} />
+      {loading && !hasLoadedOnce && (
+        <FullScreenLoader
+          title="Loading AssetFlow Workspace"
+          subtitle="Synchronizing hardware inventory, custody records, and telemetry..."
+        />
+      )}
       <AppLayout
         sidebar={sidebar}
         header={header}
@@ -963,15 +1054,21 @@ function ITAMApp() {
       {selectedAssetForDetails && (
         <AssetDetailsModal
           asset={selectedAssetForDetails}
+          assets={assets}
           initialTab={detailsInitialTab}
           employees={employees}
           onClose={() => setSelectedAssetForDetails(null)}
-          onInspectUser={(emp) => setSelectedEmployeeForProfile(emp)}
+          onSelectAsset={(target) => {
+            setSelectedAssetForDetails(target);
+            setDetailsInitialTab('overview');
+          }}
+          onInspectUser={(emp) => openEmployeeProfile(emp)}
           onAssign={(asset) => setSelectedAssetForAssign(asset)}
           onTransfer={(asset) => setSelectedAssetForTransfer(asset)}
           onReturn={(asset) => setSelectedAssetForReturn(asset)}
           onMaintenance={(asset) => setSelectedAssetForMaintenance(asset)}
           onMaintenanceReturn={(asset) => setSelectedAssetForMaintenanceReturn(asset)}
+          onReplace={(asset) => setSelectedAssetForReplace(asset)}
           onRetire={(asset) => setSelectedAssetForRetire(asset)}
           onEdit={(asset) => setSelectedAssetForEdit(asset)}
           onDelete={(asset) => handleDeleteAsset(asset)}
@@ -1023,6 +1120,7 @@ function ITAMApp() {
       {selectedAssetForEdit && (
         <EditAssetModal
           asset={selectedAssetForEdit}
+          assets={assets}
           employees={employees}
           departments={departments}
           locations={locations}
@@ -1051,6 +1149,15 @@ function ITAMApp() {
         <RetireAssetModal
           asset={selectedAssetForRetire}
           onClose={() => setSelectedAssetForRetire(null)}
+          onSuccess={handleAssetUpdated}
+        />
+      )}
+
+      {selectedAssetForReplace && (
+        <ReplaceAssetModal
+          asset={selectedAssetForReplace}
+          assets={assets}
+          onClose={() => setSelectedAssetForReplace(null)}
           onSuccess={handleAssetUpdated}
         />
       )}
@@ -1116,7 +1223,15 @@ function ITAMApp() {
 }
 
 function AppContent() {
-  const { user } = useAuth();
+  const { user, initializing } = useAuth();
+  if (initializing) {
+    return (
+      <FullScreenLoader
+        title="Verifying Session"
+        subtitle="Restoring your AssetFlow workspace..."
+      />
+    );
+  }
   if (!user) {
     return <LoginPage />;
   }

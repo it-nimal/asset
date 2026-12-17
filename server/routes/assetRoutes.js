@@ -13,7 +13,11 @@ import {
   returnAsset,
   transferAsset,
   returnFromMaintenance,
+  replaceAsset,
   retireAsset,
+  getRetiredAndDeletedAssets,
+  restoreRetiredAsset,
+  restoreDeletedAsset,
   bulkImportAssets,
   exportAssetsCSV,
   seedSampleMasterRow,
@@ -317,6 +321,8 @@ router.delete('/notifications/:id', authenticateToken, requireAdmin, deleteNotif
 
 // ----------------- ASSETS ROOT COLLECTION & LIFECYCLE -----------------
 router.get(['/available', '/assets/available'], authenticateToken, getAvailableAssets);
+router.get(['/retired-deleted', '/assets/retired-deleted'], authenticateToken, getRetiredAndDeletedAssets);
+router.post(['/restore-deleted/:auditLogId', '/assets/restore-deleted/:auditLogId'], authenticateToken, requireAdmin, restoreDeletedAsset);
 router.post(['/allocate', '/assets/allocate'], authenticateToken, requireAdmin, allocateAssets);
 router.get(['/stats/summary', '/assets/stats/summary'], authenticateToken, getAssetStats);
 router.post(['/bulk-import', '/assets/bulk-import'], authenticateToken, requireAdmin, checkPermission('Asset Master', 'IMPORT'), bulkImportAssets);
@@ -332,7 +338,9 @@ router.post(['/:id/assign', '/assets/:id/assign'], authenticateToken, requireAdm
 router.post(['/:id/return', '/assets/:id/return'], authenticateToken, requireAdmin, returnAsset);
 router.post(['/:id/transfer', '/assets/:id/transfer'], authenticateToken, requireAdmin, transferAsset);
 router.post(['/:id/maintenance-return', '/assets/:id/maintenance-return'], authenticateToken, requireAdmin, returnFromMaintenance);
+router.post(['/:id/replace', '/assets/:id/replace'], authenticateToken, requireAdmin, replaceAsset);
 router.post(['/:id/retire', '/assets/:id/retire'], authenticateToken, requireAdmin, retireAsset);
+router.post(['/:id/restore', '/assets/:id/restore'], authenticateToken, requireAdmin, restoreRetiredAsset);
 
 // Root Asset Resource
 router.route(['/', '/assets'])

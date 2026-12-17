@@ -10,6 +10,7 @@ import {
 } from 'lucide-react';
 import { api } from '../../services/api';
 import { useToast } from '../common/Toast';
+import LoadingSpinner from '../common/LoadingAnimation';
 import TransferStatusBadge from './TransferStatusBadge';
 import TransferForm from './TransferForm';
 import TransferDetailsModal from './TransferDetailsModal';
@@ -34,6 +35,7 @@ export default function TransferRegister({ onRefresh }) {
 
   // Filters & Search
   const [activeTab, setActiveTab] = useState('All');
+  const [deviceTypeFilter, setDeviceTypeFilter] = useState('All');
   const [searchTerm, setSearchTerm] = useState('');
 
   // Modals
@@ -64,16 +66,48 @@ export default function TransferRegister({ onRefresh }) {
     loadData();
   }, []);
 
+  // Lookup asset deviceType for each transfer
+  const assetLookup = useMemo(() => {
+    const map = new Map();
+    assets.forEach((a) => {
+      if (a._id) map.set(String(a._id), a);
+      if (a.assetNo) map.set(a.assetNo.toUpperCase(), a);
+      if (a.sr) map.set(a.sr.toUpperCase(), a);
+    });
+    return map;
+  }, [assets]);
+
+  const getTransferDeviceType = (t) => {
+    const linked =
+      (t.assetId && assetLookup.get(String(t.assetId?._id || t.assetId))) ||
+      (t.assetTag && assetLookup.get(String(t.assetTag).toUpperCase())) ||
+      (t.assetSerial && assetLookup.get(String(t.assetSerial).toUpperCase()));
+    return (linked?.deviceType || t.deviceType || t.assetCategory || '').trim();
+  };
+
+  const deviceTypeOptions = useMemo(() => {
+    const set = new Set();
+    transfers.forEach((t) => {
+      const dt = getTransferDeviceType(t);
+      if (dt) set.add(dt);
+    });
+    return Array.from(set).sort();
+  }, [transfers, assetLookup]);
+
   // Filtered transfers list
   const filteredTransfers = useMemo(() => {
     return transfers.filter((t) => {
       if (activeTab !== 'All' && t.status !== activeTab) {
         return false;
       }
+      if (deviceTypeFilter !== 'All' && getTransferDeviceType(t) !== deviceTypeFilter) {
+        return false;
+      }
       if (searchTerm.trim()) {
         const q = searchTerm.toLowerCase();
         const tId = (t.transferId || '').toLowerCase();
         const tag = (t.assetTag || '').toLowerCase();
+        const dt = getTransferDeviceType(t).toLowerCase();
         const fromName = (t.fromEmployeeName || '').toLowerCase();
         const toName = (t.toEmployeeName || '').toLowerCase();
         const fromCode = (t.fromEmpCode || '').toLowerCase();
@@ -82,6 +116,7 @@ export default function TransferRegister({ onRefresh }) {
         return (
           tId.includes(q) ||
           tag.includes(q) ||
+          dt.includes(q) ||
           fromName.includes(q) ||
           toName.includes(q) ||
           fromCode.includes(q) ||
@@ -91,7 +126,7 @@ export default function TransferRegister({ onRefresh }) {
       }
       return true;
     });
-  }, [transfers, activeTab, searchTerm]);
+  }, [transfers, activeTab, deviceTypeFilter, searchTerm, assetLookup]);
 
   // Counts for KPI Cards & Tabs
   const kpis = useMemo(() => {
@@ -301,8 +336,24 @@ export default function TransferRegister({ onRefresh }) {
           })}
         </div>
 
-        {/* Search */}
-        <div style={{ position: 'relative', width: '280px' }}>
+        {/* Device Type & Search */}
+        <div style={{ display: 'flex', alignItems: 'center', gap: '0.65rem', flexWrap: 'wrap' }}>
+          <select
+            value={deviceTypeFilter}
+            onChange={(e) => setDeviceTypeFilter(e.target.value)}
+            className="form-select"
+            style={{ fontSize: '0.78rem', width: 'auto' }}
+            aria-label="Filter by Device Type"
+          >
+            <option value="All">All Device Types</option>
+            {deviceTypeOptions.map((dt) => (
+              <option key={dt} value={dt}>
+                {dt}
+              </option>
+            ))}
+          </select>
+
+          <div style={{ position: 'relative', width: '280px' }}>
           <Search size={14} color="var(--text-faint)" style={{ position: 'absolute', left: '10px', top: '50%', transform: 'translateY(-50%)' }} />
           <input
             type="text"
@@ -335,14 +386,13 @@ export default function TransferRegister({ onRefresh }) {
             </button>
           )}
         </div>
+        </div>
       </div>
 
       {/* Transfers Data Table */}
       <div className="card" style={{ overflow: 'hidden', padding: 0 }}>
         {loading ? (
-          <div style={{ textAlign: 'center', padding: '3rem', color: 'var(--text-muted)' }}>
-            Loading transfer register records...
-          </div>
+          <LoadingSpinner message="Loading transfer register" padding="3.25rem 1.5rem" />
         ) : filteredTransfers.length === 0 ? (
           <div
             style={{
@@ -361,7 +411,7 @@ export default function TransferRegister({ onRefresh }) {
               No Transfer Records Found
             </div>
             <p style={{ fontSize: '0.8rem', color: 'var(--text-muted)', margin: 0, maxWidth: '380px' }}>
-              {searchTerm || activeTab !== 'All'
+              {searchTerm || activeTab !== 'All' || deviceTypeFilter !== 'All'
                 ? 'No transfer records matched your filter or search query.'
                 : 'No asset transfers have been initiated yet. Click "Initiate Custody Transfer" to get started.'}
             </p>
@@ -400,7 +450,7 @@ export default function TransferRegister({ onRefresh }) {
                           {t.assetMake} {t.assetModel}
                         </div>
                         <div style={{ fontSize: '0.72rem', color: 'var(--text-muted)', fontFamily: 'var(--font-mono)' }}>
-                          Tag: {t.assetTag || 'N/A'} • {t.assetCategory || 'Computing'}
+                          Tag: {t.assetTag || 'N/A'} • {getTransferDeviceType(t) || 'Computing'}
                         </div>
                       </td>
 

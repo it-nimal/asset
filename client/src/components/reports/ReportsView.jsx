@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useMemo } from 'react';
 import {
   Download,
   Printer,
@@ -7,6 +7,7 @@ import {
 } from 'lucide-react';
 import { useToast } from '../common/Toast';
 import { getStatusStyle } from '../../constants/statusConstants';
+import logo from '../photos/VitromedLogo.png';
 
 export const REPORT_TYPES = [
   { id: 'all-inventory', title: 'Complete Hardware Inventory', desc: 'Full registry of all hardware serials, models, custodians, and locations' },
@@ -26,25 +27,49 @@ export const REPORT_TYPES = [
 export default function ReportsView({ assets = [], software = [], maintenance = [] }) {
   const toast = useToast();
   const [selectedReport, setSelectedReport] = useState('all-inventory');
+  const [deviceTypeFilter, setDeviceTypeFilter] = useState('All');
+
+  const deviceTypeOptions = useMemo(() => {
+    const set = new Set();
+    assets.forEach((a) => {
+      const dt = (a.deviceType || '').trim();
+      if (dt) set.add(dt);
+    });
+    return Array.from(set).sort();
+  }, [assets]);
 
   const getReportData = () => {
+    let base;
     switch (selectedReport) {
       case 'available':
-        return assets.filter((a) => a.status === 'Available' || a.status === 'In Stock');
+        base = assets.filter((a) => a.status === 'Available' || a.status === 'In Stock');
+        break;
       case 'assigned':
-        return assets.filter((a) => a.status === 'Assigned');
+        base = assets.filter((a) => a.status === 'Assigned');
+        break;
       case 'retired':
-        return assets.filter((a) => a.status === 'Retired' || a.status === 'Disposed');
+        base = assets.filter((a) => a.status === 'Retired' || a.status === 'Disposed');
+        break;
       case 'lost':
-        return assets.filter((a) => a.status === 'Lost' || a.status === 'Stolen');
+        base = assets.filter((a) => a.status === 'Lost' || a.status === 'Stolen');
+        break;
       case 'warranty': {
         const in60Days = new Date();
         in60Days.setDate(in60Days.getDate() + 60);
-        return assets.filter((a) => a.warrantyEndDate && new Date(a.warrantyEndDate) <= in60Days);
+        base = assets.filter((a) => {
+          const exp = a.warrantyExpiry || a.warrantyEndDate;
+          return exp && new Date(exp) <= in60Days;
+        });
+        break;
       }
       default:
-        return assets;
+        base = assets;
+        break;
     }
+    if (deviceTypeFilter !== 'All') {
+      return base.filter((a) => (a.deviceType || '').trim() === deviceTypeFilter);
+    }
+    return base;
   };
 
   const reportData = getReportData();
@@ -92,9 +117,81 @@ export default function ReportsView({ assets = [], software = [], maintenance = 
   };
 
   return (
-    <div style={{ padding: '1.5rem 2rem 4rem', maxWidth: '1440px', margin: '0 auto' }}>
+    <div className="reports-print-wrapper" style={{ padding: '1.5rem 2rem 4rem', maxWidth: '1440px', margin: '0 auto' }}>
+      <style>{`
+        .print-only-report-chrome {
+          display: none;
+        }
+        @media print {
+          @page {
+            size: A4 landscape;
+            margin: 8mm 10mm;
+          }
+          .reports-print-wrapper {
+            padding: 0 !important;
+            max-width: 100% !important;
+            background: #ffffff !important;
+            color: #0f172a !important;
+          }
+          .print-only-report-chrome {
+            display: block !important;
+          }
+          .reports-print-wrapper .table-container {
+            border: 1px solid #cbd5e1 !important;
+            border-radius: 4px !important;
+          }
+          .reports-print-wrapper .table-modern th {
+            background: #0f172a !important;
+            color: #ffffff !important;
+            font-size: 7.5pt !important;
+            padding: 5px 7px !important;
+          }
+          .reports-print-wrapper .table-modern td {
+            font-size: 7.5pt !important;
+            padding: 4.5px 7px !important;
+            border-bottom: 1px solid #e2e8f0 !important;
+            color: #0f172a !important;
+          }
+          .reports-print-wrapper .table-modern tbody tr:nth-child(even) {
+            background: #f8fafc !important;
+          }
+        }
+      `}</style>
+
+      {/* Executive Print-Only Report Letterhead */}
+      <div className="print-only-report-chrome" style={{ marginBottom: '12px' }}>
+        <div style={{ height: '4px', width: '100%', background: 'linear-gradient(90deg, #0f172a 0%, #0369a1 65%, #0284c7 100%)', borderRadius: '2px', marginBottom: '8px' }} />
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', borderBottom: '2px solid #0f172a', paddingBottom: '8px', marginBottom: '8px' }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
+            <img src={logo} alt="Vitromed Logo" style={{ height: '38px', width: 'auto', objectFit: 'contain' }} />
+            <div>
+              <div style={{ fontSize: '13pt', fontWeight: 900, color: '#0f172a', letterSpacing: '0.03em' }}>VITROMED HEALTHCARE</div>
+              <div style={{ fontSize: '7pt', fontWeight: 700, color: '#0284c7', textTransform: 'uppercase', letterSpacing: '0.05em' }}>
+                Information Technology Division • Compliance & Audit Reporting
+              </div>
+              <div style={{ fontSize: '9.5pt', fontWeight: 800, color: '#1e293b', marginTop: '2px' }}>
+                {currentRep.title}
+              </div>
+            </div>
+          </div>
+          <div style={{ textAlign: 'right', fontSize: '7.5pt', border: '1px solid #cbd5e1', borderTop: '2.5px solid #0284c7', borderRadius: '4px', padding: '5px 10px', background: '#f8fafc' }}>
+            <div><strong>REPORT ID:</strong> <span style={{ fontFamily: 'monospace' }}>RPT-{selectedReport.toUpperCase()}</span></div>
+            <div><strong>GENERATED:</strong> {new Date().toLocaleDateString('en-GB')} {new Date().toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' })}</div>
+            <div><strong>TOTAL RECORDS:</strong> {reportData.length}</div>
+          </div>
+        </div>
+        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(5, 1fr)', gap: '8px', background: '#0f172a', color: '#ffffff', padding: '6px 12px', borderRadius: '4px', borderLeft: '4px solid #38bdf8', fontSize: '7.5pt' }}>
+          <div><div style={{ color: '#94a3b8', fontSize: '6.2pt', fontWeight: 700 }}>TOTAL IN SCOPE</div><div style={{ fontWeight: 800, fontSize: '9.5pt', color: '#38bdf8' }}>{reportData.length}</div></div>
+          <div><div style={{ color: '#94a3b8', fontSize: '6.2pt', fontWeight: 700 }}>ASSIGNED</div><div style={{ fontWeight: 800, fontSize: '9.5pt' }}>{reportData.filter((a) => a.status === 'Assigned').length}</div></div>
+          <div><div style={{ color: '#94a3b8', fontSize: '6.2pt', fontWeight: 700 }}>AVAILABLE</div><div style={{ fontWeight: 800, fontSize: '9.5pt' }}>{reportData.filter((a) => ['Available', 'In Stock'].includes(a.status)).length}</div></div>
+          <div><div style={{ color: '#94a3b8', fontSize: '6.2pt', fontWeight: 700 }}>MAINTENANCE</div><div style={{ fontWeight: 800, fontSize: '9.5pt' }}>{reportData.filter((a) => a.status === 'Under Maintenance').length}</div></div>
+          <div><div style={{ color: '#94a3b8', fontSize: '6.2pt', fontWeight: 700 }}>RETIRED / LOST</div><div style={{ fontWeight: 800, fontSize: '9.5pt' }}>{reportData.filter((a) => ['Retired', 'Disposed', 'Lost', 'Stolen', 'Damaged'].includes(a.status)).length}</div></div>
+        </div>
+      </div>
+
       {/* Header */}
       <div
+        className="no-print"
         style={{
           display: 'flex',
           justifyContent: 'space-between',
@@ -135,6 +232,7 @@ export default function ReportsView({ assets = [], software = [], maintenance = 
 
       {/* Report Categories Selector Grid */}
       <div
+        className="no-print"
         style={{
           display: 'grid',
           gridTemplateColumns: 'repeat(auto-fill, minmax(220px, 1fr))',
@@ -187,12 +285,15 @@ export default function ReportsView({ assets = [], software = [], maintenance = 
       {/* Generated Report Table */}
       <div className="table-container">
         <div
+          className="no-print"
           style={{
             padding: '0.85rem 1.25rem',
             borderBottom: '1px solid var(--border-default)',
             display: 'flex',
             justifyContent: 'space-between',
             alignItems: 'center',
+            flexWrap: 'wrap',
+            gap: '0.75rem',
             backgroundColor: 'var(--bg-surface-raised)',
           }}
         >
@@ -201,6 +302,24 @@ export default function ReportsView({ assets = [], software = [], maintenance = 
             <span style={{ fontSize: '0.75rem', color: 'var(--text-muted)', marginLeft: '0.65rem' }}>
               ({reportData.length} records)
             </span>
+          </div>
+
+          <div style={{ display: 'flex', alignItems: 'center', gap: '0.45rem' }}>
+            <span style={{ fontSize: '0.75rem', color: 'var(--text-muted)', fontWeight: 600 }}>Device Type:</span>
+            <select
+              value={deviceTypeFilter}
+              onChange={(e) => setDeviceTypeFilter(e.target.value)}
+              className="form-select"
+              style={{ padding: '0.28rem 1.8rem 0.28rem 0.65rem', fontSize: '0.78rem', width: 'auto' }}
+              aria-label="Filter report by Device Type"
+            >
+              <option value="All">All Device Types</option>
+              {deviceTypeOptions.map((dt) => (
+                <option key={dt} value={dt}>
+                  {dt}
+                </option>
+              ))}
+            </select>
           </div>
         </div>
 
@@ -283,6 +402,26 @@ export default function ReportsView({ assets = [], software = [], maintenance = 
               )}
             </tbody>
           </table>
+        </div>
+      </div>
+
+      {/* Print-Only Governance Sign-off Footer */}
+      <div className="print-only-report-chrome" style={{ marginTop: '14px' }}>
+        <div style={{ display: 'flex', justifyContent: 'space-between', gap: '16px', paddingTop: '8px', borderTop: '1px solid #cbd5e1', fontSize: '7.5pt' }}>
+          <div style={{ flex: 1, border: '1px solid #cbd5e1', borderTop: '2px solid #0284c7', borderRadius: '4px', padding: '6px 10px', background: '#f8fafc', textAlign: 'center' }}>
+            <div style={{ fontWeight: 800, color: '#475569', fontSize: '6.5pt', textTransform: 'uppercase' }}>Prepared By (IT Operations)</div>
+            <div style={{ height: '24px' }} />
+            <div style={{ borderTop: '1px solid #94a3b8', paddingTop: '3px', fontWeight: 700 }}>IT Infrastructure Administrator • Sign & Date</div>
+          </div>
+          <div style={{ flex: 1, border: '1px solid #cbd5e1', borderTop: '2px solid #0284c7', borderRadius: '4px', padding: '6px 10px', background: '#f8fafc', textAlign: 'center' }}>
+            <div style={{ fontWeight: 800, color: '#475569', fontSize: '6.5pt', textTransform: 'uppercase' }}>Audited & Approved By</div>
+            <div style={{ height: '24px' }} />
+            <div style={{ borderTop: '1px solid #94a3b8', paddingTop: '3px', fontWeight: 700 }}>Head of IT / Plant Operations • Sign & Date</div>
+          </div>
+        </div>
+        <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '6.5pt', color: '#64748b', marginTop: '6px' }}>
+          <span>Official Compliance Register • Vitromed Healthcare IT Asset Management</span>
+          <span>Report Scope: {currentRep.title} ({reportData.length} Records)</span>
         </div>
       </div>
     </div>

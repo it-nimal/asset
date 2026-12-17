@@ -50,6 +50,8 @@ export function isNetworkDevice(deviceType, details = {}) {
     dt.includes('headset') ||
     dt.includes('headphone') ||
     dt.includes('webcam') ||
+    dt.includes('earphone') ||
+    dt.includes('speaker') ||
     dt.includes('projector') ||
     dt.includes('drive') ||
     dt.includes('dock') ||
@@ -168,6 +170,8 @@ export function isComputingDevice(deviceType, details = {}) {
     dt.includes('headset') ||
     dt.includes('headphone') ||
     dt.includes('webcam') ||
+    dt.includes('earphone') ||
+    dt.includes('speaker') ||
     dt.includes('biometric') ||
     dt.includes('dock') ||
     dt.includes('dongle') ||
@@ -206,6 +210,11 @@ export function isComputingDevice(deviceType, details = {}) {
  */
 export function hasSoftwareLicensing(deviceType, details = {}) {
   if (isComputingDevice(deviceType, details)) return true;
+  const dt = String(deviceType || '').toLowerCase();
+  const cat = String(details.category || '').toLowerCase();
+  if (cat === 'printers' || cat === 'printers & imaging' || dt.includes('printer') || dt.includes('scanner') || dt.includes('copier')) {
+    return false;
+  }
   if (details.osVersion && details.osVersion !== 'N/A' && details.osVersion !== 'None / DOS') return true;
   if (details.windowsKey && details.windowsKey !== 'N/A') return true;
   if (details.officeSoftware && details.officeSoftware !== 'N/A') return true;

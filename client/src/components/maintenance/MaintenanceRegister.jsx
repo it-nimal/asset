@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useMemo } from 'react';
 import {
   Wrench,
   Search,
@@ -20,6 +20,7 @@ import MaintenanceQCModal from './MaintenanceQCModal';
 import MaintenanceReturnModal from './MaintenanceReturnModal';
 import MaintenanceDetailsModal from './MaintenanceDetailsModal';
 import { api } from '../../services/api';
+import LoadingSpinner from '../common/LoadingAnimation';
 import { openAttachmentDocument } from '../../utils/format';
 
 export default function MaintenanceRegister() {
@@ -30,6 +31,7 @@ export default function MaintenanceRegister() {
   const [statusFilter, setStatusFilter] = useState('Active');
   const [priorityFilter, setPriorityFilter] = useState('All');
   const [categoryFilter, setCategoryFilter] = useState('All');
+  const [deviceTypeFilter, setDeviceTypeFilter] = useState('All');
 
   const [showCreateModal, setShowCreateModal] = useState(false);
   const [selectedTicket, setSelectedTicket] = useState(null);
@@ -63,6 +65,23 @@ export default function MaintenanceRegister() {
     e.preventDefault();
     loadTickets();
   };
+
+  const getTicketDeviceType = (t) =>
+    (t.assetId?.deviceType || t.deviceType || '').trim();
+
+  const deviceTypeOptions = useMemo(() => {
+    const set = new Set();
+    tickets.forEach((t) => {
+      const dt = getTicketDeviceType(t);
+      if (dt) set.add(dt);
+    });
+    return Array.from(set).sort();
+  }, [tickets]);
+
+  const filteredTickets = useMemo(() => {
+    if (deviceTypeFilter === 'All') return tickets;
+    return tickets.filter((t) => getTicketDeviceType(t) === deviceTypeFilter);
+  }, [tickets, deviceTypeFilter]);
 
   // Metrics counters
   const totalInMaintenance = tickets.filter(
@@ -567,20 +586,28 @@ export default function MaintenanceRegister() {
             <option value="Physical Damage">Physical Damage</option>
             <option value="Performance">Performance</option>
           </select>
+
+          <select
+            value={deviceTypeFilter}
+            onChange={(e) => setDeviceTypeFilter(e.target.value)}
+            className="form-select"
+            style={{ fontSize: '0.78rem', padding: '0.35rem 0.75rem', width: 'auto' }}
+            aria-label="Filter by Device Type"
+          >
+            <option value="All">All Device Types</option>
+            {deviceTypeOptions.map((dt) => (
+              <option key={dt} value={dt}>
+                {dt}
+              </option>
+            ))}
+          </select>
         </div>
       </div>
 
       {/* Maintenance Table */}
       <div className="card" style={{ padding: 0, overflow: 'hidden' }}>
         {loading ? (
-          <div style={{ padding: '3.5rem', textAlign: 'center', color: 'var(--text-muted)' }}>
-            <RefreshCw
-              size={24}
-              className="animate-spin"
-              style={{ margin: '0 auto 0.75rem', color: '#f59e0b' }}
-            />
-            <div style={{ fontSize: '0.85rem' }}>Loading maintenance register...</div>
-          </div>
+          <LoadingSpinner message="Loading maintenance register" padding="3.5rem 1.5rem" />
         ) : error ? (
           <div
             style={{
@@ -597,7 +624,7 @@ export default function MaintenanceRegister() {
             <AlertTriangle size={18} />
             <span>{error}</span>
           </div>
-        ) : tickets.length === 0 ? (
+        ) : filteredTickets.length === 0 ? (
           <div style={{ padding: '3.5rem', textAlign: 'center', color: 'var(--text-muted)' }}>
             <Wrench size={32} style={{ margin: '0 auto 0.75rem', color: 'var(--text-muted)', opacity: 0.5 }} />
             <div style={{ fontSize: '0.9rem', fontWeight: 600, color: 'var(--text-primary)' }}>
@@ -639,7 +666,7 @@ export default function MaintenanceRegister() {
                 </tr>
               </thead>
               <tbody>
-                {tickets.map((t) => (
+                {filteredTickets.map((t) => (
                   <tr
                     key={t._id}
                     onClick={() => {
@@ -664,6 +691,7 @@ export default function MaintenanceRegister() {
                       </div>
                       <div style={{ fontSize: '0.72rem', fontFamily: 'var(--font-mono)', color: 'var(--text-muted)' }}>
                         {t.assetTag || t.assetSerial}
+                        {getTicketDeviceType(t) ? ` • ${getTicketDeviceType(t)}` : ''}
                       </div>
                     </td>
 

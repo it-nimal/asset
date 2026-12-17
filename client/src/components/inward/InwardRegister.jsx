@@ -18,6 +18,7 @@ import InwardForm from './InwardForm';
 import InwardDetailModal from './InwardDetailModal';
 import { api } from '../../services/api';
 import { useToast } from '../common/Toast';
+import LoadingSpinner from '../common/LoadingAnimation';
 import { downloadInwardExcelTemplate } from '../../utils/excelTemplate';
 import BulkImportExportModal from '../assets/BulkImportExportModal';
 
@@ -33,6 +34,7 @@ export default function InwardRegister({
   const [loading, setLoading] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
   const [categoryFilter, setCategoryFilter] = useState('All');
+  const [deviceTypeFilter, setDeviceTypeFilter] = useState('All');
   const [statusFilter, setStatusFilter] = useState('All');
   const [vendorFilter, setVendorFilter] = useState('All');
 
@@ -63,6 +65,24 @@ export default function InwardRegister({
     loadInwards();
   }, []);
 
+  const deviceTypeOptions = useMemo(() => {
+    const scoped = categoryFilter === 'All'
+      ? inwards
+      : inwards.filter((inw) => inw.category === categoryFilter);
+    const set = new Set();
+    scoped.forEach((inw) => {
+      const dt = (inw.deviceType || '').trim();
+      if (dt) set.add(dt);
+    });
+    return Array.from(set).sort();
+  }, [inwards, categoryFilter]);
+
+  useEffect(() => {
+    if (deviceTypeFilter !== 'All' && !deviceTypeOptions.includes(deviceTypeFilter)) {
+      setDeviceTypeFilter('All');
+    }
+  }, [deviceTypeOptions, deviceTypeFilter]);
+
   // Filtered list
   const filteredInwards = useMemo(() => {
     return inwards.filter((inw) => {
@@ -78,12 +98,13 @@ export default function InwardRegister({
         (inw.deviceType || '').toLowerCase().includes(q);
 
       const matchesCat = categoryFilter === 'All' || inw.category === categoryFilter;
+      const matchesDeviceType = deviceTypeFilter === 'All' || (inw.deviceType || '').trim() === deviceTypeFilter;
       const matchesStatus = statusFilter === 'All' || inw.status === statusFilter;
       const matchesVendor = vendorFilter === 'All' || inw.vendor === vendorFilter;
 
-      return matchesSearch && matchesCat && matchesStatus && matchesVendor;
+      return matchesSearch && matchesCat && matchesDeviceType && matchesStatus && matchesVendor;
     });
-  }, [inwards, searchQuery, categoryFilter, statusFilter, vendorFilter]);
+  }, [inwards, searchQuery, categoryFilter, deviceTypeFilter, statusFilter, vendorFilter]);
 
   // Statistics
   const totalShipments = inwards.length;
@@ -321,6 +342,21 @@ export default function InwardRegister({
           </select>
 
           <select
+            value={deviceTypeFilter}
+            onChange={(e) => setDeviceTypeFilter(e.target.value)}
+            className="form-select"
+            style={{ fontSize: '0.78rem', width: 'auto' }}
+            aria-label="Filter by Device Type"
+          >
+            <option value="All">All Device Types</option>
+            {deviceTypeOptions.map((dt) => (
+              <option key={dt} value={dt}>
+                {dt}
+              </option>
+            ))}
+          </select>
+
+          <select
             value={statusFilter}
             onChange={(e) => setStatusFilter(e.target.value)}
             className="form-select"
@@ -372,7 +408,13 @@ export default function InwardRegister({
               </tr>
             </thead>
             <tbody>
-              {filteredInwards.length === 0 ? (
+              {loading && inwards.length === 0 ? (
+                <tr>
+                  <td colSpan={8}>
+                    <LoadingSpinner message="Loading inward shipments" padding="3rem 1.5rem" />
+                  </td>
+                </tr>
+              ) : filteredInwards.length === 0 ? (
                 <tr>
                   <td colSpan={8} style={{ textAlign: 'center', padding: '3rem 1.5rem', color: 'var(--text-muted)' }}>
                     <Truck size={32} color="var(--text-faint)" style={{ margin: '0 auto 0.5rem' }} />

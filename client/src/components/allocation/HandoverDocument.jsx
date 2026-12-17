@@ -108,31 +108,53 @@ export default function HandoverDocument({
         </div>
 
         {/* Printable Document Body */}
-        <div style={{ display: 'flex', flexDirection: 'column', gap: '1.25rem', fontFamily: 'system-ui, -apple-system, sans-serif' }}>
+        <div style={{ display: 'flex', flexDirection: 'column', gap: '1rem', fontFamily: 'system-ui, -apple-system, sans-serif' }}>
+          <div style={{ height: '4px', width: '100%', background: 'linear-gradient(90deg, #0f172a 0%, #0369a1 65%, #0284c7 100%)', borderRadius: '2px' }} />
+
           {/* Header */}
-          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', borderBottom: '2px solid #0284c7', paddingBottom: '0.75rem' }}>
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', borderBottom: '2px solid #0f172a', paddingBottom: '0.75rem' }}>
             <div style={{ display: 'flex', alignItems: 'center', gap: '0.85rem' }}>
-              <img src={logo} alt="Vitromed Logo" style={{ height: '36px', width: 'auto', objectFit: 'contain' }} />
+              <img src={logo} alt="Vitromed Logo" style={{ height: '40px', width: 'auto', objectFit: 'contain' }} />
               <div>
-                <div style={{ fontSize: '1.15rem', fontWeight: 900, color: '#0f172a', letterSpacing: '-0.02em' }}>
+                <div style={{ fontSize: '1.15rem', fontWeight: 900, color: '#0f172a', letterSpacing: '0.03em' }}>
                   VITROMED HEALTHCARE
                 </div>
-                <div style={{ fontSize: '0.72rem', color: '#64748b', textTransform: 'uppercase', letterSpacing: '0.05em' }}>
-                  Information Technology Asset Custody & Undertaking
+                <div style={{ fontSize: '0.7rem', color: '#0284c7', fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.05em' }}>
+                  Information Technology Division • Official Asset Custody & Undertaking
                 </div>
               </div>
             </div>
 
-            <div style={{ textAlign: 'right' }}>
-              <div style={{ fontSize: '0.88rem', fontWeight: 800, color: '#0284c7', fontFamily: 'monospace' }}>
+            <div style={{ textAlign: 'right', border: '1px solid #cbd5e1', borderTop: '2.5px solid #0284c7', borderRadius: '4px', padding: '5px 10px', backgroundColor: '#f8fafc' }}>
+              <div style={{ fontSize: '0.84rem', fontWeight: 800, color: '#0284c7', fontFamily: 'monospace' }}>
                 {allocationRef || 'ALC-VIT-OFFICIAL'}
               </div>
-              <div style={{ fontSize: '0.74rem', color: '#64748b' }}>
-                Date: <strong>{formattedDate}</strong>
+              <div style={{ fontSize: '0.72rem', color: '#475569' }}>
+                Issued: <strong>{formattedDate}</strong>
               </div>
-              <div style={{ fontSize: '0.74rem', color: '#64748b' }}>
+              <div style={{ fontSize: '0.72rem', color: '#475569' }}>
                 Facility: <strong>{location || 'Vitromed'}</strong>
               </div>
+            </div>
+          </div>
+
+          {/* Dark Executive Summary Strip */}
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: '10px', background: '#0f172a', color: '#ffffff', padding: '8px 12px', borderRadius: '5px', borderLeft: '4px solid #38bdf8', fontSize: '0.75rem' }}>
+            <div>
+              <div style={{ fontSize: '0.62rem', color: '#94a3b8', fontWeight: 700, textTransform: 'uppercase' }}>Custodian</div>
+              <div style={{ fontWeight: 800, color: '#f8fafc' }}>{employee?.name || 'N/A'}</div>
+            </div>
+            <div>
+              <div style={{ fontSize: '0.62rem', color: '#94a3b8', fontWeight: 700, textTransform: 'uppercase' }}>Employee ID</div>
+              <div style={{ fontWeight: 800, fontFamily: 'monospace', color: '#38bdf8' }}>{employee?.employeeId || 'N/A'}</div>
+            </div>
+            <div>
+              <div style={{ fontSize: '0.62rem', color: '#94a3b8', fontWeight: 700, textTransform: 'uppercase' }}>Department</div>
+              <div style={{ fontWeight: 800, color: '#f8fafc' }}>{employee?.department || 'General'}</div>
+            </div>
+            <div>
+              <div style={{ fontSize: '0.62rem', color: '#94a3b8', fontWeight: 700, textTransform: 'uppercase' }}>Equipment Count</div>
+              <div style={{ fontWeight: 800, color: '#38bdf8' }}>{issuedAssets.length} Hardware Unit(s)</div>
             </div>
           </div>
 
@@ -258,18 +280,35 @@ export default function HandoverDocument({
             </div>
           </div>
 
+          {/* Physical Inspection Checklist */}
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: '8px', border: '1px solid #cbd5e1', backgroundColor: '#f8fafc', borderRadius: '5px', padding: '6px 10px', fontSize: '0.7rem', fontWeight: 700, color: '#334155' }}>
+            <div>[ ] Power Adapter & Cables Included</div>
+            <div>[ ] Asset Tags Physically Affixed</div>
+            <div>[ ] OS / AV Security Verified</div>
+            <div>[ ] Hardware Condition Inspected</div>
+          </div>
+
           {/* Section 4: Signatures */}
-          <div style={{ display: 'flex', justifyContent: 'space-between', marginTop: '1.5rem', paddingTop: '1rem', borderTop: '1px solid #cbd5e1' }}>
-            <div style={{ width: '40%', textAlign: 'center' }}>
-              <div style={{ height: '45px', borderBottom: '1px dashed #64748b', marginBottom: '0.35rem' }} />
-              <div style={{ fontSize: '0.78rem', fontWeight: 700, color: '#0f172a' }}>{employee?.name}</div>
-              <div style={{ fontSize: '0.7rem', color: '#64748b' }}>Employee Signature & Date</div>
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: '12px', marginTop: '0.75rem' }}>
+            <div style={{ border: '1px solid #cbd5e1', borderTop: '2px solid #0284c7', borderRadius: '5px', padding: '8px 10px', backgroundColor: '#f8fafc', textAlign: 'center' }}>
+              <div style={{ fontSize: '0.65rem', fontWeight: 800, color: '#475569', textTransform: 'uppercase' }}>Issued By (IT Engineer)</div>
+              <div style={{ height: '38px', borderBottom: '1px dashed #94a3b8', marginBottom: '0.35rem' }} />
+              <div style={{ fontSize: '0.75rem', fontWeight: 700, color: '#0f172a' }}>IT Department Officer</div>
+              <div style={{ fontSize: '0.66rem', color: '#64748b' }}>Signature & Date</div>
             </div>
 
-            <div style={{ width: '40%', textAlign: 'center' }}>
-              <div style={{ height: '45px', borderBottom: '1px dashed #64748b', marginBottom: '0.35rem' }} />
-              <div style={{ fontSize: '0.78rem', fontWeight: 700, color: '#0f172a' }}>IT Department Representative</div>
-              <div style={{ fontSize: '0.7rem', color: '#64748b' }}>Authorized IT Officer & Date</div>
+            <div style={{ border: '1px solid #cbd5e1', borderTop: '2px solid #0284c7', borderRadius: '5px', padding: '8px 10px', backgroundColor: '#f8fafc', textAlign: 'center' }}>
+              <div style={{ fontSize: '0.65rem', fontWeight: 800, color: '#475569', textTransform: 'uppercase' }}>Approved By</div>
+              <div style={{ height: '38px', borderBottom: '1px dashed #94a3b8', marginBottom: '0.35rem' }} />
+              <div style={{ fontSize: '0.75rem', fontWeight: 700, color: '#0f172a' }}>IT Head / Dept Manager</div>
+              <div style={{ fontSize: '0.66rem', color: '#64748b' }}>Signature & Date</div>
+            </div>
+
+            <div style={{ border: '1px solid #cbd5e1', borderTop: '2px solid #0284c7', borderRadius: '5px', padding: '8px 10px', backgroundColor: '#f8fafc', textAlign: 'center' }}>
+              <div style={{ fontSize: '0.65rem', fontWeight: 800, color: '#475569', textTransform: 'uppercase' }}>Acknowledged & Received By</div>
+              <div style={{ height: '38px', borderBottom: '1px dashed #94a3b8', marginBottom: '0.35rem' }} />
+              <div style={{ fontSize: '0.75rem', fontWeight: 700, color: '#0f172a' }}>{employee?.name || 'Custodian'}</div>
+              <div style={{ fontSize: '0.66rem', color: '#64748b' }}>Employee Signature & Date</div>
             </div>
           </div>
         </div>

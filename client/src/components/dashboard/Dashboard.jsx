@@ -88,6 +88,7 @@ export default function Dashboard({
   const [ledgerMode, setLedgerMode] = useState('users'); // 'users' | 'assets'
   const [empSearchQuery, setEmpSearchQuery] = useState('');
   const [deptFilter, setDeptFilter] = useState('All');
+  const [deviceTypeFilter, setDeviceTypeFilter] = useState('All');
   const [allocationFilter, setAllocationFilter] = useState('All'); // 'All' | 'equipped' | 'pending'
   const [empPage, setEmpPage] = useState(1);
   const [selectedEmployeeForModal, setSelectedEmployeeForModal] = useState(null);
@@ -146,12 +147,25 @@ export default function Dashboard({
     return Array.from(set).sort();
   }, [employees]);
 
+  const uniqueDeviceTypes = useMemo(() => {
+    const set = new Set();
+    assets.forEach((a) => {
+      const dt = (a.deviceType || '').trim();
+      if (dt) set.add(dt);
+    });
+    return Array.from(set).sort();
+  }, [assets]);
+
   const filteredEmployees = useMemo(() => {
     return employees.filter((emp) => {
       if (deptFilter !== 'All' && emp.department !== deptFilter) return false;
 
       const empAssets = getEmployeeAssets(emp, assets);
       const isEquipped = empAssets.length > 0;
+
+      if (deviceTypeFilter !== 'All' && !empAssets.some((a) => (a.deviceType || '').trim() === deviceTypeFilter)) {
+        return false;
+      }
 
       if (allocationFilter === 'equipped' && !isEquipped) return false;
       if (allocationFilter === 'pending' && isEquipped) return false;
@@ -175,11 +189,11 @@ export default function Dashboard({
         )
       );
     });
-  }, [employees, assets, deptFilter, allocationFilter, empSearchQuery, globalSearch]);
+  }, [employees, assets, deptFilter, deviceTypeFilter, allocationFilter, empSearchQuery, globalSearch]);
 
   useEffect(() => {
     setEmpPage(1);
-  }, [empSearchQuery, globalSearch, deptFilter, allocationFilter]);
+  }, [empSearchQuery, globalSearch, deptFilter, deviceTypeFilter, allocationFilter]);
 
   const totalEmpPages = Math.max(1, Math.ceil(filteredEmployees.length / empPageSize));
   const paginatedEmployees = useMemo(() => {
@@ -1504,6 +1518,21 @@ export default function Dashboard({
                   ))}
                 </select>
 
+                <select
+                  value={deviceTypeFilter}
+                  onChange={(e) => setDeviceTypeFilter(e.target.value)}
+                  className="form-select"
+                  style={{ width: '175px', height: '34px', padding: '0 2rem 0 0.7rem', fontSize: '0.8rem' }}
+                  aria-label="Filter by Device Type"
+                >
+                  <option value="All">All Device Types</option>
+                  {uniqueDeviceTypes.map((dt) => (
+                    <option key={dt} value={dt}>
+                      {dt}
+                    </option>
+                  ))}
+                </select>
+
                 <div className="dash-segmented">
                   {[
                     { id: 'All', label: 'All Staff' },
@@ -1522,12 +1551,13 @@ export default function Dashboard({
                   ))}
                 </div>
 
-                {(empSearchQuery || deptFilter !== 'All' || allocationFilter !== 'All') && (
+                {(empSearchQuery || deptFilter !== 'All' || deviceTypeFilter !== 'All' || allocationFilter !== 'All') && (
                   <button
                     type="button"
                     onClick={() => {
                       setEmpSearchQuery('');
                       setDeptFilter('All');
+                      setDeviceTypeFilter('All');
                       setAllocationFilter('All');
                     }}
                     className="btn btn-ghost btn-xs"

@@ -22,6 +22,7 @@ export default function WarrantyView({
   const toast = useToast();
   const [selectedBucket, setSelectedBucket] = useState('all'); // 'all', '30d', '60d', '90d', 'expired', 'active'
   const [selectedCategory, setSelectedCategory] = useState('All');
+  const [selectedDeviceType, setSelectedDeviceType] = useState('All');
   const [selectedPlant, setSelectedPlant] = useState('All');
   const [searchTerm, setSearchTerm] = useState('');
   const [currentPage, setCurrentPage] = useState(1);
@@ -96,6 +97,16 @@ export default function WarrantyView({
     return Array.from(set).sort();
   }, [assets]);
 
+  // Unique device types
+  const deviceTypeOptions = useMemo(() => {
+    const set = new Set();
+    assets.forEach((a) => {
+      const dt = (a.deviceType || '').trim();
+      if (dt) set.add(dt);
+    });
+    return Array.from(set).sort();
+  }, [assets]);
+
   // Filtered assets
   const filteredAssets = useMemo(() => {
     return assets.filter((asset) => {
@@ -113,6 +124,11 @@ export default function WarrantyView({
       if (selectedCategory !== 'All') {
         const cat = asset.category || asset.deviceType || '';
         if (cat !== selectedCategory) return false;
+      }
+
+      // Device Type filter
+      if (selectedDeviceType !== 'All' && (asset.deviceType || '').trim() !== selectedDeviceType) {
+        return false;
       }
 
       // Plant filter
@@ -144,7 +160,7 @@ export default function WarrantyView({
 
       return true;
     });
-  }, [assets, selectedBucket, selectedCategory, selectedPlant, searchTerm]);
+  }, [assets, selectedBucket, selectedCategory, selectedDeviceType, selectedPlant, searchTerm]);
 
   // Pagination
   const totalPages = Math.max(1, Math.ceil(filteredAssets.length / itemsPerPage));
@@ -387,6 +403,27 @@ export default function WarrantyView({
           </div>
 
           <div style={{ display: 'flex', alignItems: 'center', gap: '0.35rem' }}>
+            <span style={{ fontSize: '0.74rem', color: 'var(--text-faint)', fontWeight: 600 }}>Type:</span>
+            <select
+              value={selectedDeviceType}
+              onChange={(e) => {
+                setSelectedDeviceType(e.target.value);
+                setCurrentPage(1);
+              }}
+              className="input-field"
+              style={{ height: '34px', fontSize: '0.78rem', padding: '0 0.65rem' }}
+              aria-label="Filter by Device Type"
+            >
+              <option value="All">All Device Types</option>
+              {deviceTypeOptions.map((dt) => (
+                <option key={dt} value={dt}>
+                  {dt}
+                </option>
+              ))}
+            </select>
+          </div>
+
+          <div style={{ display: 'flex', alignItems: 'center', gap: '0.35rem' }}>
             <span style={{ fontSize: '0.74rem', color: 'var(--text-faint)', fontWeight: 600 }}>Plant:</span>
             <select
               value={selectedPlant}
@@ -406,12 +443,13 @@ export default function WarrantyView({
             </select>
           </div>
 
-          {(searchTerm || selectedCategory !== 'All' || selectedPlant !== 'All' || selectedBucket !== 'all') && (
+          {(searchTerm || selectedCategory !== 'All' || selectedDeviceType !== 'All' || selectedPlant !== 'All' || selectedBucket !== 'all') && (
             <button
               type="button"
               onClick={() => {
                 setSearchTerm('');
                 setSelectedCategory('All');
+                setSelectedDeviceType('All');
                 setSelectedPlant('All');
                 setSelectedBucket('all');
                 setCurrentPage(1);

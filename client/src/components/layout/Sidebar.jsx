@@ -27,6 +27,8 @@ import {
   Settings,
   Video,
   Zap,
+  Package,
+  Archive,
 } from 'lucide-react';
 import logo from '../photos/VitromedLogo.png';
 import { useAuth } from '../../context/AuthContext';
@@ -102,14 +104,16 @@ export default function Sidebar({
             { id: 'assets-laptops', label: 'Laptops', icon: Laptop, count: countsByCategory?.Laptop },
             { id: 'assets-desktops', label: 'Desktops', icon: Monitor, count: (countsByCategory?.Desktop || 0) + (countsByCategory?.['All in One Desktop'] || 0) },
             { id: 'assets-servers', label: 'Servers', icon: Server, count: countsByCategory?.ServerTotal ?? countsByCategory?.Server ?? 0 },
-            { id: 'assets-monitors', label: 'Monitors', icon: Monitor, count: countsByCategory?.Monitor },
+            { id: 'assets-monitors', label: 'Monitors', icon: Monitor, count: countsByCategory?.MonitorTotal ?? countsByCategory?.Monitor },
             { id: 'assets-network', label: 'Network', icon: Radio, count: (countsByCategory?.['Network'] || countsByCategory?.['Network Switch'] || 0) },
             { id: 'assets-cctv', label: 'CCTV & Surveillance', icon: Video, count: countsByCategory?.['CCTV'] || 0 },
-            { id: 'assets-printers', label: 'Printers', icon: Printer, count: countsByCategory?.Printer },
+            { id: 'assets-printers', label: 'Printers', icon: Printer, count: countsByCategory?.PrinterTotal ?? countsByCategory?.Printer },
             { id: 'assets-tablets', label: 'Mobiles / Tablets', icon: Tablet, count: countsByCategory?.MobileTotal ?? countsByCategory?.Tablet },
             { id: 'assets-power', label: 'Power & Infrastructure', icon: Zap, count: countsByCategory?.PowerTotal || 0 },
+            { id: 'assets-peripherals', label: 'Peripherals & Accessories', icon: Package, count: countsByCategory?.PeripheralsTotal || 0 },
             { id: 'asset-maintenance', label: 'Repairs & Maintenance', icon: Wrench, count: stats?.maintenance, badgeColor: '#fbbf24' },
             { id: 'asset-warranty', label: 'OEM Warranty Monitor', icon: ShieldCheck, count: stats?.warrantyExpiringSoon, badgeColor: '#f87171' },
+            { id: 'asset-retired', label: 'Deleted & Retired Systems', icon: Archive, count: countsByCategory?.RetiredTotal ?? stats?.retiredAssets ?? 0, badgeColor: '#94a3b8' },
           ],
         },
         {

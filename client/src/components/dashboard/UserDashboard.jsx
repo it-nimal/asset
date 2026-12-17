@@ -23,6 +23,7 @@ import {
 } from 'lucide-react';
 import { api } from '../../services/api';
 import { useToast } from '../common/Toast';
+import LoadingSpinner from '../common/LoadingAnimation';
 import { useAuth } from '../../context/AuthContext';
 import { formatDateTimeIST } from '../../utils/date';
 
@@ -48,6 +49,7 @@ export default function UserDashboard({ onRefresh }) {
   const [acknowledgingAssetId, setAcknowledgingAssetId] = useState(null);
 
   // Activity filtering & pagination
+  const [deviceTypeFilter, setDeviceTypeFilter] = useState('All');
   const [activityModuleFilter, setActivityModuleFilter] = useState('All');
   const [activitySearch, setActivitySearch] = useState('');
   const [activityPage, setActivityPage] = useState(1);
@@ -71,31 +73,49 @@ export default function UserDashboard({ onRefresh }) {
       else setLoading(true);
 
       try {
-        const userEmail = (user?.email || '').trim().toLowerCase();
-        const userName = (user?.name || '').trim().toLowerCase();
+        const cleanVal = (v) => {
+          const s = String(v || '').trim().toLowerCase();
+          return s && !['n/a', 'na', 'n\\a', 'none', '-', '--', 'null'].includes(s) ? s : '';
+        };
+        const userEmail = cleanVal(user?.email);
+        const userEmpId = cleanVal(user?.employeeId || user?.empCode);
+        const userName = cleanVal(user?.name);
 
         const [allAssetsRes, transfersRes, statsRes] = await Promise.allSettled([
           api.getAssets(),
-          api.getTransfers({ status: 'Acknowledgement Pending' }),
+          api.getTransfers(),
           user?.id ? api.getUserActivity(user.id) : Promise.resolve(null),
         ]);
 
         if (allAssetsRes.status === 'fulfilled') {
           const assetsList = allAssetsRes.value?.data || allAssetsRes.value || [];
           const filtered = assetsList.filter((a) => {
-            const aMail = (a.mailId || '').trim().toLowerCase();
-            const aUser = (a.userName || '').trim().toLowerCase();
-            return (userEmail && aMail === userEmail) || (userName && aUser === userName);
+            const aMail = cleanVal(a.mailId);
+            const aCode = cleanVal(a.empCode);
+            const aUser = cleanVal(a.userName);
+            return (
+              (userEmail && aMail === userEmail) ||
+              (userEmpId && aCode === userEmpId) ||
+              (userName && aUser === userName)
+            );
           });
           setMyAssets(filtered);
         }
 
         if (transfersRes.status === 'fulfilled') {
           const transfersList = transfersRes.value?.data || transfersRes.value || [];
+          const activeStatuses = ['Pending', 'Approved', 'Handover Pending', 'Acknowledgement Pending'];
           const matching = transfersList.filter((t) => {
-            const toMail = (t.toEmail || '').trim().toLowerCase();
-            const toName = (t.toEmployeeName || '').trim().toLowerCase();
-            return (userEmail && toMail === userEmail) || (userName && toName === userName);
+            if (!activeStatuses.includes(t.status)) return false;
+            const toMail = cleanVal(t.toEmail);
+            const toCode = cleanVal(t.toEmpCode);
+            const toId = cleanVal(t.toEmployeeId);
+            const toName = cleanVal(t.toEmployeeName);
+            return (
+              (userEmail && toMail === userEmail) ||
+              (userEmpId && (toCode === userEmpId || toId === userEmpId)) ||
+              (userName && toName === userName)
+            );
           });
           setPendingTransfers(matching);
         }
@@ -110,7 +130,7 @@ export default function UserDashboard({ onRefresh }) {
         setSyncing(false);
       }
     },
-    [user?.email, user?.name, user?.id]
+    [user?.email, user?.employeeId, user?.empCode, user?.name, user?.id]
   );
 
   useEffect(() => {
@@ -260,6 +280,20 @@ export default function UserDashboard({ onRefresh }) {
     [myAssets]
   );
 
+  const myDeviceTypeOptions = useMemo(() => {
+    const set = new Set();
+    myAssets.forEach((a) => {
+      const dt = (a.deviceType || '').trim();
+      if (dt) set.add(dt);
+    });
+    return Array.from(set).sort();
+  }, [myAssets]);
+
+  const filteredMyAssets = useMemo(() => {
+    if (deviceTypeFilter === 'All') return myAssets;
+    return myAssets.filter((a) => (a.deviceType || '').trim() === deviceTypeFilter);
+  }, [myAssets, deviceTypeFilter]);
+
   return (
     <div className="page-container">
       {/* Header Profile Banner (Theme-Adaptive) */}
@@ -344,11 +378,11 @@ export default function UserDashboard({ onRefresh }) {
             <div style={{ display: 'flex', alignItems: 'center', gap: '0.55rem' }}>
               <ArrowRightLeft size={17} color="var(--status-warning-accent)" />
               <h3 style={{ fontSize: '0.92rem', fontWeight: 700, color: 'var(--status-warning-text)', margin: 0 }}>
-                Action Required: Pending Custody Acknowledgements ({pendingTransfers.length})
+                Incoming Asset Transfers ({pendingTransfers.length})
               </h3>
             </div>
             <span style={{ fontSize: '0.72rem', fontWeight: 600, color: 'var(--status-warning-text)' }}>
-              Confirm physical receipt to finalize transfer
+              Accept transfer to move asset into your custody
             </span>
           </div>
 
@@ -384,25 +418,41 @@ export default function UserDashboard({ onRefresh }) {
                           color: 'var(--primary)',
                         }}
                       >
+                        {t.transferId}
+                      </span>
+                      <span
+                        className="font-mono"
+                        style={{
+                          fontSize: '0.72rem',
+                          fontWeight: 700,
+                          padding: '0.12rem 0.45rem',
+                          borderRadius: 'var(--radius-xs)',
+                          backgroundColor: 'var(--bg-surface-elevated)',
+                          color: 'var(--text-secondary)',
+                        }}
+                      >
                         {t.assetTag || t.assetSerial}
                       </span>
                       <span style={{ fontSize: '0.85rem', fontWeight: 700, color: 'var(--text-primary)' }}>
                         {t.assetMake} {t.assetModel}
                       </span>
+                      <span className="badge badge-warning">{t.status}</span>
                     </div>
                     <div style={{ fontSize: '0.74rem', color: 'var(--text-muted)', marginTop: '0.25rem' }}>
                       From: <strong>{t.fromEmployeeName || 'IT Depot'}</strong>
-                      {t.fromDepartment ? ` (${t.fromDepartment})` : ''} • Reason: {t.reason || 'Employee Transfer'}
+                      {t.fromEmpCode ? ` (${t.fromEmpCode})` : ''}
+                      {t.fromDepartment ? ` • ${t.fromDepartment}` : ''} • Reason: {t.reason || 'Employee Transfer'}
                     </div>
                   </div>
                   <button
                     type="button"
                     className="btn btn-primary btn-sm"
+                    style={{ backgroundColor: '#16a34a', borderColor: '#16a34a' }}
                     disabled={isConfirming}
                     onClick={() => handleAcknowledgeTransfer(t)}
                   >
                     <PackageCheck size={14} />
-                    <span>{isConfirming ? 'Confirming...' : 'Acknowledge Custody'}</span>
+                    <span>{isConfirming ? 'Accepting...' : 'Accept Transfer'}</span>
                   </button>
                 </div>
               );
@@ -486,7 +536,7 @@ export default function UserDashboard({ onRefresh }) {
       <div className="dash-bento-12" style={{ alignItems: 'start' }}>
         {/* Left 5 Cols: My Assigned Hardware Fleet */}
         <div className="card dash-col-5" style={{ padding: '1.25rem' }}>
-          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '1rem', gap: '0.5rem' }}>
+          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '1rem', gap: '0.5rem', flexWrap: 'wrap' }}>
             <div>
               <h2 style={{ fontSize: '1.02rem', fontWeight: 700, color: 'var(--text-primary)', margin: 0 }}>
                 My Assigned Hardware
@@ -495,28 +545,44 @@ export default function UserDashboard({ onRefresh }) {
                 Equipment registered under your custody
               </p>
             </div>
-            <span className="badge badge-info">
-              {myAssets.length} unit{myAssets.length !== 1 ? 's' : ''}
-            </span>
+            <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
+              <select
+                value={deviceTypeFilter}
+                onChange={(e) => setDeviceTypeFilter(e.target.value)}
+                className="form-select"
+                style={{ padding: '0.25rem 1.7rem 0.25rem 0.6rem', fontSize: '0.75rem', width: 'auto' }}
+                aria-label="Filter assigned hardware by Device Type"
+              >
+                <option value="All">All Device Types</option>
+                {myDeviceTypeOptions.map((dt) => (
+                  <option key={dt} value={dt}>
+                    {dt}
+                  </option>
+                ))}
+              </select>
+              <span className="badge badge-info">
+                {filteredMyAssets.length} unit{filteredMyAssets.length !== 1 ? 's' : ''}
+              </span>
+            </div>
           </div>
 
           {loading ? (
-            <div style={{ textAlign: 'center', padding: '2.5rem 1rem', color: 'var(--text-muted)', fontSize: '0.82rem' }}>
-              Loading assigned hardware...
-            </div>
-          ) : myAssets.length === 0 ? (
+            <LoadingSpinner message="Loading assigned hardware" padding="2.5rem 1rem" />
+          ) : filteredMyAssets.length === 0 ? (
             <div style={{ textAlign: 'center', padding: '2.5rem 1rem', color: 'var(--text-muted)' }}>
               <Laptop size={36} style={{ color: 'var(--text-faint)', margin: '0 auto 0.65rem' }} />
               <div style={{ fontSize: '0.9rem', fontWeight: 600, color: 'var(--text-secondary)' }}>
-                No hardware currently assigned
+                {myAssets.length === 0 ? 'No hardware currently assigned' : 'No matching devices'}
               </div>
               <p style={{ fontSize: '0.76rem', maxWidth: '340px', margin: '0.35rem auto 0' }}>
-                If you have received physical equipment, ask IT Administration to issue it to {user?.email || 'your account'}.
+                {myAssets.length === 0
+                  ? `If you have received physical equipment, ask IT Administration to issue it to ${user?.email || 'your account'}.`
+                  : 'Try selecting All Device Types to view your assigned hardware.'}
               </p>
             </div>
           ) : (
             <div style={{ display: 'flex', flexDirection: 'column', gap: '0.9rem' }}>
-              {myAssets.map((asset) => {
+              {filteredMyAssets.map((asset) => {
                 const isGood = asset.workingCondition === 'Good' || asset.workingCondition === 'New' || !asset.workingCondition;
                 const isAcked = Boolean(asset.receiptAcknowledged);
                 const isDesktop = (asset.deviceType || '').toLowerCase().includes('desktop');

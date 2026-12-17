@@ -1,7 +1,7 @@
-# AssetFlow - MERN Stack Asset Management System
+# AssetFlow - PERN Stack Asset Management System
 
-A full-stack Asset Management application built with the **MERN** stack:
-- **M**ongoDB (Mongoose ODM)
+A full-stack Asset Management application built with the **PERN** stack:
+- **P**ostgreSQL (Prisma ORM)
 - **E**xpress.js (REST API backend)
 - **R**eact.js (Vite + Modern UI + Lucide Icons)
 - **N**ode.js (Server runtime)
@@ -21,10 +21,11 @@ npm run install:all
 Verify or edit `server/.env`:
 ```env
 PORT=5001
-MONGO_URI=mongodb://127.0.0.1:27017/asset_mgmt
+DATABASE_URL="postgresql://postgres:postgres@localhost:5432/asset_mgmt?schema=public"
 NODE_ENV=development
+JWT_SECRET=change-this-to-a-strong-32-char-secret-key
 ```
-> **Tip**: You can use a local MongoDB instance or paste your MongoDB Atlas connection string.
+> **Tip**: You can use a local PostgreSQL instance (see `server/scripts/ensure_postgres.js`) or point `DATABASE_URL` to your PostgreSQL server.
 
 ### 3. Run Development Server
 Start both Express backend and React frontend concurrently:
@@ -45,17 +46,19 @@ asset-mgmt/
 ├── package.json              # Orchestrates scripts across client and server
 ├── .gitignore
 ├── README.md
-├── server/                   # Backend Express & MongoDB
+├── server/                   # Backend Express & PostgreSQL (Prisma)
 │   ├── package.json
 │   ├── .env.example
 │   ├── .env
 │   ├── server.js             # Express app entry
+│   ├── prisma/
+│   │   └── schema.prisma     # PostgreSQL schema
 │   ├── config/
-│   │   └── db.js             # MongoDB connection logic
-│   ├── models/
-│   │   └── Asset.js          # Mongoose schema
-│   ├── controllers/
-│   │   └── assetController.js# CRUD logic & KPI metrics
+│   │   └── db.js             # Prisma / PostgreSQL connection logic
+│   ├── lib/
+│   │   └── prismaModel.js    # Prisma model wrapper
+│   ├── models/               # Domain models (Asset, User, Employee, etc.)
+│   ├── controllers/          # Domain & system controllers
 │   └── routes/
 │       └── assetRoutes.js    # REST endpoints
 └── client/                   # Frontend React & Vite
@@ -76,7 +79,7 @@ asset-mgmt/
 
 | Method | Endpoint | Description |
 |---|---|---|
-| `GET` | `/api/health` | Service and MongoDB health status |
+| `GET` | `/api/health` | Service and PostgreSQL health status |
 | `GET` | `/api/assets/stats/summary` | Summary KPI metrics (Totals, Status counts, Valuation) |
 | `GET` | `/api/assets` | List assets (supports `?search=`, `?category=`, `?status=`) |
 | `POST` | `/api/assets` | Create a new asset |

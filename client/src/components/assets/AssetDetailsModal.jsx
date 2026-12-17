@@ -33,6 +33,7 @@ import {
   EyeOff,
   Barcode,
   Paperclip,
+  RefreshCw,
 } from 'lucide-react';
 import { STATUS_COLORS } from './AssetTable';
 import { useToast } from '../common/Toast';
@@ -51,7 +52,9 @@ import JsBarcode from 'jsbarcode';
 
 export default function AssetDetailsModal({
   asset,
+  assets = [],
   onClose,
+  onSelectAsset,
   initialTab = 'overview',
   employees = [],
   onInspectUser,
@@ -59,6 +62,7 @@ export default function AssetDetailsModal({
   onTransfer,
   onReturn,
   onMaintenanceReturn,
+  onReplace,
   onEdit,
   onMaintenance,
   onRetire,
@@ -81,21 +85,52 @@ export default function AssetDetailsModal({
     setCurrentAsset(asset);
   }, [asset]);
 
+  const pairedParentId = currentAsset?.specifications?.pairedWithAssetId || '';
+  const pairedParentNo = currentAsset?.specifications?.pairedWithAssetNo || '';
+  const pairedParent = (pairedParentId || pairedParentNo)
+    ? (assets || []).find(
+        (a) =>
+          (pairedParentId && (a._id === pairedParentId || a.id === pairedParentId)) ||
+          (pairedParentNo && a.assetNo && a.assetNo.toUpperCase() === pairedParentNo.toUpperCase())
+      ) || null
+    : null;
+
+  const isParentWorkstation =
+    ['computing', 'servers'].includes((currentAsset?.category || '').toLowerCase()) ||
+    ['laptop', 'desktop', 'all in one', 'workstation', 'mini', 'server', 'eto machine'].some((t) =>
+      (currentAsset?.deviceType || '').toLowerCase().includes(t)
+    );
+
+  const associatedPeripherals = isParentWorkstation
+    ? (assets || []).filter((a) => {
+        if (a._id === currentAsset?._id) return false;
+        if (['Retired', 'Disposed'].includes(a.status)) return false;
+        const pId = a.specifications?.pairedWithAssetId;
+        const pNo = a.specifications?.pairedWithAssetNo;
+        return (
+          (pId && (pId === currentAsset?._id || pId === currentAsset?.id)) ||
+          (pNo && currentAsset?.assetNo && pNo.toUpperCase() === currentAsset.assetNo.toUpperCase())
+        );
+      })
+    : [];
+
   const handleInspectCustodian = () => {
-    if (!asset?.userName || asset.userName === 'Unassigned') return;
+    const target = currentAsset || asset;
+    if (!target?.userName || target.userName === 'Unassigned') return;
     const emp = (employees || []).find(
       (e) =>
-        (asset.empCode && e.employeeId && e.employeeId.toLowerCase() === asset.empCode.toLowerCase()) ||
-        (asset.mailId && e.email && e.email.toLowerCase() === asset.mailId.toLowerCase()) ||
-        (e.name && e.name.toLowerCase() === asset.userName.toLowerCase())
+        (target.assignedEmployeeId && (e._id === target.assignedEmployeeId || e.id === target.assignedEmployeeId)) ||
+        (target.empCode && e.employeeId && e.employeeId.toLowerCase() === target.empCode.toLowerCase()) ||
+        (target.mailId && e.email && e.email.toLowerCase() === target.mailId.toLowerCase()) ||
+        (e.name && e.name.toLowerCase() === target.userName.toLowerCase())
     ) || {
-      name: asset.userName,
-      employeeId: asset.empCode || '',
-      email: asset.mailId || '',
-      department: asset.department || 'General',
-      location: asset.plant || 'Vitromed',
-      phone: asset.officialNumber || '',
-      status: asset.userStatus || 'Active',
+      name: target.userName,
+      employeeId: target.empCode || '',
+      email: target.mailId || '',
+      department: target.department || 'General',
+      location: target.plant || 'Vitromed',
+      phone: target.officialNumber || '',
+      status: target.userStatus || 'Active',
     };
     if (onInspectUser) {
       onInspectUser(emp);
@@ -269,6 +304,82 @@ export default function AssetDetailsModal({
 
   const st = STATUS_COLORS[asset.status] || STATUS_COLORS.Available;
 
+  const formatCurrencyINR = (val) => {
+    if (val === undefined || val === null || val === '' || Number.isNaN(Number(val))) return 'N/A';
+    return `₹${Number(val).toLocaleString('en-IN')}`;
+  };
+
+  const formatDateValue = (val) => {
+    if (!val || val === 'N/A') return 'N/A';
+    const d = new Date(val);
+    if (Number.isNaN(d.getTime())) return String(val);
+    return d.toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' });
+  };
+
+  const formatSpecLabel = (key) => {
+    const labelMap = {
+      printTechnology: 'Print Technology',
+      printType: 'Print Mode',
+      printSpeed: 'Print Speed',
+      printHead: 'Print Head / Imaging Unit',
+      tonerCartridge: 'Cartridge / Toner',
+      tonerCartridgeModel: 'Cartridge / Toner',
+      drumFuserUnit: 'Drum / Fuser / Rollers',
+      printerAccessories: 'Printer Parts & Accessories',
+      printerIp: 'Printer IP / Port',
+      printerModel: 'Printer Model',
+      labelPrinter: 'Label Printer',
+      scannerModel: 'Scanner Model',
+      duplexSupport: 'Duplex Support',
+      upsCapacity: 'UPS Capacity (VA)',
+      batteryConfig: 'Battery Configuration',
+      backupRuntime: 'Backup Runtime',
+      screenSize: 'Screen Size',
+      resolution: 'Display Resolution',
+      panelType: 'Panel Type',
+      connectivity: 'Connectivity',
+      dpi: 'DPI / Sensitivity',
+      switchType: 'Switch Type',
+      layout: 'Layout',
+      driverSize: 'Driver / Audio',
+      micType: 'Microphone',
+      portCount: 'Port Count',
+      portConfig: 'Port & Uplink Config',
+      networkRole: 'Network Role',
+      firmwareVersion: 'Firmware Version',
+      rackLocation: 'Rack Location',
+      uPosition: 'Rack U-Position',
+      serverCpu: 'Server CPU',
+      serverRam: 'ECC RAM',
+      serverRaid: 'RAID Array',
+      managementIp: 'Management IP',
+      wattageRating: 'Wattage Rating',
+      authModes: 'Auth Modes',
+    };
+    if (labelMap[key]) return labelMap[key];
+    return String(key)
+      .replace(/([a-z])([A-Z])/g, '$1 $2')
+      .replace(/[_-]+/g, ' ')
+      .replace(/\b\w/g, (c) => c.toUpperCase());
+  };
+
+  const extraPrintSpecs = Object.entries(currentAsset?.specifications || {}).filter(([k, v]) => {
+    if (!v || v === 'N/A' || typeof v === 'object') return false;
+    if (['pairedWithAssetId', 'pairedWithAssetNo'].includes(k)) return false;
+    return String(v).trim().length > 0;
+  });
+
+  const getPrintStatusTone = (status) => {
+    const s = (status || '').toLowerCase();
+    if (s === 'assigned' || s === 'active') return { bg: '#dcfce7', color: '#15803d', border: '#86efac' };
+    if (s === 'available') return { bg: '#e0f2fe', color: '#0369a1', border: '#7dd3fc' };
+    if (s.includes('maintenance') || s.includes('repair')) return { bg: '#fef3c7', color: '#b45309', border: '#fcd34d' };
+    if (s === 'retired' || s === 'disposed') return { bg: '#f1f5f9', color: '#475569', border: '#cbd5e1' };
+    return { bg: '#fee2e2', color: '#b91c1c', border: '#fca5a5' };
+  };
+
+  const printStatusTone = getPrintStatusTone(currentAsset?.status);
+
   const handlePrint = async () => {
     // If bill annexure is included and is a PDF that hasn't finished rasterizing, wait for rasterization
     if (includeBillInPrint && currentAsset?.invoiceImage?.startsWith('data:application/pdf') && !pdfPreviewImage) {
@@ -416,17 +527,19 @@ export default function AssetDetailsModal({
             color: #0f172a !important;
             margin: 0 !important;
             padding: 0 !important;
+            overflow: visible !important;
           }
 
-          .print-page {
+          .official-print-document .print-page {
             width: 100% !important;
+            max-width: 100% !important;
+            min-height: auto !important;
+            margin: 0 !important;
+            padding: 0 !important;
+            box-shadow: none !important;
+            border-radius: 0 !important;
             box-sizing: border-box !important;
             background: #ffffff !important;
-          }
-
-          .print-page-1 {
-            page-break-inside: avoid !important;
-            break-inside: avoid !important;
           }
 
           .print-page-bill {
@@ -435,396 +548,6 @@ export default function AssetDetailsModal({
             page-break-inside: avoid !important;
             break-inside: avoid !important;
             display: block !important;
-            width: 100% !important;
-            margin: 0 !important;
-            padding: 0 !important;
-            box-sizing: border-box !important;
-          }
-
-          /* Executive Brand Header */
-          .doc-header {
-            display: flex !important;
-            justify-content: space-between !important;
-            align-items: center !important;
-            border-bottom: 2.5px solid #0284c7 !important;
-            padding-bottom: 6px !important;
-            margin-bottom: 7px !important;
-          }
-
-          .doc-brand-block {
-            display: flex !important;
-            align-items: center !important;
-            gap: 12px !important;
-          }
-
-          .doc-logo {
-            height: 38px !important;
-            width: auto !important;
-            object-fit: contain !important;
-          }
-
-          .doc-org-name {
-            font-size: 14pt !important;
-            font-weight: 800 !important;
-            letter-spacing: 0.04em !important;
-            color: #0f172a !important;
-            line-height: 1.15 !important;
-          }
-
-          .doc-dept-name {
-            font-size: 7.2pt !important;
-            font-weight: 700 !important;
-            color: #0284c7 !important;
-            letter-spacing: 0.05em !important;
-            text-transform: uppercase !important;
-            margin-top: 1px !important;
-          }
-
-          .doc-title {
-            font-size: 8.8pt !important;
-            font-weight: 700 !important;
-            color: #334155 !important;
-            letter-spacing: 0.02em !important;
-            margin-top: 1px !important;
-            text-transform: uppercase !important;
-          }
-
-          .doc-meta-card {
-            border: 1px solid #cbd5e1 !important;
-            border-radius: 5px !important;
-            background: #f8fafc !important;
-            padding: 4px 10px !important;
-            font-size: 7.2pt !important;
-            display: flex !important;
-            flex-direction: column !important;
-            gap: 2px !important;
-            min-width: 175px !important;
-          }
-
-          .doc-meta-row {
-            display: flex !important;
-            justify-content: space-between !important;
-            gap: 10px !important;
-          }
-
-          .meta-lbl {
-            font-weight: 700 !important;
-            color: #64748b !important;
-          }
-
-          .meta-val {
-            font-weight: 700 !important;
-            color: #0f172a !important;
-          }
-
-          .status-pill {
-            padding: 0 5px !important;
-            border-radius: 3px !important;
-            background: #e0f2fe !important;
-            color: #0369a1 !important;
-            font-weight: 800 !important;
-          }
-
-          /* Executive Hero Overview Bar */
-          .doc-hero-bar {
-            display: flex !important;
-            justify-content: space-between !important;
-            background: #f8fafc !important;
-            border: 1px solid #cbd5e1 !important;
-            border-left: 4.5px solid #0284c7 !important;
-            border-radius: 5px !important;
-            padding: 5px 12px !important;
-            margin-bottom: 7px !important;
-          }
-
-          .hero-stat {
-            display: flex !important;
-            flex-direction: column !important;
-          }
-
-          .hero-lbl {
-            font-size: 6.2pt !important;
-            font-weight: 700 !important;
-            color: #64748b !important;
-            letter-spacing: 0.04em !important;
-            text-transform: uppercase !important;
-          }
-
-          .hero-val {
-            font-size: 8.2pt !important;
-            font-weight: 700 !important;
-            color: #0f172a !important;
-          }
-
-          .hero-val-lg {
-            font-size: 10.5pt !important;
-            font-weight: 800 !important;
-            color: #0284c7 !important;
-            font-family: Consolas, "Courier New", monospace !important;
-          }
-
-          .hero-val-mono {
-            font-size: 8.2pt !important;
-            font-weight: 700 !important;
-            color: #0f172a !important;
-            font-family: Consolas, "Courier New", monospace !important;
-          }
-
-          /* Perfectly Balanced 3-Row Section Grid */
-          .doc-section-row {
-            display: grid !important;
-            grid-template-columns: 1fr 1fr !important;
-            gap: 7px !important;
-            margin-bottom: 7px !important;
-          }
-
-          /* Clean Modern Section Card */
-          .doc-card {
-            border: 1px solid #cbd5e1 !important;
-            border-radius: 5px !important;
-            background: #ffffff !important;
-            overflow: hidden !important;
-            display: flex !important;
-            flex-direction: column !important;
-            break-inside: avoid !important;
-            page-break-inside: avoid !important;
-          }
-
-          .doc-card-header {
-            background: #f1f5f9 !important;
-            border-bottom: 1px solid #cbd5e1 !important;
-            padding: 3.5px 8px !important;
-            font-size: 7.6pt !important;
-            font-weight: 800 !important;
-            color: #0f172a !important;
-            text-transform: uppercase !important;
-            letter-spacing: 0.03em !important;
-            display: flex !important;
-            align-items: center !important;
-            gap: 5px !important;
-          }
-
-          .card-dot {
-            width: 5px !important;
-            height: 5px !important;
-            border-radius: 50% !important;
-            background: #0284c7 !important;
-            display: inline-block !important;
-          }
-
-          .doc-card-body {
-            padding: 4px 8px !important;
-            display: flex !important;
-            flex-direction: column !important;
-            gap: 2.5px !important;
-            flex: 1 !important;
-          }
-
-          .kv-row {
-            display: flex !important;
-            border-bottom: 1px solid #f1f5f9 !important;
-            padding: 2.5px 0 !important;
-            gap: 8px !important;
-          }
-
-          .kv-row:last-child {
-            border-bottom: none !important;
-          }
-
-          .kv-item {
-            flex: 1 !important;
-            display: flex !important;
-            flex-direction: column !important;
-            min-width: 0 !important;
-          }
-
-          .kv-item.full-width {
-            flex: 100% !important;
-          }
-
-          .kv-lbl {
-            font-size: 6.4pt !important;
-            font-weight: 700 !important;
-            color: #64748b !important;
-            text-transform: uppercase !important;
-            letter-spacing: 0.02em !important;
-            line-height: 1 !important;
-            margin-bottom: 1px !important;
-          }
-
-          .kv-val {
-            font-size: 8.2pt !important;
-            color: #0f172a !important;
-            line-height: 1.25 !important;
-            word-break: break-word !important;
-          }
-
-          .font-bold {
-            font-weight: 700 !important;
-          }
-
-          .font-mono {
-            font-family: Consolas, "Courier New", monospace !important;
-          }
-
-          /* Signatures Block */
-          .doc-sign-block {
-            display: flex !important;
-            justify-content: space-between !important;
-            gap: 10px !important;
-            margin-top: 8px !important;
-            margin-bottom: 5px !important;
-            break-inside: avoid !important;
-            page-break-inside: avoid !important;
-          }
-
-          .sign-box {
-            flex: 1 !important;
-            border: 1px solid #cbd5e1 !important;
-            border-radius: 5px !important;
-            padding: 5px 8px !important;
-            background: #f8fafc !important;
-            text-align: center !important;
-          }
-
-          .sign-title {
-            font-size: 6.8pt !important;
-            font-weight: 800 !important;
-            color: #475569 !important;
-            text-transform: uppercase !important;
-            letter-spacing: 0.03em !important;
-          }
-
-          .sign-spacer {
-            height: 24px !important;
-          }
-
-          .sign-line {
-            border-top: 1px solid #94a3b8 !important;
-            margin-bottom: 3px !important;
-          }
-
-          .sign-role {
-            font-size: 7.4pt !important;
-            font-weight: 700 !important;
-            color: #0f172a !important;
-          }
-
-          .sign-date {
-            font-size: 6.5pt !important;
-            color: #64748b !important;
-            margin-top: 1px !important;
-          }
-
-          /* Legal Notice & Footer */
-          .doc-disclaimer {
-            font-size: 6.4pt !important;
-            color: #64748b !important;
-            text-align: center !important;
-            border-top: 1px dashed #cbd5e1 !important;
-            padding-top: 3px !important;
-            margin-top: 4px !important;
-            line-height: 1.3 !important;
-          }
-
-          .doc-footer {
-            display: flex !important;
-            justify-content: space-between !important;
-            font-size: 6.5pt !important;
-            color: #64748b !important;
-            border-top: 1px solid #cbd5e1 !important;
-            padding-top: 3px !important;
-            margin-top: 3px !important;
-          }
-
-          /* Full size bill on Page 2 */
-          .bill-meta-ribbon {
-            display: flex !important;
-            justify-content: space-between !important;
-            background: #f8fafc !important;
-            border: 1px solid #cbd5e1 !important;
-            border-radius: 4px !important;
-            padding: 3px 8px !important;
-            font-size: 7pt !important;
-            margin-bottom: 5px !important;
-          }
-
-          .bill-fullsize-container {
-            display: block !important;
-            width: 100% !important;
-            text-align: center !important;
-            border: 1px solid #cbd5e1 !important;
-            border-radius: 5px !important;
-            padding: 3mm !important;
-            margin: 2mm 0 !important;
-            background: #ffffff !important;
-            box-sizing: border-box !important;
-          }
-
-          .bill-fullsize-image {
-            max-width: 100% !important;
-            max-height: 205mm !important;
-            width: auto !important;
-            height: auto !important;
-            object-fit: contain !important;
-            display: block !important;
-            margin: 0 auto !important;
-            border-radius: 3px !important;
-          }
-
-          .bill-caption {
-            font-size: 7pt !important;
-            color: #64748b !important;
-            margin-top: 4px !important;
-            text-align: center !important;
-            font-weight: 600 !important;
-          }
-
-          .bill-voucher-fallback {
-            padding: 16px 20px !important;
-            text-align: left !important;
-            border: 1.5px solid #0284c7 !important;
-            border-radius: 6px !important;
-            background: #f8fafc !important;
-            margin: 12px auto !important;
-            max-width: 95% !important;
-            box-sizing: border-box !important;
-          }
-
-          .bill-voucher-badge {
-            font-size: 7.5pt !important;
-            font-weight: 800 !important;
-            color: #0284c7 !important;
-            letter-spacing: 0.05em !important;
-            margin-bottom: 4px !important;
-          }
-
-          .bill-voucher-title {
-            font-size: 12pt !important;
-            font-weight: 800 !important;
-            color: #0f172a !important;
-            margin-bottom: 10px !important;
-          }
-
-          .bill-voucher-grid {
-            display: grid !important;
-            grid-template-columns: 1fr 1fr !important;
-            gap: 6px 14px !important;
-            font-size: 8pt !important;
-            color: #334155 !important;
-            margin-bottom: 10px !important;
-          }
-
-          .bill-voucher-grid span {
-            color: #64748b !important;
-            font-weight: 600 !important;
-          }
-
-          .bill-voucher-note {
-            font-size: 7pt !important;
-            color: #64748b !important;
-            border-top: 1px dashed #cbd5e1 !important;
-            padding-top: 6px !important;
           }
 
           * {
@@ -836,8 +559,575 @@ export default function AssetDetailsModal({
 
         @media screen {
           .official-print-document {
-            display: none !important;
+            display: none;
           }
+
+          .official-print-document.is-screen-preview {
+            display: block;
+            flex: 1;
+            overflow-y: auto;
+            background: #cbd5e1;
+            padding: 1.5rem 1.25rem;
+          }
+
+          .official-print-document.is-screen-preview .print-page {
+            max-width: 210mm;
+            margin: 0 auto 1.25rem;
+            padding: 9mm 11mm;
+            background: #ffffff;
+            color: #0f172a;
+            box-shadow: 0 14px 36px rgba(15, 23, 42, 0.25);
+            border-radius: 4px;
+            box-sizing: border-box;
+          }
+        }
+
+        /* Executive Dossier Shared Document Typography & Layout (Print + Preview) */
+        .official-print-document {
+          font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+          color: #0f172a;
+        }
+
+        .official-print-document .doc-top-ribbon {
+          height: 4px;
+          width: 100%;
+          background: linear-gradient(90deg, #0f172a 0%, #0369a1 65%, #0284c7 100%);
+          border-radius: 2px;
+          margin-bottom: 7px;
+        }
+
+        .official-print-document .doc-header {
+          display: flex;
+          justify-content: space-between;
+          align-items: center;
+          border-bottom: 2px solid #0f172a;
+          padding-bottom: 7px;
+          margin-bottom: 8px;
+          gap: 12px;
+        }
+
+        .official-print-document .doc-brand-block {
+          display: flex;
+          align-items: center;
+          gap: 12px;
+        }
+
+        .official-print-document .doc-logo {
+          height: 40px;
+          width: auto;
+          object-fit: contain;
+        }
+
+        .official-print-document .doc-org-name {
+          font-size: 13.5pt;
+          font-weight: 900;
+          letter-spacing: 0.04em;
+          color: #0f172a;
+          line-height: 1.1;
+        }
+
+        .official-print-document .doc-dept-name {
+          font-size: 6.8pt;
+          font-weight: 700;
+          color: #0284c7;
+          letter-spacing: 0.06em;
+          text-transform: uppercase;
+          margin-top: 2px;
+        }
+
+        .official-print-document .doc-title-row {
+          display: flex;
+          align-items: center;
+          gap: 6px;
+          margin-top: 2px;
+          flex-wrap: wrap;
+        }
+
+        .official-print-document .doc-title {
+          font-size: 8.5pt;
+          font-weight: 800;
+          color: #1e293b;
+          letter-spacing: 0.02em;
+          text-transform: uppercase;
+        }
+
+        .official-print-document .doc-class-badge {
+          font-size: 6pt;
+          font-weight: 800;
+          color: #0369a1;
+          background: #e0f2fe;
+          border: 1px solid #bae6fd;
+          padding: 1px 5px;
+          border-radius: 3px;
+          letter-spacing: 0.04em;
+          text-transform: uppercase;
+        }
+
+        .official-print-document .doc-meta-card {
+          border: 1px solid #cbd5e1;
+          border-top: 2.5px solid #0284c7;
+          border-radius: 4px;
+          background: #f8fafc;
+          padding: 4px 9px;
+          font-size: 6.9pt;
+          display: flex;
+          flex-direction: column;
+          gap: 2px;
+          min-width: 185px;
+        }
+
+        .official-print-document .doc-meta-row {
+          display: flex;
+          justify-content: space-between;
+          align-items: center;
+          gap: 10px;
+        }
+
+        .official-print-document .meta-lbl {
+          font-weight: 700;
+          color: #64748b;
+          font-size: 6.4pt;
+        }
+
+        .official-print-document .meta-val {
+          font-weight: 700;
+          color: #0f172a;
+        }
+
+        .official-print-document .status-pill {
+          padding: 0 5px;
+          border-radius: 3px;
+          font-weight: 800;
+          font-size: 6.6pt;
+        }
+
+        /* Executive Dark Navy Hero Summary Strip */
+        .official-print-document .doc-hero-bar {
+          display: grid;
+          grid-template-columns: 1.05fr 1.15fr 1.35fr 1.15fr 1.3fr;
+          gap: 8px;
+          background: linear-gradient(135deg, #0f172a 0%, #1e293b 100%);
+          border-left: 4px solid #38bdf8;
+          border-radius: 5px;
+          padding: 7px 11px;
+          margin-bottom: 8px;
+          color: #ffffff;
+        }
+
+        .official-print-document .hero-stat {
+          display: flex;
+          flex-direction: column;
+          min-width: 0;
+          border-right: 1px solid rgba(148, 163, 184, 0.22);
+          padding-right: 8px;
+        }
+
+        .official-print-document .hero-stat:last-child {
+          border-right: none;
+          padding-right: 0;
+        }
+
+        .official-print-document .hero-lbl {
+          font-size: 5.8pt;
+          font-weight: 700;
+          color: #94a3b8;
+          letter-spacing: 0.05em;
+          text-transform: uppercase;
+          margin-bottom: 1px;
+        }
+
+        .official-print-document .hero-val {
+          font-size: 7.8pt;
+          font-weight: 700;
+          color: #f8fafc;
+          word-break: break-word;
+        }
+
+        .official-print-document .hero-sub {
+          font-size: 6.4pt;
+          color: #cbd5e1;
+          margin-top: 1px;
+        }
+
+        .official-print-document .hero-val-lg {
+          font-size: 10pt;
+          font-weight: 800;
+          color: #38bdf8;
+          font-family: Consolas, "Courier New", monospace;
+        }
+
+        .official-print-document .hero-val-mono {
+          font-size: 7.7pt;
+          font-weight: 700;
+          color: #f8fafc;
+          font-family: Consolas, "Courier New", monospace;
+          word-break: break-word;
+        }
+
+        /* Linked Parent Workstation Strip */
+        .official-print-document .doc-linked-banner {
+          display: flex;
+          justify-content: space-between;
+          align-items: center;
+          gap: 10px;
+          background: #f0f9ff;
+          border: 1px solid #bae6fd;
+          border-left: 3.5px solid #0284c7;
+          border-radius: 4px;
+          padding: 4px 9px;
+          margin-bottom: 7px;
+          font-size: 7.2pt;
+          color: #0f172a;
+        }
+
+        .official-print-document .doc-section-row {
+          display: grid;
+          grid-template-columns: 1fr 1fr;
+          gap: 7px;
+          margin-bottom: 7px;
+        }
+
+        .official-print-document .doc-section-full {
+          margin-bottom: 7px;
+        }
+
+        .official-print-document .doc-card {
+          border: 1px solid #cbd5e1;
+          border-radius: 5px;
+          background: #ffffff;
+          overflow: hidden;
+          display: flex;
+          flex-direction: column;
+          break-inside: avoid;
+          page-break-inside: avoid;
+        }
+
+        .official-print-document .doc-card-header {
+          background: #f1f5f9;
+          border-bottom: 1px solid #cbd5e1;
+          padding: 3.5px 8px;
+          font-size: 7.2pt;
+          font-weight: 800;
+          color: #0f172a;
+          text-transform: uppercase;
+          letter-spacing: 0.03em;
+          display: flex;
+          align-items: center;
+          justify-content: space-between;
+          gap: 5px;
+        }
+
+        .official-print-document .doc-card-title {
+          display: flex;
+          align-items: center;
+          gap: 5px;
+        }
+
+        .official-print-document .card-dot {
+          width: 5px;
+          height: 5px;
+          border-radius: 50%;
+          background: #0284c7;
+          display: inline-block;
+        }
+
+        .official-print-document .doc-card-badge {
+          font-size: 6pt;
+          font-weight: 700;
+          color: #475569;
+          background: #e2e8f0;
+          padding: 0 5px;
+          border-radius: 3px;
+        }
+
+        .official-print-document .doc-card-body {
+          padding: 4px 8px;
+          display: flex;
+          flex-direction: column;
+          gap: 2px;
+          flex: 1;
+        }
+
+        .official-print-document .kv-row {
+          display: flex;
+          border-bottom: 1px solid #f1f5f9;
+          padding: 2px 0;
+          gap: 8px;
+        }
+
+        .official-print-document .kv-row:last-child {
+          border-bottom: none;
+        }
+
+        .official-print-document .kv-item {
+          flex: 1;
+          display: flex;
+          flex-direction: column;
+          min-width: 0;
+        }
+
+        .official-print-document .kv-item.full-width {
+          flex: 100%;
+        }
+
+        .official-print-document .kv-lbl {
+          font-size: 6pt;
+          font-weight: 700;
+          color: #64748b;
+          text-transform: uppercase;
+          letter-spacing: 0.02em;
+          line-height: 1.05;
+          margin-bottom: 1px;
+        }
+
+        .official-print-document .kv-val {
+          font-size: 7.7pt;
+          color: #0f172a;
+          line-height: 1.25;
+          word-break: break-word;
+        }
+
+        .official-print-document .spec-pills-grid {
+          display: grid;
+          grid-template-columns: repeat(3, 1fr);
+          gap: 4px 8px;
+          padding-top: 3px;
+          margin-top: 2px;
+          border-top: 1px dashed #cbd5e1;
+        }
+
+        /* Executive Print Tables (Peripherals & Audit Trail) */
+        .official-print-document .doc-table {
+          width: 100%;
+          border-collapse: collapse;
+          font-size: 7.1pt;
+        }
+
+        .official-print-document .doc-table th {
+          background: #f8fafc;
+          color: #475569;
+          font-weight: 800;
+          text-transform: uppercase;
+          font-size: 6.2pt;
+          letter-spacing: 0.03em;
+          padding: 3.5px 6px;
+          text-align: left;
+          border-bottom: 1px solid #cbd5e1;
+        }
+
+        .official-print-document .doc-table td {
+          padding: 3.5px 6px;
+          border-bottom: 1px solid #f1f5f9;
+          color: #0f172a;
+          vertical-align: top;
+        }
+
+        .official-print-document .doc-table tr:last-child td {
+          border-bottom: none;
+        }
+
+        .official-print-document .font-bold {
+          font-weight: 700;
+        }
+
+        .official-print-document .font-mono {
+          font-family: Consolas, "Courier New", monospace;
+        }
+
+        /* Physical Verification Strip */
+        .official-print-document .doc-audit-checklist {
+          display: grid;
+          grid-template-columns: repeat(4, 1fr);
+          gap: 6px;
+          border: 1px solid #cbd5e1;
+          background: #f8fafc;
+          border-radius: 4px;
+          padding: 4.5px 8px;
+          margin-bottom: 7px;
+          font-size: 6.7pt;
+          font-weight: 700;
+          color: #334155;
+          break-inside: avoid;
+          page-break-inside: avoid;
+        }
+
+        .official-print-document .check-cell {
+          display: flex;
+          align-items: center;
+          gap: 4px;
+        }
+
+        .official-print-document .check-box {
+          display: inline-block;
+          width: 9px;
+          height: 9px;
+          border: 1.2px solid #475569;
+          border-radius: 1.5px;
+          background: #ffffff;
+          flex-shrink: 0;
+        }
+
+        /* Signatures Block */
+        .official-print-document .doc-sign-block {
+          display: flex;
+          justify-content: space-between;
+          gap: 9px;
+          margin-top: 6px;
+          margin-bottom: 5px;
+          break-inside: avoid;
+          page-break-inside: avoid;
+        }
+
+        .official-print-document .sign-box {
+          flex: 1;
+          border: 1px solid #cbd5e1;
+          border-top: 2px solid #0284c7;
+          border-radius: 4px;
+          padding: 5px 8px;
+          background: #f8fafc;
+          text-align: center;
+        }
+
+        .official-print-document .sign-title {
+          font-size: 6.4pt;
+          font-weight: 800;
+          color: #475569;
+          text-transform: uppercase;
+          letter-spacing: 0.03em;
+        }
+
+        .official-print-document .sign-spacer {
+          height: 22px;
+        }
+
+        .official-print-document .sign-line {
+          border-top: 1px solid #94a3b8;
+          margin-bottom: 3px;
+        }
+
+        .official-print-document .sign-role {
+          font-size: 7.2pt;
+          font-weight: 700;
+          color: #0f172a;
+        }
+
+        .official-print-document .sign-date {
+          font-size: 6.2pt;
+          color: #64748b;
+          margin-top: 1px;
+        }
+
+        /* Legal Notice & Footer */
+        .official-print-document .doc-disclaimer {
+          font-size: 6.2pt;
+          color: #475569;
+          text-align: center;
+          border-top: 1px dashed #cbd5e1;
+          padding-top: 3px;
+          margin-top: 4px;
+          line-height: 1.3;
+        }
+
+        .official-print-document .doc-footer {
+          display: flex;
+          justify-content: space-between;
+          font-size: 6.3pt;
+          font-weight: 600;
+          color: #64748b;
+          border-top: 1px solid #cbd5e1;
+          padding-top: 3px;
+          margin-top: 3px;
+        }
+
+        /* Full size bill on Page 2 */
+        .official-print-document .bill-meta-ribbon {
+          display: flex;
+          justify-content: space-between;
+          background: #f8fafc;
+          border: 1px solid #cbd5e1;
+          border-left: 3.5px solid #0284c7;
+          border-radius: 4px;
+          padding: 4px 9px;
+          font-size: 7pt;
+          margin-bottom: 6px;
+        }
+
+        .official-print-document .bill-fullsize-container {
+          display: block;
+          width: 100%;
+          text-align: center;
+          border: 1px solid #cbd5e1;
+          border-radius: 5px;
+          padding: 3mm;
+          margin: 2mm 0;
+          background: #ffffff;
+          box-sizing: border-box;
+        }
+
+        .official-print-document .bill-fullsize-image {
+          max-width: 100%;
+          max-height: 205mm;
+          width: auto;
+          height: auto;
+          object-fit: contain;
+          display: block;
+          margin: 0 auto;
+          border-radius: 3px;
+        }
+
+        .official-print-document .bill-caption {
+          font-size: 7pt;
+          color: #64748b;
+          margin-top: 4px;
+          text-align: center;
+          font-weight: 600;
+        }
+
+        .official-print-document .bill-voucher-fallback {
+          padding: 16px 20px;
+          text-align: left;
+          border: 1.5px solid #0284c7;
+          border-radius: 6px;
+          background: #f8fafc;
+          margin: 12px auto;
+          max-width: 95%;
+          box-sizing: border-box;
+        }
+
+        .official-print-document .bill-voucher-badge {
+          font-size: 7.5pt;
+          font-weight: 800;
+          color: #0284c7;
+          letter-spacing: 0.05em;
+          margin-bottom: 4px;
+        }
+
+        .official-print-document .bill-voucher-title {
+          font-size: 12pt;
+          font-weight: 800;
+          color: #0f172a;
+          margin-bottom: 10px;
+        }
+
+        .official-print-document .bill-voucher-grid {
+          display: grid;
+          grid-template-columns: 1fr 1fr;
+          gap: 6px 14px;
+          font-size: 8pt;
+          color: #334155;
+          margin-bottom: 10px;
+        }
+
+        .official-print-document .bill-voucher-grid span {
+          color: #64748b;
+          font-weight: 600;
+        }
+
+        .official-print-document .bill-voucher-note {
+          font-size: 7pt;
+          color: #64748b;
+          border-top: 1px dashed #cbd5e1;
+          padding-top: 6px;
         }
       `}</style>
 
@@ -996,6 +1286,31 @@ export default function AssetDetailsModal({
               </button>
             )}
 
+            {currentAsset?.status === 'Assigned' && onReplace && (
+              <button
+                type="button"
+                onClick={() => {
+                  onReplace(currentAsset);
+                  onClose();
+                }}
+                className="btn btn-outline btn-sm no-print"
+                style={{
+                  display: 'flex',
+                  alignItems: 'center',
+                  gap: '0.4rem',
+                  fontSize: '0.78rem',
+                  fontWeight: 700,
+                  color: '#0ea5e9',
+                  borderColor: 'rgba(14, 165, 233, 0.4)',
+                  backgroundColor: 'rgba(14, 165, 233, 0.08)',
+                }}
+                title="Replace this hardware unit with a spare or new unit"
+              >
+                <RefreshCw size={14} />
+                <span>Replace Unit</span>
+              </button>
+            )}
+
             <button
               type="button"
               onClick={() => setShowLabelModal(true)}
@@ -1133,6 +1448,27 @@ export default function AssetDetailsModal({
               <Layers size={13} />
               <span>Tabs View</span>
             </button>
+            <button
+              type="button"
+              onClick={() => setViewMode('print-preview')}
+              style={{
+                padding: '0.35rem 0.85rem',
+                fontSize: '0.78rem',
+                fontWeight: viewMode === 'print-preview' ? 700 : 500,
+                borderRadius: '4px',
+                border: 'none',
+                backgroundColor: viewMode === 'print-preview' ? 'var(--primary-light)' : 'transparent',
+                color: viewMode === 'print-preview' ? 'var(--primary)' : 'var(--text-muted)',
+                cursor: 'pointer',
+                transition: 'all 0.15s ease',
+                display: 'flex',
+                alignItems: 'center',
+                gap: '0.4rem',
+              }}
+            >
+              <Printer size={13} />
+              <span>Print Sheet Preview</span>
+            </button>
           </div>
 
           <div style={{ fontSize: '0.75rem', color: 'var(--text-muted)' }}>
@@ -1187,6 +1523,7 @@ export default function AssetDetailsModal({
         )}
 
         {/* Modal Scrollable Body */}
+        {viewMode !== 'print-preview' && (
         <div
           className="modal-body"
           style={{
@@ -1328,6 +1665,53 @@ export default function AssetDetailsModal({
                   </div>
                 </div>
               </div>
+
+              {/* ASSOCIATED PC / LAPTOP BANNER (FOR INDIVIDUAL PERIPHERALS, MONITORS & UPS) */}
+              {(pairedParent || pairedParentNo) && (
+                <div
+                  className="card"
+                  style={{
+                    padding: '1rem 1.25rem',
+                    border: '1px solid var(--status-assigned-border)',
+                    backgroundColor: 'var(--primary-light)',
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'space-between',
+                    flexWrap: 'wrap',
+                    gap: '0.75rem',
+                  }}
+                >
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem' }}>
+                    <Laptop size={18} color="var(--primary)" />
+                    <div>
+                      <div style={{ fontSize: '0.7rem', fontWeight: 700, color: 'var(--primary)', textTransform: 'uppercase', letterSpacing: '0.04em' }}>
+                        Associated PC / Laptop Workstation
+                      </div>
+                      <div style={{ fontSize: '0.86rem', fontWeight: 700, color: 'var(--text-primary)', marginTop: '2px' }}>
+                        <span style={{ fontFamily: 'var(--font-mono)', color: 'var(--primary)' }}>
+                          {pairedParent?.assetNo || pairedParentNo}
+                        </span>
+                        {pairedParent && (
+                          <span>
+                            {' '}• {pairedParent.deviceType} ({pairedParent.make} {pairedParent.model})
+                            {pairedParent.hostName ? ` • Host: ${pairedParent.hostName}` : ''}
+                            {pairedParent.ipAddress && pairedParent.ipAddress !== 'N/A' ? ` (${pairedParent.ipAddress})` : ''}
+                          </span>
+                        )}
+                      </div>
+                    </div>
+                  </div>
+                  {pairedParent && onSelectAsset && (
+                    <button
+                      type="button"
+                      onClick={() => onSelectAsset(pairedParent)}
+                      className="btn btn-primary btn-xs no-print"
+                    >
+                      Open Workstation
+                    </button>
+                  )}
+                </div>
+              )}
 
               {/* SECTION 2: NETWORK & ENDPOINT IDENTITY (Cols 10, 11, 12, 13, 29) */}
               {showNetworkSection && (
@@ -1639,26 +2023,112 @@ export default function AssetDetailsModal({
                         </>
                       );
                     })()
-                  ) : (asset.category === 'other' || asset.category === 'other hardware' || ['adapter', 'charger', 'converter', 'hub', 'dock', 'injector', 'projector', 'webcam', 'drive', 'storage'].some(t => (asset.deviceType || '').toLowerCase().includes(t))) ? (
+                  ) : (asset.category === 'printers' || ['printer', 'scanner', 'copier', 'barcode'].some(t => (asset.deviceType || '').toLowerCase().includes(t))) ? (
+                    <>
+                      <div>
+                        <span style={{ color: 'var(--text-faint)', fontSize: '0.72rem' }}>Print / Scan Technology:</span>
+                        <div style={{ fontWeight: 700, color: 'var(--text-primary)', marginTop: '2px' }}>
+                          {asset.specifications?.printTechnology || asset.processor || 'N/A'}
+                        </div>
+                      </div>
+                      <div>
+                        <span style={{ color: 'var(--text-faint)', fontSize: '0.72rem' }}>Print Head / Imaging Unit:</span>
+                        <div style={{ fontWeight: 700, color: '#fbbf24', marginTop: '2px' }}>
+                          {asset.specifications?.printHead || 'N/A'}
+                        </div>
+                      </div>
+                      <div>
+                        <span style={{ color: 'var(--text-faint)', fontSize: '0.72rem' }}>Toner / Cartridge / Ribbon:</span>
+                        <div style={{ fontWeight: 700, color: '#38bdf8', marginTop: '2px' }}>
+                          {asset.specifications?.tonerCartridgeModel || asset.specifications?.tonerCartridge || asset.storage || 'N/A'}
+                        </div>
+                      </div>
+                      <div>
+                        <span style={{ color: 'var(--text-faint)', fontSize: '0.72rem' }}>Drum / Fuser / Rollers:</span>
+                        <div style={{ fontWeight: 700, color: 'var(--text-primary)', marginTop: '2px' }}>
+                          {asset.specifications?.drumFuserUnit || 'N/A'}
+                        </div>
+                      </div>
+                      <div>
+                        <span style={{ color: 'var(--text-faint)', fontSize: '0.72rem' }}>Connectivity Interface:</span>
+                        <div style={{ fontWeight: 700, color: '#34d399', marginTop: '2px' }}>
+                          {asset.specifications?.connectivity || asset.osVersion || 'N/A'}
+                        </div>
+                      </div>
+                      <div>
+                        <span style={{ color: 'var(--text-faint)', fontSize: '0.72rem' }}>Connected Workstation:</span>
+                        <div style={{ fontWeight: 700, color: 'var(--text-primary)', marginTop: '2px' }}>
+                          {asset.specifications?.connectedHost || asset.hostName || 'N/A'}
+                        </div>
+                      </div>
+                      {!asset.accessories && asset.specifications?.printerAccessories && (
+                        <div style={{ gridColumn: '1 / -1' }}>
+                          <span style={{ color: 'var(--text-faint)', fontSize: '0.72rem' }}>Printer Parts & Accessories:</span>
+                          <div style={{ fontWeight: 600, color: 'var(--text-primary)', marginTop: '2px' }}>
+                            {asset.specifications.printerAccessories}
+                          </div>
+                        </div>
+                      )}
+                    </>
+                  ) : (asset.category === 'displays' || ['monitor', 'tv display', 'digital display', 'signage'].some(t => (asset.deviceType || '').toLowerCase().includes(t))) ? (
+                    <>
+                      <div>
+                        <span style={{ color: 'var(--text-faint)', fontSize: '0.72rem' }}>Screen Size & Panel:</span>
+                        <div style={{ fontWeight: 700, color: 'var(--text-primary)', marginTop: '2px' }}>
+                          {asset.specifications?.screenSize || asset.monitorDetails || asset.processor || 'N/A'}
+                        </div>
+                      </div>
+                      <div>
+                        <span style={{ color: 'var(--text-faint)', fontSize: '0.72rem' }}>Resolution & Ports:</span>
+                        <div style={{ fontWeight: 700, color: '#38bdf8', marginTop: '2px' }}>
+                          {asset.specifications?.resolution || asset.storage || 'Standard'}
+                        </div>
+                      </div>
+                      <div>
+                        <span style={{ color: 'var(--text-faint)', fontSize: '0.72rem' }}>Display Serial No:</span>
+                        <div style={{ fontWeight: 700, color: '#fbbf24', marginTop: '2px', fontFamily: 'var(--font-mono)' }}>
+                          {asset.monitorSerialNo || asset.sr || 'N/A'}
+                        </div>
+                      </div>
+                      {asset.specifications?.pairedWithAssetNo && (
+                        <div>
+                          <span style={{ color: 'var(--text-faint)', fontSize: '0.72rem' }}>Paired Workstation:</span>
+                          <div style={{ fontWeight: 700, color: '#34d399', marginTop: '2px', fontFamily: 'var(--font-mono)' }}>
+                            {asset.specifications.pairedWithAssetNo}
+                          </div>
+                        </div>
+                      )}
+                    </>
+                  ) : (asset.category === 'other' || asset.category === 'other hardware' || ['mouse', 'keyboard', 'headphone', 'headset', 'earphone', 'adapter', 'charger', 'converter', 'hub', 'dock', 'injector', 'projector', 'webcam', 'drive', 'storage'].some(t => (asset.deviceType || '').toLowerCase().includes(t))) ? (
                     <>
                       <div style={{ gridColumn: '1 / -1' }}>
                         <span style={{ color: 'var(--text-faint)', fontSize: '0.72rem' }}>Hardware Specifications & Key Features:</span>
                         <div style={{ fontWeight: 700, color: 'var(--text-primary)', marginTop: '2px' }}>
-                          {asset.processor || asset.specifications?.deviceSpecs || 'Custom Peripheral / Hardware'}
+                          {asset.processor || asset.specifications?.deviceSpecs || 'Peripheral / Hardware'}
                         </div>
                       </div>
                       <div>
                         <span style={{ color: 'var(--text-faint)', fontSize: '0.72rem' }}>Connectivity & Interfaces:</span>
                         <div style={{ fontWeight: 700, color: '#38bdf8', marginTop: '2px' }}>
-                          {asset.storage || asset.specifications?.connectivityPorts || 'Standard I/O'}
+                          {asset.specifications?.connectivity || asset.storage || asset.specifications?.connectivityPorts || 'Standard I/O'}
                         </div>
                       </div>
-                      <div>
-                        <span style={{ color: 'var(--text-faint)', fontSize: '0.72rem' }}>Included Cables & Accessories:</span>
-                        <div style={{ fontWeight: 700, color: '#34d399', marginTop: '2px' }}>
-                          {asset.accessories || 'Standard Accessories'}
+                      {asset.specifications?.pairedWithAssetNo && (
+                        <div>
+                          <span style={{ color: 'var(--text-faint)', fontSize: '0.72rem' }}>Paired Workstation:</span>
+                          <div style={{ fontWeight: 700, color: '#34d399', marginTop: '2px', fontFamily: 'var(--font-mono)' }}>
+                            {asset.specifications.pairedWithAssetNo}
+                          </div>
                         </div>
-                      </div>
+                      )}
+                      {asset.accessories && (
+                        <div>
+                          <span style={{ color: 'var(--text-faint)', fontSize: '0.72rem' }}>Included Cables & Accessories:</span>
+                          <div style={{ fontWeight: 700, color: '#34d399', marginTop: '2px' }}>
+                            {asset.accessories}
+                          </div>
+                        </div>
+                      )}
                     </>
                   ) : (
                     <>
@@ -1734,6 +2204,118 @@ export default function AssetDetailsModal({
                   )}
                 </div>
               </div>
+
+              {/* ASSOCIATED INDIVIDUAL PERIPHERALS, UPS & SCREENS (FOR PC / LAPTOP) */}
+              {isParentWorkstation && associatedPeripherals.length > 0 && (
+                <div className="card" style={{ padding: '1.25rem' }}>
+                  <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '0.85rem', flexWrap: 'wrap', gap: '0.5rem' }}>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
+                      <Layers size={16} color="var(--primary)" />
+                      <h3 style={{ fontSize: '0.92rem', fontWeight: 700, color: 'var(--text-primary)', margin: 0 }}>
+                        Associated Peripherals, UPS & Displays ({associatedPeripherals.length})
+                      </h3>
+                    </div>
+                    <span style={{ fontSize: '0.72rem', color: 'var(--text-muted)' }}>
+                      Tracked as individual replaceable assets
+                    </span>
+                  </div>
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: '0.5rem' }}>
+                    {associatedPeripherals.map((periph) => (
+                      <div
+                        key={periph._id || periph.assetNo}
+                        style={{
+                          display: 'flex',
+                          alignItems: 'center',
+                          justifyContent: 'space-between',
+                          gap: '0.75rem',
+                          flexWrap: 'wrap',
+                          padding: '0.6rem 0.85rem',
+                          borderRadius: 'var(--radius-sm)',
+                          backgroundColor: 'var(--bg-surface-raised)',
+                          border: '1px solid var(--border-default)',
+                        }}
+                      >
+                        <div style={{ display: 'flex', alignItems: 'center', gap: '0.65rem', minWidth: 0, flex: '1 1 260px' }}>
+                          <button
+                            type="button"
+                            onClick={() => onSelectAsset && onSelectAsset(periph)}
+                            style={{
+                              background: 'none',
+                              border: 'none',
+                              padding: 0,
+                              cursor: onSelectAsset ? 'pointer' : 'default',
+                              fontFamily: 'var(--font-mono)',
+                              fontWeight: 700,
+                              fontSize: '0.78rem',
+                              color: 'var(--primary)',
+                            }}
+                            title="Open individual asset details"
+                          >
+                            {periph.assetNo}
+                          </button>
+                          <span
+                            className="badge"
+                            style={{
+                              fontSize: '0.68rem',
+                              fontWeight: 700,
+                              backgroundColor: 'var(--primary-light)',
+                              color: 'var(--primary)',
+                              border: '1px solid var(--status-assigned-border)',
+                            }}
+                          >
+                            {periph.deviceType}
+                          </span>
+                          <span style={{ fontSize: '0.8rem', fontWeight: 600, color: 'var(--text-primary)' }}>
+                            {periph.make} {periph.model}
+                          </span>
+                          {(periph.specifications?.connectivity || periph.specifications?.screenSize) && (
+                            <span style={{ fontSize: '0.72rem', color: 'var(--text-muted)' }}>
+                              • {periph.specifications?.connectivity || periph.specifications?.screenSize}
+                            </span>
+                          )}
+                        </div>
+                        <div style={{ display: 'flex', alignItems: 'center', gap: '0.45rem' }}>
+                          <span
+                            className="badge"
+                            style={{
+                              fontSize: '0.68rem',
+                              fontWeight: 700,
+                              backgroundColor: periph.status === 'Assigned' ? 'var(--status-assigned-bg)' : 'var(--status-available-bg)',
+                              color: periph.status === 'Assigned' ? 'var(--status-assigned-text)' : 'var(--status-available-text)',
+                            }}
+                          >
+                            {periph.status}
+                          </span>
+                          {onSelectAsset && (
+                            <button
+                              type="button"
+                              onClick={() => onSelectAsset(periph)}
+                              className="btn btn-outline btn-xs no-print"
+                            >
+                              View
+                            </button>
+                          )}
+                          {periph.status === 'Assigned' && onReplace && (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                onReplace(periph);
+                                onClose();
+                              }}
+                              className="btn btn-outline btn-xs no-print"
+                              style={{ color: '#0ea5e9', borderColor: 'rgba(14, 165, 233, 0.4)' }}
+                              title="Replace this unit"
+                            >
+                              <RefreshCw size={12} />
+                              <span>Replace</span>
+                            </button>
+                          )}
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
 
               {/* SECTION 4: OPERATING SYSTEM & SOFTWARE LICENSES - ONLY SHOWN IF APPLICABLE */}
               {showSoftware && (
@@ -2497,6 +3079,7 @@ export default function AssetDetailsModal({
             </div>
           )}
         </div>
+        )}
 
         {/* Modal Footer with Actions */}
         <div
@@ -2640,20 +3223,24 @@ export default function AssetDetailsModal({
         </div>
 
         {/* ============================================================== */}
-        {/* OFFICIAL CORPORATE IT ASSET PRINT DOCUMENT (PRINT-ONLY)        */}
-        {/* Modern Executive Corporate Styling — Clean, Balanced, Proportional */}
+        {/* OFFICIAL CORPORATE IT ASSET PRINT DOCUMENT (PRINT + PREVIEW)   */}
+        {/* Executive Corporate Dossier — Detailed, Auditable, Impressive  */}
         {/* ============================================================== */}
-        <div className="official-print-document">
-          {/* --- PAGE 1: IT ASSET SPECIFICATION & ALLOCATION RECORD --- */}
+        <div className={`official-print-document ${viewMode === 'print-preview' ? 'is-screen-preview' : ''}`}>
+          {/* --- PAGE 1: IT ASSET SPECIFICATION, GOVERNANCE & ALLOCATION RECORD --- */}
           <div className="print-page print-page-1">
+            <div className="doc-top-ribbon" />
             {/* Corporate Brand Header with Actual Vitromed Logo */}
             <div className="doc-header">
               <div className="doc-brand-block">
                 <img src={logo} alt="Vitromed Logo" className="doc-logo" />
                 <div>
                   <div className="doc-org-name">VITROMED HEALTHCARE</div>
-                  <div className="doc-dept-name">INFORMATION TECHNOLOGY DIVISION • ASSET OPERATIONS</div>
-                  <div className="doc-title">IT Asset Specification & Verification Record</div>
+                  <div className="doc-dept-name">INFORMATION TECHNOLOGY & INFRASTRUCTURE GOVERNANCE DIVISION</div>
+                  <div className="doc-title-row">
+                    <span className="doc-title">IT Asset Specification, Custody & Verification Dossier</span>
+                    <span className="doc-class-badge">Controlled Record • ISO / ITAM</span>
+                  </div>
                 </div>
               </div>
               <div className="doc-meta-card">
@@ -2662,272 +3249,396 @@ export default function AssetDetailsModal({
                   <span className="meta-val font-mono">VTR/IT/{currentAsset.assetNo || currentAsset.sn || '001'}</span>
                 </div>
                 <div className="doc-meta-row">
-                  <span className="meta-lbl">PRINT DATE:</span>
-                  <span className="meta-val">{new Date().toLocaleDateString('en-GB')}</span>
+                  <span className="meta-lbl">PRINTED ON:</span>
+                  <span className="meta-val">{new Date().toLocaleDateString('en-GB')} • {new Date().toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' })}</span>
                 </div>
                 <div className="doc-meta-row">
-                  <span className="meta-lbl">FACILITY:</span>
-                  <span className="meta-val">{currentAsset.plant || 'Vitromed'}</span>
+                  <span className="meta-lbl">FACILITY / CAT:</span>
+                  <span className="meta-val">{currentAsset.plant || 'Vitromed'} • {currentAsset.category || currentAsset.deviceType || 'IT'}</span>
                 </div>
                 <div className="doc-meta-row">
-                  <span className="meta-lbl">STATUS:</span>
-                  <span className="meta-val status-pill">{currentAsset.status || 'Active'}</span>
+                  <span className="meta-lbl">ASSET STATUS:</span>
+                  <span
+                    className="meta-val status-pill"
+                    style={{
+                      backgroundColor: printStatusTone.bg,
+                      color: printStatusTone.color,
+                      border: `1px solid ${printStatusTone.border}`,
+                    }}
+                  >
+                    {currentAsset.status || 'Active'}
+                  </span>
                 </div>
                 <div className="doc-meta-row" style={{ marginTop: '3px', justifyContent: 'center' }}>
-                  <svg ref={docBarcodeRef} style={{ maxHeight: '22px', maxWidth: '140px', display: 'block' }}></svg>
+                  <svg ref={docBarcodeRef} style={{ maxHeight: '22px', maxWidth: '150px', display: 'block' }}></svg>
                 </div>
               </div>
             </div>
 
-            {/* Executive Hero Overview Strip */}
+            {/* Dark Navy Executive Hero Overview Strip */}
             <div className="doc-hero-bar">
               <div className="hero-stat">
-                <span className="hero-lbl">ASSET TAG</span>
+                <span className="hero-lbl">ASSET TAG ID</span>
                 <span className="hero-val-lg">#{currentAsset.assetNo || 'N/A'}</span>
+                <span className="hero-sub">Cond: {currentAsset.workingCondition || currentAsset.condition || 'Good'}</span>
               </div>
               <div className="hero-stat">
                 <span className="hero-lbl">HARDWARE SERIAL NO.</span>
                 <span className="hero-val-mono">{currentAsset.sr || 'N/A'}</span>
+                <span className="hero-sub">PO: {currentAsset.poNumber || currentAsset.po || 'N/A'}</span>
               </div>
               <div className="hero-stat">
                 <span className="hero-lbl">SYSTEM MAKE & MODEL</span>
                 <span className="hero-val">{formatMakeModel(currentAsset.make, currentAsset.model)}</span>
+                <span className="hero-sub">{currentAsset.deviceType || 'Hardware Asset'}</span>
               </div>
               <div className="hero-stat">
                 <span className="hero-lbl">CURRENT CUSTODIAN</span>
                 <span className="hero-val">{currentAsset.userName || 'Unassigned'}</span>
+                <span className="hero-sub">{currentAsset.empCode ? `ID: ${currentAsset.empCode}` : (currentAsset.department || 'Central Stock')}</span>
               </div>
               <div className="hero-stat">
                 {showNetworkSection ? (
                   <>
-                    <span className="hero-lbl">HOSTNAME & IP ADDRESS</span>
-                    <span className="hero-val-mono">{currentAsset.hostName || 'N/A'} • {currentAsset.ipAddress || 'N/A'}</span>
+                    <span className="hero-lbl">ENDPOINT / IP IDENTITY</span>
+                    <span className="hero-val-mono">{currentAsset.hostName || 'N/A'}</span>
+                    <span className="hero-sub">{currentAsset.ipAddress || 'IP N/A'}</span>
                   </>
                 ) : (
                   <>
-                    <span className="hero-lbl">EQUIPMENT TYPE & SERIAL</span>
-                    <span className="hero-val-mono">{currentAsset.deviceType || 'Hardware Asset'} • {currentAsset.sr || 'N/A'}</span>
+                    <span className="hero-lbl">{pairedParent ? 'PAIRED WORKSTATION' : 'PLANT & LOCATION'}</span>
+                    <span className="hero-val-mono">{pairedParent ? `#${pairedParent.assetNo}` : (currentAsset.plant || 'Vitromed')}</span>
+                    <span className="hero-sub">{pairedParent ? `${pairedParent.userName || pairedParent.hostName || pairedParent.deviceType}` : (currentAsset.department || 'General')}</span>
                   </>
                 )}
               </div>
             </div>
 
-            {/* Symmetrical Rows */}
-            {/* ROW 1: CUSTODIAN & ALLOCATION (Left) + NETWORK & SECURITY / ASSET IDENTITY (Right) */}
+            {/* Paired Parent Workstation Association Strip (for Peripherals) */}
+            {(pairedParent || pairedParentNo) && (
+              <div className="doc-linked-banner">
+                <div>
+                  <strong>ASSOCIATED PARENT WORKSTATION:</strong>{' '}
+                  <span className="font-mono font-bold">#{pairedParent?.assetNo || pairedParentNo}</span>
+                  {pairedParent && (
+                    <span>
+                      {' '}• {pairedParent.deviceType} ({formatMakeModel(pairedParent.make, pairedParent.model)})
+                      {pairedParent.hostName ? ` • Host: ${pairedParent.hostName}` : ''}
+                      {pairedParent.ipAddress && pairedParent.ipAddress !== 'N/A' ? ` (${pairedParent.ipAddress})` : ''}
+                    </span>
+                  )}
+                </div>
+                {pairedParent?.userName && (
+                  <span>Custodian: <strong>{pairedParent.userName}</strong></span>
+                )}
+              </div>
+            )}
+
+            {/* ROW 1: CUSTODIAN & LOCATION (Left) + NETWORK & SECURITY / MASTER IDENTITY (Right) */}
             <div className="doc-section-row">
-              {/* 1. Custodian & Allocation Details */}
+              {/* 1. Custodian, Organization & Location Details */}
               <div className="doc-card">
                 <div className="doc-card-header">
-                  <span className="card-dot"></span>
-                  <span>1. Custodian & Allocation Details</span>
+                  <span className="doc-card-title"><span className="card-dot"></span><span>1. Custodian, Organization & Location</span></span>
+                  <span className="doc-card-badge">{currentAsset.userStatus || 'Active'}</span>
                 </div>
                 <div className="doc-card-body">
                   <div className="kv-row">
-                    <div className="kv-item"><span className="kv-lbl">Assigned User:</span><span className="kv-val font-bold">{currentAsset.userName || 'Unassigned'}</span></div>
-                    <div className="kv-item"><span className="kv-lbl">User Status:</span><span className="kv-val font-bold" style={{ color: currentAsset.userStatus?.toLowerCase() === 'active' ? '#059669' : '#dc2626' }}>{currentAsset.userStatus || 'Active'}</span></div>
+                    <div className="kv-item"><span className="kv-lbl">Assigned Custodian</span><span className="kv-val font-bold">{currentAsset.userName || 'Unassigned'}</span></div>
+                    <div className="kv-item"><span className="kv-lbl">Emp. Code / SAP ID</span><span className="kv-val font-mono font-bold">{currentAsset.empCode || 'N/A'}{currentAsset.sapId ? ` / ${currentAsset.sapId}` : ''}</span></div>
                   </div>
                   <div className="kv-row">
-                    <div className="kv-item"><span className="kv-lbl">Emp. Code:</span><span className="kv-val font-mono font-bold">{currentAsset.empCode || 'N/A'}</span></div>
-                    <div className="kv-item"><span className="kv-lbl">Department:</span><span className="kv-val font-bold">{currentAsset.department || 'N/A'}</span></div>
+                    <div className="kv-item"><span className="kv-lbl">Department</span><span className="kv-val font-bold">{currentAsset.department || 'N/A'}</span></div>
+                    <div className="kv-item"><span className="kv-lbl">Plant / Location</span><span className="kv-val font-bold">{currentAsset.plant || 'Vitromed'}{currentAsset.subLocation ? ` (${currentAsset.subLocation})` : ''}</span></div>
                   </div>
                   <div className="kv-row">
-                    <div className="kv-item"><span className="kv-lbl">Official Email:</span><span className="kv-val">{currentAsset.mailId || 'N/A'}</span></div>
-                    <div className="kv-item"><span className="kv-lbl">Official Phone:</span><span className="kv-val font-mono">{currentAsset.officialNumber || 'N/A'}</span></div>
+                    <div className="kv-item"><span className="kv-lbl">Official Email</span><span className="kv-val">{currentAsset.mailId || 'N/A'}</span></div>
+                    <div className="kv-item"><span className="kv-lbl">Official Phone</span><span className="kv-val font-mono">{currentAsset.officialNumber || 'N/A'}</span></div>
                   </div>
                 </div>
               </div>
 
-              {/* 2. Network & Endpoint Configuration / Asset Identity */}
+              {/* 2. Network & Endpoint Configuration / Facility Identity */}
               {showNetworkSection ? (
                 <div className="doc-card">
                   <div className="doc-card-header">
-                    <span className="card-dot"></span>
-                    <span>2. Network & Endpoint Security</span>
+                    <span className="doc-card-title"><span className="card-dot"></span><span>2. Network & Endpoint Security</span></span>
+                    <span className="doc-card-badge">{currentAsset.pcGroup || 'Network'}</span>
                   </div>
                   <div className="doc-card-body">
                     <div className="kv-row">
-                      <div className="kv-item"><span className="kv-lbl">Host-Name:</span><span className="kv-val font-bold font-mono">{currentAsset.hostName || 'N/A'}</span></div>
-                      <div className="kv-item"><span className="kv-lbl">IP Address:</span><span className="kv-val font-bold font-mono">{currentAsset.ipAddress || 'N/A'}</span></div>
+                      <div className="kv-item"><span className="kv-lbl">Host-Name</span><span className="kv-val font-bold font-mono">{currentAsset.hostName || 'N/A'}</span></div>
+                      <div className="kv-item"><span className="kv-lbl">IPv4 Address</span><span className="kv-val font-bold font-mono">{currentAsset.ipAddress || 'N/A'}</span></div>
                     </div>
                     <div className="kv-row">
-                      <div className="kv-item"><span className="kv-lbl">PC Group:</span><span className="kv-val">{currentAsset.pcGroup || (isNetwork ? 'Workgroup' : 'N/A')}</span></div>
-                      <div className="kv-item"><span className="kv-lbl">MAC Address:</span><span className="kv-val font-mono">{currentAsset.macAddress || 'N/A'}</span></div>
+                      <div className="kv-item"><span className="kv-lbl">MAC / Mgmt IP</span><span className="kv-val font-mono">{currentAsset.macAddress || currentAsset.managementIp || 'N/A'}</span></div>
+                      <div className="kv-item"><span className="kv-lbl">PC Group / Domain</span><span className="kv-val">{currentAsset.pcGroup || (isNetwork ? 'Workgroup' : 'N/A')}</span></div>
                     </div>
                     <div className="kv-row">
-                      <div className="kv-item"><span className="kv-lbl">Antivirus Suite:</span><span className="kv-val font-bold">{currentAsset.antivirus || 'N/A'}</span></div>
-                      <div className="kv-item"><span className="kv-lbl">eScan Policy:</span><span className="kv-val">{currentAsset.escanPolicy || 'N/A'}</span></div>
+                      <div className="kv-item"><span className="kv-lbl">Antivirus Suite</span><span className="kv-val font-bold">{currentAsset.antivirus || 'N/A'}</span></div>
+                      <div className="kv-item"><span className="kv-lbl">eScan Policy</span><span className="kv-val">{currentAsset.escanPolicy || 'N/A'}</span></div>
                     </div>
                   </div>
                 </div>
               ) : (
                 <div className="doc-card">
                   <div className="doc-card-header">
-                    <span className="card-dot"></span>
-                    <span>2. Facility & Master Identity</span>
+                    <span className="doc-card-title"><span className="card-dot"></span><span>2. Master Identity & Deployment</span></span>
+                    <span className="doc-card-badge">{currentAsset.category || 'Hardware'}</span>
                   </div>
                   <div className="doc-card-body">
                     <div className="kv-row">
-                      <div className="kv-item"><span className="kv-lbl">Plant Facility:</span><span className="kv-val font-bold">{currentAsset.plant || 'Vitromed'}</span></div>
-                      <div className="kv-item"><span className="kv-lbl">Asset Tag:</span><span className="kv-val font-bold font-mono">#{currentAsset.assetNo || 'N/A'}</span></div>
+                      <div className="kv-item"><span className="kv-lbl">Plant Facility</span><span className="kv-val font-bold">{currentAsset.plant || 'Vitromed'}</span></div>
+                      <div className="kv-item"><span className="kv-lbl">Asset Tag</span><span className="kv-val font-bold font-mono">#{currentAsset.assetNo || 'N/A'}</span></div>
                     </div>
                     <div className="kv-row">
-                      <div className="kv-item"><span className="kv-lbl">Hardware Serial:</span><span className="kv-val font-mono font-bold">{currentAsset.sr || 'N/A'}</span></div>
-                      <div className="kv-item"><span className="kv-lbl">Working Condition:</span><span className="kv-val font-bold" style={{ color: '#059669' }}>{currentAsset.workingCondition || 'Good'}</span></div>
+                      <div className="kv-item"><span className="kv-lbl">Hardware Serial</span><span className="kv-val font-mono font-bold">{currentAsset.sr || 'N/A'}</span></div>
+                      <div className="kv-item"><span className="kv-lbl">Physical Condition</span><span className="kv-val font-bold" style={{ color: '#059669' }}>{currentAsset.workingCondition || currentAsset.condition || 'Good'}</span></div>
                     </div>
                     <div className="kv-row">
-                      <div className="kv-item full-width"><span className="kv-lbl">Vendor / Partner:</span><span className="kv-val">{currentAsset.vendorName || 'N/A'}</span></div>
+                      <div className="kv-item"><span className="kv-lbl">Building / Floor</span><span className="kv-val">{[currentAsset.building, currentAsset.floor, currentAsset.cabin].filter(Boolean).join(' • ') || currentAsset.subLocation || 'Standard Workspace'}</span></div>
+                      <div className="kv-item"><span className="kv-lbl">Authorized Vendor</span><span className="kv-val">{currentAsset.vendorName || 'N/A'}</span></div>
                     </div>
                   </div>
                 </div>
               )}
             </div>
 
-            {/* ROW 2: HARDWARE SPECIFICATIONS (Left) + OPERATING SYSTEM & SOFTWARE / PROCUREMENT (Right) */}
+            {/* ROW 2: HARDWARE SPECIFICATIONS + OS / PROCUREMENT */}
             <div className="doc-section-row">
-              {/* 3. Hardware Specifications & Peripherals */}
+              {/* 3. Hardware Specifications & Technical Configuration */}
               <div className="doc-card">
                 <div className="doc-card-header">
-                  <span className="card-dot"></span>
-                  <span>3. Hardware Specifications & Peripherals</span>
+                  <span className="doc-card-title"><span className="card-dot"></span><span>3. Hardware & Technical Specifications</span></span>
+                  <span className="doc-card-badge">{currentAsset.deviceType || 'Hardware'}</span>
                 </div>
                 <div className="doc-card-body">
                   <div className="kv-row">
-                    <div className="kv-item"><span className="kv-lbl">System Type:</span><span className="kv-val font-bold">{currentAsset.deviceType || 'Hardware Asset'}</span></div>
-                    <div className="kv-item"><span className="kv-lbl">Brand / Make:</span><span className="kv-val font-bold">{currentAsset.make || 'N/A'}</span></div>
-                  </div>
-                  <div className="kv-row">
-                    <div className="kv-item"><span className="kv-lbl">Model No:</span><span className="kv-val">{currentAsset.model || 'N/A'}</span></div>
-                    <div className="kv-item"><span className="kv-lbl">Hardware Serial:</span><span className="kv-val font-mono font-bold">{currentAsset.sr || 'N/A'}</span></div>
+                    <div className="kv-item"><span className="kv-lbl">System Type</span><span className="kv-val font-bold">{currentAsset.deviceType || 'Hardware Asset'}</span></div>
+                    <div className="kv-item"><span className="kv-lbl">Brand & Model</span><span className="kv-val font-bold">{formatMakeModel(currentAsset.make, currentAsset.model)}</span></div>
                   </div>
                   {isComputing ? (
                     <>
                       <div className="kv-row">
-                        <div className="kv-item full-width"><span className="kv-lbl">Processor / Specs:</span><span className="kv-val">{currentAsset.processor || 'N/A'}</span></div>
+                        <div className="kv-item full-width"><span className="kv-lbl">Processor / CPU Architecture</span><span className="kv-val font-bold">{currentAsset.processor || currentAsset.specifications?.serverCpu || 'N/A'}</span></div>
                       </div>
                       <div className="kv-row">
-                        <div className="kv-item"><span className="kv-lbl">RAM / Memory:</span><span className="kv-val font-bold">{currentAsset.ramSize || 'N/A'}</span></div>
-                        <div className="kv-item"><span className="kv-lbl">Storage / Specs:</span><span className="kv-val">{currentAsset.storage || 'N/A'}</span></div>
+                        <div className="kv-item"><span className="kv-lbl">RAM / Memory</span><span className="kv-val font-bold">{currentAsset.ramSize || currentAsset.specifications?.serverRam || 'N/A'}</span></div>
+                        <div className="kv-item"><span className="kv-lbl">Storage / RAID</span><span className="kv-val">{currentAsset.storage || currentAsset.specifications?.serverRaid || 'N/A'}</span></div>
                       </div>
                       <div className="kv-row">
-                        <div className="kv-item"><span className="kv-lbl">Display:</span><span className="kv-val">{currentAsset.monitorDetails || 'N/A'}</span></div>
-                        <div className="kv-item"><span className="kv-lbl">Display S/N:</span><span className="kv-val font-mono">{currentAsset.monitorSerialNo || 'N/A'}</span></div>
+                        <div className="kv-item"><span className="kv-lbl">Primary Display</span><span className="kv-val">{currentAsset.monitorDetails || 'N/A'}</span></div>
+                        <div className="kv-item"><span className="kv-lbl">Display S/N</span><span className="kv-val font-mono">{currentAsset.monitorSerialNo || 'N/A'}</span></div>
                       </div>
                       <div className="kv-row">
-                        <div className="kv-item"><span className="kv-lbl">Data Backup:</span><span className="kv-val font-bold">{currentAsset.dataBackup || 'N/A'}</span></div>
-                        <div className="kv-item"><span className="kv-lbl">Accessories:</span><span className="kv-val">{currentAsset.accessories || 'N/A'}</span></div>
+                        <div className="kv-item"><span className="kv-lbl">Data Backup Policy</span><span className="kv-val font-bold">{currentAsset.dataBackup || 'N/A'}</span></div>
+                        <div className="kv-item"><span className="kv-lbl">Accessories</span><span className="kv-val">{currentAsset.accessories || 'N/A'}</span></div>
                       </div>
                     </>
                   ) : (
                     <>
                       <div className="kv-row">
-                        <div className="kv-item full-width"><span className="kv-lbl">Hardware Parameters:</span><span className="kv-val font-bold">{currentAsset.processor || 'N/A'}</span></div>
+                        <div className="kv-item full-width"><span className="kv-lbl">Primary Specs / Rating</span><span className="kv-val font-bold">{currentAsset.processor || 'Standard Specification'}</span></div>
                       </div>
                       <div className="kv-row">
-                        <div className="kv-item full-width"><span className="kv-lbl">Configuration / Specs:</span><span className="kv-val">{currentAsset.storage || 'N/A'}</span></div>
-                      </div>
-                      <div className="kv-row">
-                        <div className="kv-item full-width"><span className="kv-lbl">Accessories:</span><span className="kv-val">{currentAsset.accessories || 'N/A'}</span></div>
+                        <div className="kv-item"><span className="kv-lbl">Configuration / Port</span><span className="kv-val">{currentAsset.storage || 'N/A'}</span></div>
+                        <div className="kv-item"><span className="kv-lbl">Accessories</span><span className="kv-val">{currentAsset.accessories || 'N/A'}</span></div>
                       </div>
                     </>
+                  )}
+                  {extraPrintSpecs.length > 0 && (
+                    <div className="spec-pills-grid">
+                      {extraPrintSpecs.slice(0, 9).map(([k, v]) => (
+                        <div key={k} className="kv-item">
+                          <span className="kv-lbl">{formatSpecLabel(k)}</span>
+                          <span className="kv-val font-bold">{String(v)}</span>
+                        </div>
+                      ))}
+                    </div>
                   )}
                 </div>
               </div>
 
-              {/* 4. Operating System & Software Licensing OR Procurement & Inward (if non-computing) */}
+              {/* 4. Operating System & Software Licensing OR Procurement & Warranty (if non-computing) */}
               {showSoftware ? (
                 <div className="doc-card">
                   <div className="doc-card-header">
-                    <span className="card-dot"></span>
-                    <span>4. Operating System & Software Licenses</span>
+                    <span className="doc-card-title"><span className="card-dot"></span><span>4. Operating System & Software Licenses</span></span>
+                    <span className="doc-card-badge">{currentAsset.windowsType || 'Licensed'}</span>
                   </div>
                   <div className="doc-card-body">
                     <div className="kv-row">
-                      <div className="kv-item"><span className="kv-lbl">Windows OS:</span><span className="kv-val font-bold">{currentAsset.osVersion || 'N/A'}</span></div>
-                      <div className="kv-item"><span className="kv-lbl">License Type:</span><span className="kv-val">{currentAsset.windowsType || 'N/A'}</span></div>
+                      <div className="kv-item"><span className="kv-lbl">Windows OS Edition</span><span className="kv-val font-bold">{currentAsset.osVersion || 'N/A'}</span></div>
+                      <div className="kv-item"><span className="kv-lbl">License Channel</span><span className="kv-val">{currentAsset.windowsType || 'N/A'}</span></div>
                     </div>
                     <div className="kv-row">
-                      <div className="kv-item full-width"><span className="kv-lbl">Windows Key:</span><span className="kv-val font-mono font-bold">{currentAsset.windowsKey || 'N/A'}</span></div>
+                      <div className="kv-item full-width"><span className="kv-lbl">OS Product Key</span><span className="kv-val font-mono font-bold">{currentAsset.windowsKey || 'N/A'}</span></div>
                     </div>
                     <div className="kv-row">
-                      <div className="kv-item"><span className="kv-lbl">Office Suite:</span><span className="kv-val font-bold">{currentAsset.officeSoftware || 'N/A'}</span></div>
-                      <div className="kv-item"><span className="kv-lbl">Custodian SAP ID:</span><span className="kv-val font-mono">{currentAsset.sapId || 'N/A'}</span></div>
+                      <div className="kv-item"><span className="kv-lbl">Office Productivity Suite</span><span className="kv-val font-bold">{currentAsset.officeSoftware || 'N/A'}</span></div>
+                      <div className="kv-item"><span className="kv-lbl">Mail Client</span><span className="kv-val">{currentAsset.mailSoftware || 'N/A'}</span></div>
                     </div>
                     <div className="kv-row">
-                      <div className="kv-item full-width"><span className="kv-lbl">Office Key:</span><span className="kv-val font-mono font-bold">{currentAsset.officeKey || 'N/A'}</span></div>
+                      <div className="kv-item full-width"><span className="kv-lbl">Office License Key</span><span className="kv-val font-mono font-bold">{currentAsset.officeKey || 'N/A'}</span></div>
                     </div>
                     <div className="kv-row">
-                      <div className="kv-item"><span className="kv-lbl">Mail Client:</span><span className="kv-val">{currentAsset.mailSoftware || 'N/A'}</span></div>
-                      <div className="kv-item"><span className="kv-lbl">Other Software:</span><span className="kv-val">{currentAsset.otherSoftware || 'N/A'}</span></div>
-                    </div>
-                    <div className="kv-row">
-                      <div className="kv-item"><span className="kv-lbl">Working Condition:</span><span className="kv-val font-bold" style={{ color: '#059669' }}>{currentAsset.workingCondition || 'Good'}</span></div>
-                      <div className="kv-item"><span className="kv-lbl">Vendor / Partner:</span><span className="kv-val">{currentAsset.vendorName || 'N/A'}</span></div>
+                      <div className="kv-item"><span className="kv-lbl">ERP / Other Software</span><span className="kv-val">{currentAsset.otherSoftware || 'N/A'}</span></div>
+                      <div className="kv-item"><span className="kv-lbl">Working Condition</span><span className="kv-val font-bold" style={{ color: '#059669' }}>{currentAsset.workingCondition || 'Good'}</span></div>
                     </div>
                   </div>
                 </div>
               ) : (
                 <div className="doc-card">
                   <div className="doc-card-header">
-                    <span className="card-dot"></span>
-                    <span>4. Procurement, Warranty & Inward</span>
+                    <span className="doc-card-title"><span className="card-dot"></span><span>4. Procurement, Financial & Warranty</span></span>
+                    <span className="doc-card-badge">{currentAsset.vendorName ? 'Verified' : 'Registry'}</span>
                   </div>
                   <div className="doc-card-body">
                     <div className="kv-row">
-                      <div className="kv-item"><span className="kv-lbl">Bill Date / Ref:</span><span className="kv-val font-bold">{currentAsset.billCopyDate || currentAsset.billNo || 'N/A'}</span></div>
-                      <div className="kv-item"><span className="kv-lbl">Warranty Details:</span><span className="kv-val font-bold">{currentAsset.warrantyDetails || 'N/A'}</span></div>
+                      <div className="kv-item"><span className="kv-lbl">Vendor / Partner</span><span className="kv-val font-bold">{currentAsset.vendorName || 'N/A'}</span></div>
+                      <div className="kv-item"><span className="kv-lbl">PO / Invoice No.</span><span className="kv-val font-mono">{currentAsset.poNumber || currentAsset.po || 'N/A'} / {currentAsset.invoiceNumber || currentAsset.billNo || 'N/A'}</span></div>
                     </div>
                     <div className="kv-row">
-                      <div className="kv-item"><span className="kv-lbl">Working Condition:</span><span className="kv-val font-bold" style={{ color: '#059669' }}>{currentAsset.workingCondition || 'Good'}</span></div>
-                      <div className="kv-item"><span className="kv-lbl">Vendor / Source:</span><span className="kv-val">{currentAsset.vendorName || 'N/A'}</span></div>
+                      <div className="kv-item"><span className="kv-lbl">Purchase / Bill Date</span><span className="kv-val font-bold">{formatDateValue(currentAsset.purchaseDate || currentAsset.billCopyDate)}</span></div>
+                      <div className="kv-item"><span className="kv-lbl">Purchase Value</span><span className="kv-val font-mono font-bold">{formatCurrencyINR(currentAsset.purchasePrice)}</span></div>
                     </div>
                     <div className="kv-row">
-                      <div className="kv-item full-width"><span className="kv-lbl">IT Remarks:</span><span className="kv-val">{currentAsset.remarks || 'No remarks recorded.'}</span></div>
+                      <div className="kv-item"><span className="kv-lbl">Warranty Expiry</span><span className="kv-val font-bold">{formatDateValue(currentAsset.warrantyExpiry)}</span></div>
+                      <div className="kv-item"><span className="kv-lbl">Warranty Coverage</span><span className="kv-val">{currentAsset.warrantyDetails || 'N/A'}</span></div>
+                    </div>
+                    <div className="kv-row">
+                      <div className="kv-item full-width"><span className="kv-lbl">IT Governance Remarks</span><span className="kv-val">{currentAsset.remarks || 'No remarks recorded.'}</span></div>
                     </div>
                   </div>
                 </div>
               )}
             </div>
 
-            {/* ROW 3: LOCAL MACHINE CREDENTIALS (Left) + PROCUREMENT & INWARD (Right) - ONLY FOR COMPUTING / CREDENTIAL ASSETS */}
-            {showCredentials && (
-              <div className="doc-section-row">
-                {/* 5. System Login & Credentials */}
-                <div className="doc-card">
-                  <div className="doc-card-header">
-                    <span className="card-dot"></span>
-                    <span>5. Local Machine Access & Credentials</span>
-                  </div>
-                  <div className="doc-card-body">
-                    <div className="kv-row">
-                      <div className="kv-item"><span className="kv-lbl">Login User:</span><span className="kv-val font-mono font-bold">{currentAsset.loginUserName || 'N/A'}</span></div>
-                      <div className="kv-item"><span className="kv-lbl">Login Password:</span><span className="kv-val font-mono font-bold">{currentAsset.loginPassword || 'N/A'}</span></div>
-                    </div>
-                    <div className="kv-row">
-                      <div className="kv-item full-width"><span className="kv-lbl">VNC Remote Password:</span><span className="kv-val font-mono">{currentAsset.vncPassword || 'N/A'}</span></div>
-                    </div>
-                  </div>
+            {/* ASSOCIATED & PAIRED PERIPHERALS TABLE (for Workstations with attached units) */}
+            {associatedPeripherals.length > 0 && (
+              <div className="doc-card doc-section-full">
+                <div className="doc-card-header">
+                  <span className="doc-card-title"><span className="card-dot"></span><span>3A. Paired Peripherals & Workstation Bundle</span></span>
+                  <span className="doc-card-badge">{associatedPeripherals.length} Attached Asset(s)</span>
                 </div>
+                <table className="doc-table">
+                  <thead>
+                    <tr>
+                      <th>#</th>
+                      <th>Asset Tag</th>
+                      <th>Device Type</th>
+                      <th>Make & Model</th>
+                      <th>Serial Number</th>
+                      <th>Status</th>
+                      <th>Specifications</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {associatedPeripherals.map((p, idx) => (
+                      <tr key={p._id || idx}>
+                        <td className="font-bold">{idx + 1}</td>
+                        <td className="font-mono font-bold" style={{ color: '#0369a1' }}>#{p.assetNo || 'N/A'}</td>
+                        <td className="font-bold">{p.deviceType || 'Peripheral'}</td>
+                        <td>{formatMakeModel(p.make, p.model)}</td>
+                        <td className="font-mono">{p.sr || 'N/A'}</td>
+                        <td className="font-bold">{p.status || 'Assigned'}</td>
+                        <td>{[p.processor, p.storage, p.specifications?.screenSize, p.specifications?.upsCapacity].filter(Boolean).join(' • ') || 'Standard'}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
 
-                {/* 6. Procurement, Warranty & Inward */}
-                <div className="doc-card">
+            {/* ROW 3: LOCAL CREDENTIALS + PROCUREMENT & WARRANTY (for Computing / Software systems) */}
+            {(showCredentials || showSoftware) && (
+              <div className="doc-section-row">
+                {showCredentials && (
+                  <div className="doc-card">
+                    <div className="doc-card-header">
+                      <span className="doc-card-title"><span className="card-dot"></span><span>5. Local Access & Remote Administration</span></span>
+                      <span className="doc-card-badge">Confidential</span>
+                    </div>
+                    <div className="doc-card-body">
+                      <div className="kv-row">
+                        <div className="kv-item"><span className="kv-lbl">Local Login User</span><span className="kv-val font-mono font-bold">{currentAsset.loginUserName || 'N/A'}</span></div>
+                        <div className="kv-item"><span className="kv-lbl">Login Password</span><span className="kv-val font-mono font-bold">{currentAsset.loginPassword || 'N/A'}</span></div>
+                      </div>
+                      <div className="kv-row">
+                        <div className="kv-item full-width"><span className="kv-lbl">VNC / Remote Support Passcode</span><span className="kv-val font-mono">{currentAsset.vncPassword || 'N/A'}</span></div>
+                      </div>
+                    </div>
+                  </div>
+                )}
+
+                <div className="doc-card" style={!showCredentials ? { gridColumn: '1 / -1' } : undefined}>
                   <div className="doc-card-header">
-                    <span className="card-dot"></span>
-                    <span>6. Procurement, Warranty & Inward</span>
+                    <span className="doc-card-title"><span className="card-dot"></span><span>{showCredentials ? '6.' : '5.'} Procurement, Financial & OEM Warranty</span></span>
+                    <span className="doc-card-badge">{currentAsset.invoiceImage ? 'Bill On File' : 'Master Data'}</span>
                   </div>
                   <div className="doc-card-body">
                     <div className="kv-row">
-                      <div className="kv-item"><span className="kv-lbl">Bill Date / Ref:</span><span className="kv-val font-bold">{currentAsset.billCopyDate || currentAsset.billNo || 'N/A'}</span></div>
-                      <div className="kv-item"><span className="kv-lbl">Warranty Details:</span><span className="kv-val font-bold">{currentAsset.warrantyDetails || 'N/A'}</span></div>
+                      <div className="kv-item"><span className="kv-lbl">Vendor / Source</span><span className="kv-val font-bold">{currentAsset.vendorName || 'N/A'}</span></div>
+                      <div className="kv-item"><span className="kv-lbl">Bill / PO Ref</span><span className="kv-val font-mono">{currentAsset.billCopyDate || currentAsset.billNo || currentAsset.invoiceNumber || 'N/A'}{currentAsset.poNumber ? ` (PO: ${currentAsset.poNumber})` : ''}</span></div>
                     </div>
                     <div className="kv-row">
-                      <div className="kv-item full-width"><span className="kv-lbl">IT Remarks:</span><span className="kv-val">{currentAsset.remarks || 'No remarks recorded.'}</span></div>
+                      <div className="kv-item"><span className="kv-lbl">Purchase Value</span><span className="kv-val font-mono font-bold">{formatCurrencyINR(currentAsset.purchasePrice)}</span></div>
+                      <div className="kv-item"><span className="kv-lbl">Warranty Coverage / Expiry</span><span className="kv-val font-bold">{currentAsset.warrantyDetails || formatDateValue(currentAsset.warrantyExpiry)}</span></div>
+                    </div>
+                    <div className="kv-row">
+                      <div className="kv-item full-width"><span className="kv-lbl">IT Remarks & Notes</span><span className="kv-val">{currentAsset.remarks || 'No remarks recorded.'}</span></div>
                     </div>
                   </div>
                 </div>
               </div>
             )}
 
-            {/* Official 3-Column Signatures Block */}
+            {/* LIFECYCLE & AUDIT TRAIL HISTORY */}
+            <div className="doc-card doc-section-full">
+              <div className="doc-card-header">
+                <span className="doc-card-title"><span className="card-dot"></span><span>Lifecycle & Audit Verification Log</span></span>
+                <span className="doc-card-badge">{(currentAsset.history || []).length} Recorded Event(s)</span>
+              </div>
+              <table className="doc-table">
+                <thead>
+                  <tr>
+                    <th style={{ width: '16%' }}>Date</th>
+                    <th style={{ width: '20%' }}>Lifecycle Action</th>
+                    <th style={{ width: '20%' }}>Authorized Actor</th>
+                    <th>Audit Summary & Remarks</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {(currentAsset.history && currentAsset.history.length > 0) ? (
+                    currentAsset.history.slice(0, 5).map((h, i) => (
+                      <tr key={i}>
+                        <td className="font-mono">{h.date ? new Date(h.date).toLocaleDateString('en-GB') : 'N/A'}</td>
+                        <td className="font-bold">{h.action || 'Update'}</td>
+                        <td>{h.user || 'IT System'}</td>
+                        <td>{h.details || 'Verified status recorded in ITAM registry.'}</td>
+                      </tr>
+                    ))
+                  ) : (
+                    <tr>
+                      <td className="font-mono">{formatDateValue(currentAsset.createdAt)}</td>
+                      <td className="font-bold">Registered / Verified</td>
+                      <td>IT Operations</td>
+                      <td>Baseline hardware record active in Vitromed IT Asset Registry.</td>
+                    </tr>
+                  )}
+                </tbody>
+              </table>
+            </div>
+
+            {/* Physical Verification Audit Checklist Strip */}
+            <div className="doc-audit-checklist">
+              <div className="check-cell"><span className="check-box" /><span>Asset Tag Verified</span></div>
+              <div className="check-cell"><span className="check-box" /><span>Physical Condition OK</span></div>
+              <div className="check-cell"><span className="check-box" /><span>AV & Security Compliant</span></div>
+              <div className="check-cell"><span className="check-box" /><span>Accessories Reconciled</span></div>
+            </div>
+
+            {/* Official 3-Column Executive Authorization Block */}
             <div className="doc-sign-block">
               <div className="sign-box">
                 <div className="sign-title">PREPARED & ISSUED BY</div>
@@ -2947,20 +3658,20 @@ export default function AssetDetailsModal({
                 <div className="sign-title">ACKNOWLEDGED & RECEIVED BY</div>
                 <div className="sign-spacer"></div>
                 <div className="sign-line"></div>
-                <div className="sign-role">{currentAsset.userName || 'Assigned Custodian'}</div>
+                <div className="sign-role">{currentAsset.userName || 'Assigned Custodian'}{currentAsset.empCode ? ` (${currentAsset.empCode})` : ''}</div>
                 <div className="sign-date">Sign & Date: ____________________</div>
               </div>
             </div>
 
             {/* Legal / Confidential Disclaimer Notice */}
             <div className="doc-disclaimer">
-              This document certifies the official allocation, specification, and verification of the above IT asset belonging to Vitromed Healthcare.
-              The custodian acknowledges receipt and accepts responsibility for asset care, security compliance, and physical protection.
+              CONFIDENTIAL GOVERNANCE RECORD: This dossier certifies the technical specifications, custody allocation, and audit verification of corporate IT equipment owned by Vitromed Healthcare.
+              The assigned custodian assumes responsibility for physical safeguarding, adherence to cybersecurity policies, and prompt handover upon transfer or separation.
             </div>
 
             {/* Document Footer */}
             <div className="doc-footer">
-              <span>Official Asset Property of Vitromed Healthcare • Confidential IT Asset Registry</span>
+              <span>Vitromed Healthcare • IT Asset Management System (VTR/IT/{currentAsset.assetNo || currentAsset.sn || '001'})</span>
               <span>Page 1 of {includeBillInPrint && currentAsset?.invoiceImage ? '2' : '1'}</span>
             </div>
           </div>
@@ -2968,13 +3679,17 @@ export default function AssetDetailsModal({
           {/* --- PAGE 2: OPTIONAL FULL-SIZE BILL / INVOICE COPY --- */}
           {includeBillInPrint && currentAsset?.invoiceImage && (
             <div className="print-page print-page-bill">
+              <div className="doc-top-ribbon" />
               <div className="doc-header">
                 <div className="doc-brand-block">
                   <img src={logo} alt="Vitromed Logo" className="doc-logo" />
                   <div>
                     <div className="doc-org-name">VITROMED HEALTHCARE</div>
-                    <div className="doc-dept-name">INFORMATION TECHNOLOGY DIVISION • ASSET OPERATIONS</div>
-                    <div className="doc-title">ANNEXURE: ORIGINAL PURCHASE INVOICE / BILL COPY</div>
+                    <div className="doc-dept-name">INFORMATION TECHNOLOGY & INFRASTRUCTURE GOVERNANCE DIVISION</div>
+                    <div className="doc-title-row">
+                      <span className="doc-title">ANNEXURE A: ORIGINAL PURCHASE INVOICE / BILL COPY</span>
+                      <span className="doc-class-badge">Financial Evidence</span>
+                    </div>
                   </div>
                 </div>
                 <div className="doc-meta-card">

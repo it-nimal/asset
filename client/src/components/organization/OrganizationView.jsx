@@ -45,6 +45,7 @@ export default function OrganizationView({
   const [departmentFilter, setDepartmentFilter] = useState('All');
   const [statusFilter, setStatusFilter] = useState('All');
   const [fleetFilter, setFleetFilter] = useState('All');
+  const [deviceTypeFilter, setDeviceTypeFilter] = useState('All');
   const [viewMode, setViewMode] = useState('grid');
 
   useEffect(() => {
@@ -101,10 +102,22 @@ export default function OrganizationView({
         fleetFilter === 'All' ||
         (fleetFilter === 'With Hardware' && assignedCount > 0) ||
         (fleetFilter === 'No Hardware' && assignedCount === 0);
+      const matchesDeviceType =
+        deviceTypeFilter === 'All' ||
+        empAssets.some((a) => (a.deviceType || '').trim() === deviceTypeFilter);
 
-      return matchesSearch && matchesDept && matchesStatus && matchesFleet;
+      return matchesSearch && matchesDept && matchesStatus && matchesFleet && matchesDeviceType;
     });
-  }, [employees, employeeAssetsMap, searchTerm, departmentFilter, statusFilter, fleetFilter]);
+  }, [employees, employeeAssetsMap, searchTerm, departmentFilter, statusFilter, fleetFilter, deviceTypeFilter]);
+
+  const deviceTypeOptions = useMemo(() => {
+    const set = new Set();
+    assets.forEach((a) => {
+      const dt = (a.deviceType || '').trim();
+      if (dt) set.add(dt);
+    });
+    return Array.from(set).sort();
+  }, [assets]);
 
   const totalEmployees = employees.length;
   const withHardwareCount = useMemo(
@@ -214,6 +227,21 @@ export default function OrganizationView({
                 <option value="All">All Hardware</option>
                 <option value="With Hardware">With Hardware ({withHardwareCount})</option>
                 <option value="No Hardware">No Hardware ({totalEmployees - withHardwareCount})</option>
+              </select>
+
+              <select
+                value={deviceTypeFilter}
+                onChange={(e) => setDeviceTypeFilter(e.target.value)}
+                className="form-select"
+                style={{ height: '36px', fontSize: '0.8rem' }}
+                aria-label="Filter by Device Type"
+              >
+                <option value="All">All Device Types</option>
+                {deviceTypeOptions.map((dt) => (
+                  <option key={dt} value={dt}>
+                    {dt}
+                  </option>
+                ))}
               </select>
 
               <div style={{ display: 'flex', alignItems: 'center', backgroundColor: 'var(--bg-surface-raised)', padding: '2px', borderRadius: '6px', border: '1px solid var(--border-default)' }}>

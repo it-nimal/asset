@@ -1,4 +1,4 @@
-﻿import React, { useState } from 'react';
+﻿import React, { useState, useMemo } from 'react';
 import { Plus, Building2, Edit3, X } from 'lucide-react';
 import { api } from '../../services/api';
 import { useToast } from '../common/Toast';
@@ -8,6 +8,16 @@ export default function LocationListTab({ locations = [], assets = [], onSuccess
   const [showModal, setShowModal] = useState(false);
   const [locToEdit, setLocToEdit] = useState(null);
   const [loading, setLoading] = useState(false);
+  const [deviceTypeFilter, setDeviceTypeFilter] = useState('All');
+
+  const deviceTypeOptions = useMemo(() => {
+    const set = new Set();
+    assets.forEach((a) => {
+      const dt = (a.deviceType || '').trim();
+      if (dt) set.add(dt);
+    });
+    return Array.from(set).sort();
+  }, [assets]);
   const [form, setForm] = useState({
     name: '',
     building: 'Tower A',
@@ -53,24 +63,45 @@ export default function LocationListTab({ locations = [], assets = [], onSuccess
             Manage company plant locations, facilities, and stationed equipment.
           </p>
         </div>
-        <button
-          type="button"
-          className="btn btn-primary"
-          onClick={() => {
-            setLocToEdit(null);
-            setForm({ name: '', building: 'Tower A', floor: '1st Floor', room: 'Room 101', address: '' });
-            setShowModal(true);
-          }}
-          style={{ display: 'flex', alignItems: 'center', gap: '0.45rem' }}
-        >
-          <Plus size={16} />
-          <span>Add Location</span>
-        </button>
+        <div style={{ display: 'flex', alignItems: 'center', gap: '0.65rem', flexWrap: 'wrap' }}>
+          <select
+            value={deviceTypeFilter}
+            onChange={(e) => setDeviceTypeFilter(e.target.value)}
+            className="form-select"
+            style={{ height: '36px', fontSize: '0.8rem', width: 'auto' }}
+            aria-label="Filter location devices by Device Type"
+          >
+            <option value="All">All Device Types</option>
+            {deviceTypeOptions.map((dt) => (
+              <option key={dt} value={dt}>
+                {dt}
+              </option>
+            ))}
+          </select>
+
+          <button
+            type="button"
+            className="btn btn-primary"
+            onClick={() => {
+              setLocToEdit(null);
+              setForm({ name: '', building: 'Tower A', floor: '1st Floor', room: 'Room 101', address: '' });
+              setShowModal(true);
+            }}
+            style={{ display: 'flex', alignItems: 'center', gap: '0.45rem' }}
+          >
+            <Plus size={16} />
+            <span>Add Location</span>
+          </button>
+        </div>
       </div>
 
       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(320px, 1fr))', gap: '1.25rem' }}>
         {locations.map((loc) => {
-          const locAssets = assets.filter((a) => a.plant === loc.name || a.location === loc.name);
+          const locAssets = assets.filter(
+            (a) =>
+              (a.plant === loc.name || a.location === loc.name) &&
+              (deviceTypeFilter === 'All' || (a.deviceType || '').trim() === deviceTypeFilter)
+          );
 
           return (
             <div key={loc._id || loc.name} className="card card-hoverable" style={{ padding: '1.25rem' }}>
@@ -126,7 +157,9 @@ export default function LocationListTab({ locations = [], assets = [], onSuccess
               </div>
 
               <div style={{ marginTop: '1rem', borderTop: '1px solid var(--border-subtle)', paddingTop: '0.75rem', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                <span style={{ fontSize: '0.74rem', color: 'var(--text-muted)' }}>Stationed Devices:</span>
+                <span style={{ fontSize: '0.74rem', color: 'var(--text-muted)' }}>
+                  {deviceTypeFilter === 'All' ? 'Stationed Devices:' : `${deviceTypeFilter} Devices:`}
+                </span>
                 <span className="badge badge-available">{locAssets.length} Assets</span>
               </div>
             </div>

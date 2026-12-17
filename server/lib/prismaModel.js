@@ -367,6 +367,7 @@ function translateFilter(filter, fieldMap, supportsExtraFields = false) {
         } else {
           prismaFieldOps.not = coerceFieldValue(ops.$ne, fMeta, false);
         }
+        handledSpecial = true;
       }
       if ('$gt' in ops) prismaFieldOps.gt = coerceFieldValue(ops.$gt, fMeta, false);
       if ('$gte' in ops) prismaFieldOps.gte = coerceFieldValue(ops.$gte, fMeta, false);

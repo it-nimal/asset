@@ -64,12 +64,12 @@ function ensurePostgres() {
   }
 
   console.log('[PostgreSQL] Starting local cluster (pg5434)...');
+  // Use stdio: 'ignore' so spawnSync does not hang on pipe handles inherited by the background postgres daemon.
   const startResult = spawnSync(
     PG_CTL_PATH,
     ['-D', PG_DATA_DIR, '-l', PG_LOG_FILE, 'start'],
     {
-      encoding: 'utf8',
-      stdio: ['ignore', 'pipe', 'pipe'],
+      stdio: 'ignore',
       windowsHide: true,
     }
   );
@@ -79,7 +79,11 @@ function ensurePostgres() {
     return;
   }
 
-  const details = [startResult.stderr, startResult.stdout, startResult.error?.message]
+  const details = [
+    startResult.error?.message,
+    startResult.status !== null ? `pg_ctl exited with code ${startResult.status}` : null,
+    fs.existsSync(PG_LOG_FILE) ? `Check PostgreSQL log: ${PG_LOG_FILE}` : null,
+  ]
     .filter(Boolean)
     .join('\n')
     .trim();

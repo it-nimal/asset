@@ -20,6 +20,7 @@ import {
 import { api } from '../../services/api';
 import { useAuth } from '../../context/AuthContext';
 import { useToast } from '../common/Toast';
+import LoadingSpinner from '../common/LoadingAnimation';
 import { formatDateTimeIST } from '../../utils/date';
 import PermissionOverrideModal from './PermissionOverrideModal';
 import UserActivityModal from './UserActivityModal';
@@ -545,7 +546,13 @@ export default function UserManagement() {
               </tr>
             </thead>
             <tbody>
-              {filteredUsers.length === 0 ? (
+              {loading && users.length === 0 ? (
+                <tr>
+                  <td colSpan={6}>
+                    <LoadingSpinner message="Loading user directory" padding="3rem 1rem" />
+                  </td>
+                </tr>
+              ) : filteredUsers.length === 0 ? (
                 <tr>
                   <td colSpan={6} style={{ padding: '3rem 1rem', textAlign: 'center', color: 'var(--text-muted)' }}>
                     <Users size={32} style={{ margin: '0 auto 0.75rem', opacity: 0.4 }} />

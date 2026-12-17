@@ -217,12 +217,15 @@ export default function Header({
       'assets-network': ['Hardware', 'Network Equipment'],
       'assets-printers': ['Hardware', 'Printers'],
       'assets-tablets': ['Hardware', 'Mobiles & Tablets'],
+      'assets-power': ['Hardware', 'Power & Infrastructure'],
+      'assets-peripherals': ['Hardware', 'Peripherals & Accessories'],
       'asset-add': ['Operations', 'Inward Asset'],
       'asset-assign': ['Operations', 'Asset Allocation'],
       'asset-transfer': ['Operations', 'Custody Transfer'],
       'asset-return': ['Operations', 'Return & Handover'],
       'asset-maintenance': ['Operations', 'Maintenance Tracker'],
       'asset-warranty': ['Operations', 'OEM Warranty Monitor'],
+      'asset-retired': ['Hardware', 'Deleted & Retired Systems'],
       'org-employees': ['Organization', 'Employees'],
       'org-departments': ['Organization', 'Departments'],
       'org-locations': ['Organization', 'Facilities & Plants'],
@@ -737,7 +740,7 @@ export default function Header({
             color: dbConnected ? 'var(--status-available-text)' : 'var(--status-maintenance-text)',
             border: `1px solid ${dbConnected ? 'var(--status-available-border)' : 'var(--status-maintenance-border)'}`,
           }}
-          title={dbConnected ? 'MongoDB Connected & Ready' : 'Database Offline'}
+          title={dbConnected ? 'PostgreSQL Connected & Ready' : 'Database Offline'}
         >
           <span
             style={{

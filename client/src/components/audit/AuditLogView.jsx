@@ -20,6 +20,7 @@ import {
 import { api } from '../../services/api';
 import { useAuth } from '../../context/AuthContext';
 import { useToast } from '../common/Toast';
+import LoadingSpinner from '../common/LoadingAnimation';
 import { formatDateTimeIST } from '../../utils/date';
 
 export default function AuditLogView() {
@@ -566,9 +567,8 @@ export default function AuditLogView() {
             <tbody>
               {loading ? (
                 <tr>
-                  <td colSpan={8} style={{ padding: '3rem 1rem', textAlign: 'center', color: 'var(--text-muted)' }}>
-                    <RefreshCw size={24} className="spin" style={{ margin: '0 auto 0.5rem' }} />
-                    <div>Loading audit trail entries...</div>
+                  <td colSpan={8}>
+                    <LoadingSpinner message="Loading audit trail entries" padding="3rem 1rem" />
                   </td>
                 </tr>
               ) : logs.length === 0 ? (

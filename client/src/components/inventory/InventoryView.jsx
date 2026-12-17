@@ -40,6 +40,9 @@ const CATEGORIES = [
   'Network Switch',
   'Printer',
   'Monitor',
+  'Mouse',
+  'Keyboard',
+  'Headphone',
   'Tablet',
   'Power / UPS',
   'Other',
@@ -62,6 +65,7 @@ export default function InventoryView({
   const toast = useToast();
   const [selectedStatus, setSelectedStatus] = useState('all');
   const [selectedCategory, setSelectedCategory] = useState('All');
+  const [selectedDeviceType, setSelectedDeviceType] = useState('All');
   const [selectedPlant, setSelectedPlant] = useState('All');
   const [selectedDept, setSelectedDept] = useState('All');
   const [searchTerm, setSearchTerm] = useState('');
@@ -96,6 +100,16 @@ export default function InventoryView({
     return Array.from(set).sort();
   }, [assets, locations]);
 
+  // Unique device types
+  const deviceTypeOptions = useMemo(() => {
+    const set = new Set();
+    assets.forEach((a) => {
+      const dt = (a.deviceType || '').trim();
+      if (dt) set.add(dt);
+    });
+    return Array.from(set).sort();
+  }, [assets]);
+
   // Unique departments
   const deptOptions = useMemo(() => {
     const set = new Set();
@@ -125,8 +139,13 @@ export default function InventoryView({
       // Category filter
       if (selectedCategory !== 'All') {
         const cat = asset.category || asset.deviceType || '';
+        const dt = (asset.deviceType || '').toLowerCase();
         if (selectedCategory === 'Power / UPS') {
-          if (!cat.includes('Power') && !cat.includes('UPS')) return false;
+          if (!cat.includes('Power') && !cat.includes('UPS') && !dt.includes('ups') && !dt.includes('inverter')) return false;
+        } else if (selectedCategory === 'Monitor') {
+          if (!cat.toLowerCase().includes('display') && !dt.includes('monitor') && !dt.includes('tv')) return false;
+        } else if (selectedCategory === 'Mouse' || selectedCategory === 'Keyboard' || selectedCategory === 'Headphone') {
+          if (!dt.includes(selectedCategory.toLowerCase())) return false;
         } else if (selectedCategory === 'Server') {
           const isSrv =
             cat.toLowerCase().includes('server') ||
@@ -135,9 +154,14 @@ export default function InventoryView({
             (asset.hostName || '').toLowerCase().includes('server') ||
             (asset.userName || '').toLowerCase().includes('server');
           if (!isSrv) return false;
-        } else if (!cat.toLowerCase().includes(selectedCategory.toLowerCase())) {
+        } else if (!cat.toLowerCase().includes(selectedCategory.toLowerCase()) && !dt.includes(selectedCategory.toLowerCase())) {
           return false;
         }
+      }
+
+      // Device Type filter
+      if (selectedDeviceType !== 'All' && (asset.deviceType || '').trim() !== selectedDeviceType) {
+        return false;
       }
 
       // Plant filter
@@ -181,7 +205,7 @@ export default function InventoryView({
 
       return true;
     });
-  }, [assets, selectedStatus, selectedCategory, selectedPlant, selectedDept, searchTerm]);
+  }, [assets, selectedStatus, selectedCategory, selectedDeviceType, selectedPlant, selectedDept, searchTerm]);
 
   // Pagination
   const totalPages = Math.max(1, Math.ceil(filteredAssets.length / itemsPerPage));
@@ -466,6 +490,28 @@ export default function InventoryView({
           </div>
 
           <div style={{ display: 'flex', alignItems: 'center', gap: '0.65rem', flexWrap: 'wrap' }}>
+            {/* Device Type selector */}
+            <div style={{ display: 'flex', alignItems: 'center', gap: '0.35rem' }}>
+              <span style={{ fontSize: '0.74rem', color: 'var(--text-faint)', fontWeight: 600 }}>Type:</span>
+              <select
+                value={selectedDeviceType}
+                onChange={(e) => {
+                  setSelectedDeviceType(e.target.value);
+                  setCurrentPage(1);
+                }}
+                className="input-field"
+                style={{ height: '34px', fontSize: '0.78rem', padding: '0 0.65rem' }}
+                aria-label="Filter by Device Type"
+              >
+                <option value="All">All Device Types</option>
+                {deviceTypeOptions.map((dt) => (
+                  <option key={dt} value={dt}>
+                    {dt}
+                  </option>
+                ))}
+              </select>
+            </div>
+
             {/* Plant selector */}
             <div style={{ display: 'flex', alignItems: 'center', gap: '0.35rem' }}>
               <span style={{ fontSize: '0.74rem', color: 'var(--text-faint)', fontWeight: 600 }}>Plant:</span>
@@ -508,12 +554,13 @@ export default function InventoryView({
               </select>
             </div>
 
-            {(searchTerm || selectedCategory !== 'All' || selectedPlant !== 'All' || selectedDept !== 'All' || selectedStatus !== 'all') && (
+            {(searchTerm || selectedCategory !== 'All' || selectedDeviceType !== 'All' || selectedPlant !== 'All' || selectedDept !== 'All' || selectedStatus !== 'all') && (
               <button
                 type="button"
                 onClick={() => {
                   setSearchTerm('');
                   setSelectedCategory('All');
+                  setSelectedDeviceType('All');
                   setSelectedPlant('All');
                   setSelectedDept('All');
                   setSelectedStatus('all');

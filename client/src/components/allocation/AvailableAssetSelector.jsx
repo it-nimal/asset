@@ -51,7 +51,19 @@ export default function AvailableAssetSelector({
         } else if (activeTab === 'Mobile & Handhelds') {
           if (!cat.includes('mobile') && !devType.includes('tablet') && !devType.includes('phone') && !devType.includes('keypad')) return false;
         } else if (activeTab === 'Cables & Peripherals') {
-          if (!cat.includes('cable') && !cat.includes('periph') && !devType.includes('mouse') && !devType.includes('keyboard')) return false;
+          if (
+            !cat.includes('cable') &&
+            !cat.includes('periph') &&
+            !cat.includes('other') &&
+            !devType.includes('mouse') &&
+            !devType.includes('keyboard') &&
+            !devType.includes('headphone') &&
+            !devType.includes('headset') &&
+            !devType.includes('earphone') &&
+            !devType.includes('adapter') &&
+            !devType.includes('webcam') &&
+            !devType.includes('hub')
+          ) return false;
         }
       }
 
