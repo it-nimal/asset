@@ -12,12 +12,14 @@ import {
   Send,
   Boxes,
   ArrowRightLeft,
+  QrCode,
 } from 'lucide-react';
 import { api } from '../../services/api';
 import { useToast } from '../common/Toast';
 import LoadingSpinner from '../common/LoadingAnimation';
 import { useAuth } from '../../context/AuthContext';
 import { isComputingDevice } from '../../constants/specifications';
+import InventoryQrModal from '../assets/InventoryQrModal';
 
 export default function EmployeeSelfService({ onRefresh }) {
   const { user } = useAuth();
@@ -32,6 +34,7 @@ export default function EmployeeSelfService({ onRefresh }) {
   const [issueCategory, setIssueCategory] = useState('Hardware Performance');
   const [submittingIssue, setSubmittingIssue] = useState(false);
   const [deviceTypeFilter, setDeviceTypeFilter] = useState('All');
+  const [showMyQrModal, setShowMyQrModal] = useState(false);
 
   const deviceTypeOptions = useMemo(() => {
     const set = new Set();
@@ -373,7 +376,24 @@ export default function EmployeeSelfService({ onRefresh }) {
           </p>
         </div>
 
-        <div style={{ display: 'flex', alignItems: 'center', gap: '0.45rem' }}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: '0.45rem', flexWrap: 'wrap' }}>
+          <button
+            type="button"
+            onClick={() => setShowMyQrModal(true)}
+            className="btn btn-outline btn-xs"
+            style={{
+              display: 'inline-flex',
+              alignItems: 'center',
+              gap: '0.35rem',
+              borderColor: 'rgba(2, 132, 199, 0.35)',
+              color: '#0284c7',
+              fontWeight: 600,
+            }}
+            title="Generate offline QR listing all assets assigned to you"
+          >
+            <QrCode size={13} />
+            <span>My Assets QR ({filteredMyAssets.length})</span>
+          </button>
           <span style={{ fontSize: '0.75rem', color: 'var(--text-muted)', fontWeight: 600 }}>Device Type:</span>
           <select
             value={deviceTypeFilter}
@@ -678,6 +698,19 @@ export default function EmployeeSelfService({ onRefresh }) {
           </div>
         </div>
       )}
+      <InventoryQrModal
+        isOpen={showMyQrModal}
+        onClose={() => setShowMyQrModal(false)}
+        filteredAssets={filteredMyAssets}
+        allAssets={myAssets}
+        filterSummary={`${user?.name || 'Employee'}${deviceTypeFilter !== 'All' ? ` | Type=${deviceTypeFilter}` : ''} — My Assigned Assets`}
+        initialScope="filtered"
+        portalContext={{
+          qrView: 'user',
+          empCode: user?.employeeId || user?.empCode || '',
+          empName: user?.name || '',
+        }}
+      />
     </div>
   );
 }

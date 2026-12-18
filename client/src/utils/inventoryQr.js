@@ -1,28 +1,29 @@
 import { formatDate } from './date.js';
 import { getWarrantyStatus } from './warrantyUtils.js';
+import { getEmployeeAssets } from './employeeAssets.js';
 
 /**
  * Maximum safe UTF-8 byte limits for offline QR codes.
- * Version 40 Error Correction L supports up to 2,953 bytes,
- * while ~1,350 bytes keeps QR module density crisp for phone cameras.
+ * Version 40 Error Correction L supports up to 2,953 bytes (M: 2,331 bytes),
+ * while ~750 bytes keeps QR module density crisp for fast phone camera scanning.
  */
 export const QR_DENSITY_PRESETS = {
   phone: {
     id: 'phone',
-    label: 'Phone Camera Friendly (~1.3 KB / QR)',
-    maxBytes: 1350,
+    label: 'Phone Camera Friendly (~750 B / QR)',
+    maxBytes: 750,
     errorCorrectionLevel: 'M',
   },
   balanced: {
     id: 'balanced',
-    label: 'Balanced (~1.8 KB / QR)',
-    maxBytes: 1850,
-    errorCorrectionLevel: 'L',
+    label: 'Balanced (~1.3 KB / QR)',
+    maxBytes: 1350,
+    errorCorrectionLevel: 'M',
   },
   dense: {
     id: 'dense',
-    label: 'Max Capacity (~2.5 KB / QR)',
-    maxBytes: 2500,
+    label: 'Max Capacity (~2.1 KB / QR)',
+    maxBytes: 2100,
     errorCorrectionLevel: 'L',
   },
 };
@@ -33,6 +34,22 @@ const utf8Encoder = new TextEncoder();
 
 export function getUtf8ByteLength(text) {
   return utf8Encoder.encode(String(text || '')).length;
+}
+
+function truncateUtf8Bytes(text, maxBytes) {
+  const str = String(text || '');
+  if (getUtf8ByteLength(str) <= maxBytes) return str;
+  const suffix = '...';
+  const target = Math.max(0, maxBytes - getUtf8ByteLength(suffix));
+  let out = '';
+  let used = 0;
+  for (const ch of str) {
+    const chBytes = getUtf8ByteLength(ch);
+    if (used + chBytes > target) break;
+    out += ch;
+    used += chBytes;
+  }
+  return out + suffix;
 }
 
 /**
@@ -264,7 +281,8 @@ function buildChunkHeader({ totalCount, counts, filterSummary, partIndex, totalP
     `Total Assets: ${totalCount} (Asg:${counts.assigned} Avl:${counts.available} Mnt:${counts.maintenance})`,
   ];
   if (filterSummary) {
-    lines.push(`Filter: ${filterSummary}`);
+    const safeSummary = filterSummary.length > 100 ? `${filterSummary.slice(0, 97)}...` : filterSummary;
+    lines.push(`Filter: ${safeSummary}`);
   }
   if (totalCount > 0) {
     lines.push(`Showing: #${startNum}-${endNum} of ${totalCount}`);
@@ -340,7 +358,8 @@ export function buildInventoryQrChunks({
     let blockBytes = getUtf8ByteLength(block);
 
     // Guard against a single unusually verbose asset exceeding hard QR limit
-    if (blockBytes > HARD_QR_MAX_BYTES - reservedHeaderBytes) {
+    const maxSingleBlockBytes = Math.max(200, HARD_QR_MAX_BYTES - reservedHeaderBytes);
+    if (blockBytes > maxSingleBlockBytes) {
       block = formatAssetQrBlock(
         assets[i],
         i + 1,
@@ -348,6 +367,10 @@ export function buildInventoryQrChunks({
         pairedMap
       );
       blockBytes = getUtf8ByteLength(block);
+      if (blockBytes > maxSingleBlockBytes) {
+        block = truncateUtf8Bytes(block, maxSingleBlockBytes);
+        blockBytes = getUtf8ByteLength(block);
+      }
     }
 
     const sepBytes = currentGroup.length > 0 ? 1 : 0; // '\n'
@@ -394,7 +417,91 @@ export function buildInventoryQrChunks({
 }
 
 /**
- * Formats a single-asset phone-readable offline plain-text QR payload.
+ * Finds all active assets assigned to the same user as the given asset.
+ */
+export function getUserAssignedAssetsForAsset(asset, allAssets = []) {
+  if (!asset) return [];
+  const rawUser = cleanVal(asset.userName || asset.currentAssignment?.employeeName);
+  const rawCode = cleanVal(asset.empCode || asset.currentAssignment?.empCode);
+  const empIdRaw = asset.assignedEmployeeId;
+  const empId =
+    empIdRaw && typeof empIdRaw === 'object'
+      ? String(empIdRaw._id || empIdRaw.id || '')
+      : String(empIdRaw || '');
+
+  const isUnassignedUser = !rawUser || /^(unassigned|available|in stock|spare)$/i.test(rawUser);
+  if (!empId && !rawCode && isUnassignedUser) {
+    return [];
+  }
+
+  const list = allAssets.length > 0 ? allAssets : [asset];
+  const matched = getEmployeeAssets(
+    {
+      _id: empId || undefined,
+      empCode: rawCode || undefined,
+      name: !isUnassignedUser ? rawUser : undefined,
+    },
+    list
+  );
+
+  const seen = new Set(matched.map((a) => String(a._id || a.id || a.assetNo)));
+  const currentKey = String(asset._id || asset.id || asset.assetNo);
+  const currentStatus = (asset.status || '').trim().toLowerCase();
+  if (
+    !seen.has(currentKey) &&
+    currentStatus !== 'available' &&
+    currentStatus !== 'retired' &&
+    currentStatus !== 'disposed'
+  ) {
+    return [asset, ...matched];
+  }
+  return matched;
+}
+
+/**
+ * Formats a concise, sticker-optimized single-asset QR payload (~140-260 bytes)
+ * so physical barcode/QR stickers remain low-density and fast-scanning on any phone camera,
+ * while listing all assets assigned to that user when applicable.
+ */
+export function buildCompactAssetQrText(asset, allAssets = []) {
+  if (!asset) return '';
+  const tag = cleanVal(asset.assetNo || asset.assetTag) || 'NO-TAG';
+  const sr = cleanVal(asset.sr || asset.serialNo || asset.serialNumber) || 'N/A';
+  const type = cleanVal(asset.deviceType || asset.category) || 'Asset';
+  const makeModel = cleanVal([asset.make, asset.model].filter(Boolean).join(' ')) || type;
+  const status = cleanVal(asset.status) || 'Unknown';
+  const user = cleanVal(asset.userName || asset.currentAssignment?.employeeName) || 'Unassigned';
+  const empCode = cleanVal(asset.empCode);
+  const dept = cleanVal(asset.department || asset.dept || asset.currentAssignment?.department);
+  const plant = cleanVal(asset.plant || asset.location);
+  const wEnd = formatShortDate(asset.warrantyEndDate);
+
+  const lines = [
+    `VITROMED ASSET #${tag}`,
+    `${type}: ${makeModel}`,
+    `SN: ${sr} | ${status}`,
+    `User: ${empCode && user !== 'Unassigned' ? `${user} (${empCode})` : user}`,
+  ];
+  const locBits = [dept, plant].filter(Boolean).join(' / ');
+  if (locBits) lines.push(`Dept/Loc: ${locBits}`);
+  if (wEnd) lines.push(`Wty Exp: ${wEnd}`);
+
+  const userAssets = getUserAssignedAssetsForAsset(asset, allAssets);
+  if (userAssets.length > 0) {
+    const summaryItems = userAssets.map((a) => {
+      const aTag = cleanVal(a.assetNo || a.assetTag) || 'NO-TAG';
+      const aType = cleanVal(a.deviceType || a.category) || 'Asset';
+      return `#${aTag} (${aType})`;
+    });
+    lines.push(`User Assets (${userAssets.length}): ${summaryItems.join(', ')}`);
+  }
+
+  return truncateUtf8Bytes(lines.join('\n'), 550);
+}
+
+/**
+ * Formats a single-asset phone-readable offline plain-text QR payload,
+ * including all assets currently assigned to that user.
  */
 export function buildSingleAssetQrText(asset, allAssets = []) {
   if (!asset) return '';
@@ -413,11 +520,330 @@ export function buildSingleAssetQrText(asset, allAssets = []) {
     pairedMap
   );
 
+  const userAssets = getUserAssignedAssetsForAsset(asset, allAssets);
+  const currentKey = String(asset._id || asset.id || asset.assetNo);
+  const userName = cleanVal(asset.userName || asset.currentAssignment?.employeeName);
+
   const headerLines = [
     'VITROMED ASSET QR',
     pairedList.length > 0 ? `Linked Peripherals: ${pairedList.length}` : null,
+    userAssets.length > 0 ? `User Assigned Assets: ${userAssets.length}` : null,
     '---',
   ].filter(Boolean);
 
-  return `${headerLines.join('\n')}\n${block}`;
+  const sections = [`${headerLines.join('\n')}\n${block}`];
+
+  if (userAssets.length > 0) {
+    const userTitle = userName && !/^unassigned$/i.test(userName)
+      ? `ALL ASSETS ASSIGNED TO ${userName.toUpperCase()} (${userAssets.length}):`
+      : `ALL ASSETS ASSIGNED TO USER (${userAssets.length}):`;
+    const itemLines = userAssets.map((a, idx) => {
+      const aTag = cleanVal(a.assetNo || a.assetTag) || 'NO-TAG';
+      const aType = cleanVal(a.deviceType || a.category) || 'Asset';
+      const aMakeModel = cleanVal([a.make, a.model].filter(Boolean).join(' ')) || aType;
+      const aSn = cleanVal(a.sr || a.serialNo || a.serialNumber) || 'N/A';
+      const isCurrent = String(a._id || a.id || a.assetNo) === currentKey;
+      return `${idx + 1}. #${aTag} | ${aType}: ${aMakeModel} | SN:${aSn}${isCurrent ? ' [This]' : ''}`;
+    });
+    sections.push(`---\n${userTitle}\n${itemLines.join('\n')}`);
+  }
+
+  return truncateUtf8Bytes(sections.join('\n'), 2200);
+}
+
+/**
+ * Packs as many assets as physically fit into ONE single offline plain-text QR
+ * (ISO Version 40 max capacity: ~2,850 UTF-8 bytes at ECL L / ~2,100 bytes at ECL M),
+ * progressively compacting detail level until all assets fit in 1 QR.
+ */
+export function buildSingleInventoryQr({
+  assets = [],
+  allAssets = [],
+  filterSummary = 'All Inventory',
+  options = {},
+}) {
+  const counts = summarizeAssetCounts(assets);
+  const pairedMap = buildPairedPeripheralsMap(allAssets.length > 0 ? allAssets : assets);
+  const safeSummary = filterSummary
+    ? filterSummary.length > 90
+      ? `${filterSummary.slice(0, 87)}...`
+      : filterSummary
+    : 'All Inventory';
+
+  if (assets.length === 0) {
+    const text = [
+      'VITROMED INVENTORY QR',
+      'Total Assets: 0',
+      safeSummary ? `Filter: ${safeSummary}` : null,
+      '---',
+      'No matching assets.',
+    ]
+      .filter(Boolean)
+      .join('\n');
+    return {
+      text,
+      byteLength: getUtf8ByteLength(text),
+      errorCorrectionLevel: 'M',
+      packedCount: 0,
+      totalCount: 0,
+      levelLabel: 'Empty',
+      truncated: false,
+      assetCount: 0,
+      partIndex: 1,
+      totalParts: 1,
+      startNum: 0,
+      endNum: 0,
+    };
+  }
+
+  const formatUltraCompact = (a, idx) => {
+    const tag = cleanVal(a.assetNo || a.assetTag) || 'NO-TAG';
+    const type = cleanVal(a.deviceType || a.category) || 'Asset';
+    const sn = cleanVal(a.sr || a.serialNo || a.serialNumber);
+    const user = cleanVal(a.userName);
+    const userBit = user && !/^unassigned$/i.test(user) ? user : '';
+    return `${idx}. #${tag}|${type}${sn ? `|${sn}` : ''}${userBit ? `|${userBit}` : ''}`;
+  };
+
+  const formatTagAndUser = (a) => {
+    const tag = cleanVal(a.assetNo || a.assetTag) || 'NO-TAG';
+    const type = cleanVal(a.deviceType || a.category) || '';
+    const user = cleanVal(a.userName);
+    const userBit = user && !/^unassigned$/i.test(user) ? `:${user}` : '';
+    return `#${tag}${type ? `(${type}${userBit})` : ''}`;
+  };
+
+  const formatTagOnly = (a) => `#${cleanVal(a.assetNo || a.assetTag) || 'NO-TAG'}`;
+
+  const levels = [
+    {
+      label: 'Full Details',
+      joiner: '\n',
+      format: (a, idx) => formatAssetQrBlock(a, idx + 1, { ...options, compact: false }, pairedMap),
+    },
+    {
+      label: 'Compact',
+      joiner: '\n',
+      format: (a, idx) => formatAssetQrBlock(a, idx + 1, { ...options, compact: true }, pairedMap),
+    },
+    {
+      label: 'Ultra-Compact',
+      joiner: '\n',
+      format: (a, idx) => formatUltraCompact(a, idx + 1),
+    },
+    {
+      label: 'Tags + User',
+      joiner: ', ',
+      format: (a) => formatTagAndUser(a),
+    },
+    {
+      label: 'Asset Tags Only',
+      joiner: ', ',
+      format: (a) => formatTagOnly(a),
+    },
+  ];
+
+  const makeHeader = (packedCount, levelLabel, truncated) => {
+    const lines = [
+      'VITROMED INVENTORY QR',
+      `Total Assets: ${assets.length} (Asg:${counts.assigned} Avl:${counts.available} Mnt:${counts.maintenance})`,
+      safeSummary ? `Filter: ${safeSummary}` : null,
+      truncated
+        ? `Packed ${packedCount} of ${assets.length} (${levelLabel}, 2.9KB QR limit)`
+        : `All ${assets.length} Assets (${levelLabel})`,
+      '---',
+    ].filter(Boolean);
+    return lines.join('\n');
+  };
+
+  // Try each compaction level to see if ALL assets fit within 2850 bytes
+  for (const level of levels) {
+    const header = makeHeader(assets.length, level.label, false);
+    const body = assets.map((a, idx) => level.format(a, idx)).join(level.joiner);
+    const fullText = `${header}\n${body}`;
+    const byteLength = getUtf8ByteLength(fullText);
+    if (byteLength <= HARD_QR_MAX_BYTES) {
+      return {
+        text: fullText,
+        byteLength,
+        errorCorrectionLevel: byteLength > 2100 ? 'L' : 'M',
+        packedCount: assets.length,
+        totalCount: assets.length,
+        levelLabel: level.label,
+        truncated: false,
+        assetCount: assets.length,
+        partIndex: 1,
+        totalParts: 1,
+        startNum: 1,
+        endNum: assets.length,
+      };
+    }
+  }
+
+  // Even Asset Tags Only exceeds 2,850 bytes: pack maximum possible assets into 1 QR
+  const fallbackLevel = levels[levels.length - 1];
+  const estHeader = makeHeader(assets.length, fallbackLevel.label, true);
+  const maxBodyBytes = HARD_QR_MAX_BYTES - getUtf8ByteLength(estHeader) - 16;
+  const packedItems = [];
+  let usedBytes = 0;
+
+  for (let i = 0; i < assets.length; i++) {
+    const piece = fallbackLevel.format(assets[i], i);
+    const pieceBytes = getUtf8ByteLength(piece) + (packedItems.length > 0 ? fallbackLevel.joiner.length : 0);
+    if (usedBytes + pieceBytes > maxBodyBytes) break;
+    packedItems.push(piece);
+    usedBytes += pieceBytes;
+  }
+
+  const finalHeader = makeHeader(packedItems.length, fallbackLevel.label, true);
+  const finalText = `${finalHeader}\n${packedItems.join(fallbackLevel.joiner)}`;
+  const finalBytes = getUtf8ByteLength(finalText);
+
+  return {
+    text: finalText,
+    byteLength: finalBytes,
+    errorCorrectionLevel: finalBytes > 2100 ? 'L' : 'M',
+    packedCount: packedItems.length,
+    totalCount: assets.length,
+    levelLabel: fallbackLevel.label,
+    truncated: packedItems.length < assets.length,
+    assetCount: packedItems.length,
+    partIndex: 1,
+    totalParts: 1,
+    startNum: packedItems.length > 0 ? 1 : 0,
+    endNum: packedItems.length,
+  };
+}
+
+/**
+ * Formats an offline plain-text QR listing ONLY the assets assigned to a specific user,
+ * progressively compacting detail level so all of the user's assets fit in 1 QR.
+ */
+export function buildUserAssetsOnlyQrText({ userName = '', empCode = '', assets = [] }) {
+  const cleanUser = cleanVal(userName) || 'Employee';
+  const cleanCode = cleanVal(empCode);
+  const userLabel = cleanCode ? `${cleanUser} (${cleanCode})` : cleanUser;
+
+  if (!assets || assets.length === 0) {
+    const text = [
+      'VITROMED USER ASSETS',
+      `User: ${userLabel}`,
+      'Assigned Assets: 0',
+      '---',
+      'No assets currently assigned.',
+    ].join('\n');
+    return {
+      text,
+      byteLength: getUtf8ByteLength(text),
+      errorCorrectionLevel: 'M',
+      packedCount: 0,
+      totalCount: 0,
+      levelLabel: 'Empty',
+      truncated: false,
+      assetCount: 0,
+      partIndex: 1,
+      totalParts: 1,
+      startNum: 0,
+      endNum: 0,
+    };
+  }
+
+  const levels = [
+    {
+      label: 'Full User Asset List',
+      joiner: '\n',
+      format: (a, idx) => {
+        const tag = cleanVal(a.assetNo || a.assetTag) || 'NO-TAG';
+        const type = cleanVal(a.deviceType || a.category) || 'Asset';
+        const makeModel = cleanVal([a.make, a.model].filter(Boolean).join(' ')) || type;
+        const sr = cleanVal(a.sr || a.serialNo || a.serialNumber) || 'N/A';
+        const plant = cleanVal(a.plant || a.location);
+        return `${idx + 1}. #${tag} | ${type} | ${makeModel} | SN:${sr}${plant ? ` | ${plant}` : ''}`;
+      },
+    },
+    {
+      label: 'Compact User List',
+      joiner: '\n',
+      format: (a, idx) => {
+        const tag = cleanVal(a.assetNo || a.assetTag) || 'NO-TAG';
+        const type = cleanVal(a.deviceType || a.category) || 'Asset';
+        const makeModel = cleanVal([a.make, a.model].filter(Boolean).join(' '));
+        const sr = cleanVal(a.sr || a.serialNo || a.serialNumber);
+        return `${idx + 1}. #${tag} | ${type}${makeModel && makeModel !== type ? ` (${makeModel})` : ''}${sr ? ` | SN:${sr}` : ''}`;
+      },
+    },
+    {
+      label: 'Tags + Type',
+      joiner: ', ',
+      format: (a) => {
+        const tag = cleanVal(a.assetNo || a.assetTag) || 'NO-TAG';
+        const type = cleanVal(a.deviceType || a.category) || '';
+        return `#${tag}${type ? ` (${type})` : ''}`;
+      },
+    },
+  ];
+
+  const makeHeader = (packedCount, truncated) => {
+    const lines = [
+      'VITROMED USER ASSETS',
+      `User: ${userLabel}`,
+      truncated
+        ? `Assigned Assets: ${packedCount} of ${assets.length}`
+        : `Assigned Assets: ${assets.length}`,
+      '---',
+    ];
+    return lines.join('\n');
+  };
+
+  for (const level of levels) {
+    const header = makeHeader(assets.length, false);
+    const body = assets.map((a, idx) => level.format(a, idx)).join(level.joiner);
+    const text = `${header}\n${body}`;
+    const byteLength = getUtf8ByteLength(text);
+    if (byteLength <= HARD_QR_MAX_BYTES) {
+      return {
+        text,
+        byteLength,
+        errorCorrectionLevel: byteLength > 2100 ? 'L' : 'M',
+        packedCount: assets.length,
+        totalCount: assets.length,
+        levelLabel: level.label,
+        truncated: false,
+        assetCount: assets.length,
+        partIndex: 1,
+        totalParts: 1,
+        startNum: 1,
+        endNum: assets.length,
+      };
+    }
+  }
+
+  const fallback = levels[levels.length - 1];
+  const estHeader = makeHeader(assets.length, true);
+  const maxBodyBytes = HARD_QR_MAX_BYTES - getUtf8ByteLength(estHeader) - 16;
+  const packed = [];
+  let used = 0;
+  for (let i = 0; i < assets.length; i++) {
+    const piece = fallback.format(assets[i], i);
+    const pieceBytes = getUtf8ByteLength(piece) + (packed.length > 0 ? fallback.joiner.length : 0);
+    if (used + pieceBytes > maxBodyBytes) break;
+    packed.push(piece);
+    used += pieceBytes;
+  }
+  const text = `${makeHeader(packed.length, true)}\n${packed.join(fallback.joiner)}`;
+  const byteLength = getUtf8ByteLength(text);
+  return {
+    text,
+    byteLength,
+    errorCorrectionLevel: byteLength > 2100 ? 'L' : 'M',
+    packedCount: packed.length,
+    totalCount: assets.length,
+    levelLabel: fallback.label,
+    truncated: packed.length < assets.length,
+    assetCount: packed.length,
+    partIndex: 1,
+    totalParts: 1,
+    startNum: packed.length > 0 ? 1 : 0,
+    endNum: packed.length,
+  };
 }

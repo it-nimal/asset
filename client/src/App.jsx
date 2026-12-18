@@ -1210,6 +1210,7 @@ function ITAMApp() {
         <AssetLabelModal
           isOpen={!!selectedAssetForLabel}
           asset={selectedAssetForLabel}
+          allAssets={assets}
           onClose={() => setSelectedAssetForLabel(null)}
         />
       )}

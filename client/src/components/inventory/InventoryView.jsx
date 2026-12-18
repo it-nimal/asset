@@ -377,18 +377,7 @@ export default function InventoryView({
           const isSelected = selectedStatus === st.id;
           const count = statusCounts[st.id] || 0;
 
-          const qrFilterSummary = useMemo(() => {
-    const parts = [];
-    if (selectedStatus !== 'all') parts.push(`Status=${selectedStatus}`);
-    if (selectedCategory !== 'All') parts.push(`Cat=${selectedCategory}`);
-    if (selectedDeviceType !== 'All') parts.push(`Type=${selectedDeviceType}`);
-    if (selectedPlant !== 'All') parts.push(`Plant=${selectedPlant}`);
-    if (selectedDept !== 'All') parts.push(`Dept=${selectedDept}`);
-    if (searchTerm.trim()) parts.push(`Search="${searchTerm.trim()}"`);
-    return parts.length > 0 ? parts.join(' | ') : 'All Inventory';
-  }, [selectedStatus, selectedCategory, selectedDeviceType, selectedPlant, selectedDept, searchTerm]);
-
-  return (
+          return (
             <div
               key={st.id}
               onClick={() => {
@@ -621,18 +610,7 @@ export default function InventoryView({
           </span>
           {CATEGORIES.map((cat) => {
             const isActive = selectedCategory === cat;
-            const qrFilterSummary = useMemo(() => {
-    const parts = [];
-    if (selectedStatus !== 'all') parts.push(`Status=${selectedStatus}`);
-    if (selectedCategory !== 'All') parts.push(`Cat=${selectedCategory}`);
-    if (selectedDeviceType !== 'All') parts.push(`Type=${selectedDeviceType}`);
-    if (selectedPlant !== 'All') parts.push(`Plant=${selectedPlant}`);
-    if (selectedDept !== 'All') parts.push(`Dept=${selectedDept}`);
-    if (searchTerm.trim()) parts.push(`Search="${searchTerm.trim()}"`);
-    return parts.length > 0 ? parts.join(' | ') : 'All Inventory';
-  }, [selectedStatus, selectedCategory, selectedDeviceType, selectedPlant, selectedDept, searchTerm]);
-
-  return (
+            return (
               <button
                 key={cat}
                 type="button"
@@ -697,18 +675,7 @@ export default function InventoryView({
                   const isAvailable = asset.status === 'Available' || asset.status === 'In Stock';
                   const isAssigned = asset.status === 'Assigned';
 
-                  const qrFilterSummary = useMemo(() => {
-    const parts = [];
-    if (selectedStatus !== 'all') parts.push(`Status=${selectedStatus}`);
-    if (selectedCategory !== 'All') parts.push(`Cat=${selectedCategory}`);
-    if (selectedDeviceType !== 'All') parts.push(`Type=${selectedDeviceType}`);
-    if (selectedPlant !== 'All') parts.push(`Plant=${selectedPlant}`);
-    if (selectedDept !== 'All') parts.push(`Dept=${selectedDept}`);
-    if (searchTerm.trim()) parts.push(`Search="${searchTerm.trim()}"`);
-    return parts.length > 0 ? parts.join(' | ') : 'All Inventory';
-  }, [selectedStatus, selectedCategory, selectedDeviceType, selectedPlant, selectedDept, searchTerm]);
-
-  return (
+                  return (
                     <tr key={asset._id || asset.id}>
                       {/* Asset Tag */}
                       <td style={{ fontWeight: 700, fontFamily: 'var(--font-mono)', color: 'var(--primary)' }}>

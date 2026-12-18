@@ -23,6 +23,7 @@ import {
   Mail,
   Phone,
   UserX,
+  QrCode,
 } from 'lucide-react';
 import { api } from '../../services/api';
 import { useToast } from '../common/Toast';
@@ -30,6 +31,7 @@ import { hasSoftwareLicensing } from '../../constants/specifications';
 import { useAuth } from '../../context/AuthContext';
 import { getEmployeeAssets } from '../../utils/employeeAssets';
 import AssetAllocationModal from '../allocation/AssetAllocationModal';
+import InventoryQrModal from '../assets/InventoryQrModal';
 
 export default function EmployeeProfileModal({
   employee: rawEmployee,
@@ -66,6 +68,7 @@ export default function EmployeeProfileModal({
 
   // Sub-action modals state
   const [showAllocationModal, setShowAllocationModal] = useState(false);
+  const [showUserQrModal, setShowUserQrModal] = useState(false);
   const [transferringAsset, setTransferringAsset] = useState(null);
   const [returningAsset, setReturningAsset] = useState(null);
   const [showOffboardModal, setShowOffboardModal] = useState(false);
@@ -466,6 +469,24 @@ export default function EmployeeProfileModal({
                 <span>Offboard / Exit</span>
               </button>
             )}
+
+            <button
+              type="button"
+              onClick={() => setShowUserQrModal(true)}
+              className="btn btn-outline btn-xs"
+              style={{
+                display: 'inline-flex',
+                alignItems: 'center',
+                gap: '0.35rem',
+                fontWeight: 600,
+                borderColor: 'rgba(2, 132, 199, 0.35)',
+                color: '#0284c7',
+              }}
+              title="Generate offline QR listing all assets assigned to this employee"
+            >
+              <QrCode size={13} />
+              <span>User Assets QR ({currentAssets.length})</span>
+            </button>
 
             <button
               type="button"
@@ -1933,6 +1954,21 @@ export default function EmployeeProfileModal({
           }}
         />
       )}
+
+      {/* User Assigned Assets QR Modal */}
+      <InventoryQrModal
+        isOpen={showUserQrModal}
+        onClose={() => setShowUserQrModal(false)}
+        filteredAssets={currentAssets}
+        allAssets={assets}
+        filterSummary={`${employee.name || 'Employee'}${employee.employeeId || employee.empCode ? ` (${employee.employeeId || employee.empCode})` : ''} — Assigned Assets`}
+        initialScope="filtered"
+        portalContext={{
+          qrView: 'user',
+          empCode: employee.employeeId || employee.empCode || '',
+          empName: employee.name || '',
+        }}
+      />
     </>
   );
 }

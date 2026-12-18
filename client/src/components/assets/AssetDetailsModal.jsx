@@ -3957,6 +3957,7 @@ export default function AssetDetailsModal({
       {showLabelModal && (
         <AssetLabelModal
           asset={currentAsset}
+          allAssets={assets}
           onClose={() => setShowLabelModal(false)}
         />
       )}
