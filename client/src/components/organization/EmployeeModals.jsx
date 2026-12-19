@@ -10,7 +10,17 @@ import {
 import { api } from '../../services/api';
 import { useToast } from '../common/Toast';
 import { useAuth } from '../../context/AuthContext';
-import { COMPANY_DEPARTMENTS, COMPANY_PLANTS } from '../../constants/organization';
+import { COMPANY_PLANTS } from '../../constants/organization';
+import { normalizeDepartmentName } from '../../utils/format';
+
+const getDbDepartmentOptions = (departments = []) =>
+  Array.from(
+    new Set(
+      departments
+        .map((d) => normalizeDepartmentName(typeof d === 'object' ? d?.name : d))
+        .filter(Boolean)
+    )
+  ).sort();
 
 // ----------------- MODAL 1: ASSIGN / EDIT EMPLOYEE ID -----------------
 export function AssignEmployeeIdModal({ employee, departments = [], locations = [], onClose, onSuccess }) {
@@ -18,11 +28,18 @@ export function AssignEmployeeIdModal({ employee, departments = [], locations = 
   const toast = useToast();
   const [loading, setLoading] = useState(false);
 
+  const deptOptions = getDbDepartmentOptions(departments);
+  const currentDept = employee.department || '';
+  const editDeptOptions =
+    currentDept && !deptOptions.some((d) => d.toLowerCase() === currentDept.toLowerCase())
+      ? [currentDept, ...deptOptions]
+      : deptOptions;
+
   const [formData, setFormData] = useState({
     employeeId: employee.employeeId || '',
     name: employee.name || '',
     email: employee.email || '',
-    department: employee.department || COMPANY_DEPARTMENTS[0],
+    department: currentDept || deptOptions[0] || '',
     location: employee.location || 'Vitromed',
     designation: employee.designation || 'Staff',
     phone: employee.phone || '',
@@ -122,7 +139,8 @@ export function AssignEmployeeIdModal({ employee, departments = [], locations = 
               <div className="form-group">
                 <label className="form-label">Department</label>
                 <select value={formData.department} onChange={(e) => setFormData({ ...formData, department: e.target.value })} className="form-select">
-                  {COMPANY_DEPARTMENTS.map((dept) => <option key={dept} value={dept}>{dept}</option>)}
+                  {editDeptOptions.length === 0 && <option value="">No departments in DB</option>}
+                  {editDeptOptions.map((dept) => <option key={dept} value={dept}>{dept}</option>)}
                 </select>
               </div>
               <div className="form-group">
@@ -170,11 +188,13 @@ export function AddEmployeeModal({ departments = [], locations = [], employees =
     return `VIT-${maxNum + 1}`;
   };
 
+  const deptOptions = getDbDepartmentOptions(departments);
+
   const [formData, setFormData] = useState({
     employeeId: suggestNextId(),
     name: '',
     email: '',
-    department: COMPANY_DEPARTMENTS[0],
+    department: deptOptions[0] || '',
     location: 'Vitromed',
     designation: 'Staff Associate',
     phone: '',
@@ -256,7 +276,8 @@ export function AddEmployeeModal({ departments = [], locations = [], employees =
               <div className="form-group">
                 <label className="form-label">Department</label>
                 <select value={formData.department} onChange={(e) => setFormData({ ...formData, department: e.target.value })} className="form-select">
-                  {COMPANY_DEPARTMENTS.map((dept) => <option key={dept} value={dept}>{dept}</option>)}
+                  {deptOptions.length === 0 && <option value="">No departments in DB</option>}
+                  {deptOptions.map((dept) => <option key={dept} value={dept}>{dept}</option>)}
                 </select>
               </div>
               <div className="form-group">

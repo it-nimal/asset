@@ -41,6 +41,7 @@ import WarrantyView from './components/warranty/WarrantyView';
 import SettingsView from './components/settings/SettingsView';
 import LoginPage from './components/auth/LoginPage';
 import { api } from './services/api';
+import { resolveCanonicalEmployee } from './utils/employeeAssets';
 
 // Helper to determine initial active page from URL hash or localStorage
 const getInitialActivePage = () => {
@@ -395,17 +396,7 @@ function ITAMApp() {
   const openEmployeeProfile = useCallback(
     (empOrPartial) => {
       if (!empOrPartial) return;
-      const rawId = empOrPartial._id || empOrPartial.id;
-      const rawCode = (empOrPartial.employeeId || empOrPartial.empCode || '').trim().toLowerCase();
-      const rawEmail = (empOrPartial.email || '').trim().toLowerCase();
-      const rawName = (empOrPartial.name || '').trim().toLowerCase();
-      const match = employees.find((e) => {
-        if (rawId && (e._id === rawId || e.id === rawId)) return true;
-        if (rawCode && ((e.employeeId || '').trim().toLowerCase() === rawCode || (e.empCode || '').trim().toLowerCase() === rawCode)) return true;
-        if (rawEmail && (e.email || '').trim().toLowerCase() === rawEmail) return true;
-        if (rawName && (e.name || '').trim().toLowerCase() === rawName) return true;
-        return false;
-      });
+      const match = resolveCanonicalEmployee(empOrPartial, employees);
       setSelectedAssetForDetails(null);
       setSelectedEmployeeForProfile(match || empOrPartial);
     },

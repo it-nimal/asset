@@ -1,3 +1,51 @@
+const PLACEHOLDER_VALUES = new Set(['unassigned', 'n/a', 'na', 'n\\a', 'none', 'nil', '-', '--', 'null']);
+
+const isPlaceholderValue = (val) => {
+  const s = String(val || '').trim().toLowerCase();
+  return !s || PLACEHOLDER_VALUES.has(s);
+};
+
+// Resolve a full or partial custodian object to the canonical Employee record
+// Priority: DB id -> non-placeholder employeeId/empCode -> non-placeholder name -> valid email (never "N/A")
+export function resolveCanonicalEmployee(empOrPartial, allEmployees = []) {
+  if (!empOrPartial) return empOrPartial;
+  const list = Array.isArray(allEmployees) ? allEmployees : [];
+  if (list.length === 0) return empOrPartial;
+
+  const rawId = empOrPartial._id || empOrPartial.id;
+  if (rawId) {
+    const byId = list.find((e) => e._id === rawId || e.id === rawId);
+    if (byId) return byId;
+  }
+
+  const rawCode = String(empOrPartial.employeeId || empOrPartial.empCode || '').trim().toLowerCase();
+  if (!isPlaceholderValue(rawCode)) {
+    const byCode = list.find(
+      (e) =>
+        (e.employeeId || '').trim().toLowerCase() === rawCode ||
+        (e.empCode || '').trim().toLowerCase() === rawCode
+    );
+    if (byCode) return byCode;
+  }
+
+  const rawName = String(empOrPartial.name || '').trim().toLowerCase();
+  if (!isPlaceholderValue(rawName)) {
+    const byName = list.find((e) => (e.name || '').trim().toLowerCase() === rawName);
+    if (byName) return byName;
+  }
+
+  const rawEmail = String(empOrPartial.email || '').trim().toLowerCase();
+  if (!isPlaceholderValue(rawEmail) && rawEmail.includes('@')) {
+    const byEmail = list.find((e) => {
+      const eEmail = (e.email || '').trim().toLowerCase();
+      return !isPlaceholderValue(eEmail) && eEmail === rawEmail;
+    });
+    if (byEmail) return byEmail;
+  }
+
+  return null;
+}
+
 // Robust helper to find all hardware assets currently assigned to an employee
 export function getEmployeeAssets(emp, allAssets = []) {
   if (!emp || !allAssets || allAssets.length === 0) return [];

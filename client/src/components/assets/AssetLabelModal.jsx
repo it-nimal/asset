@@ -8,6 +8,8 @@ import {
   Check,
   Copy,
   Download,
+  SlidersHorizontal,
+  RotateCcw,
 } from 'lucide-react';
 import JsBarcode from 'jsbarcode';
 import QRCode from 'qrcode';
@@ -19,6 +21,33 @@ import {
   getUserAssignedAssetsForAsset,
 } from '../../utils/inventoryQr';
 
+// Keep generated download names filesystem-friendly across browsers/OSes.
+const toSafeFileName = (value) =>
+  String(value || 'asset').replace(/[^a-zA-Z0-9_-]/g, '_');
+
+// Preview barcode settings are kept separate from the higher-resolution PNG settings.
+const getPreviewBarcodeOptions = (labelSize) => ({
+  format: 'CODE128',
+  width: labelSize === 'mini' ? 1.35 : labelSize === 'wide' ? 1.9 : 1.6,
+  height: labelSize === 'mini' ? 28 : labelSize === 'wide' ? 48 : 36,
+  displayValue: true,
+  font: 'monospace',
+  fontSize: labelSize === 'mini' ? 9 : labelSize === 'wide' ? 11 : 10,
+  textMargin: 2,
+  margin: 0,
+  lineColor: '#000000',
+  background: 'transparent',
+});
+
+// Default sticker dimensions per preset (px at 96 CSS dpi)
+const STICKER_PRESETS = {
+  standard: { width: 310, height: 150, qrSize: 82, headerLogoHeight: 18 },
+  wide: { width: 370, height: 195, qrSize: 104, headerLogoHeight: 18 },
+  mini: { width: 250, height: 105, qrSize: 58, headerLogoHeight: 13 },
+};
+
+const toApproxInches = (px) => (px / 96).toFixed(2);
+
 export default function AssetLabelModal({ asset, allAssets = [], onClose }) {
   // 'barcode' (Default 1D Barcode) | 'qr' (2D QR Code)
   const [codeType, setCodeType] = useState('barcode');
@@ -26,14 +55,53 @@ export default function AssetLabelModal({ asset, allAssets = [], onClose }) {
   const [barcodeSource, setBarcodeSource] = useState('tag');
   // 'compact' (Fast-scanning sticker QR) | 'full' (All specs & warranty QR)
   const [qrMode, setQrMode] = useState('compact');
-  // 'standard' (2.25" × 1.25") | 'wide' (3.5" × 2") | 'mini' (2" × 0.8")
+  // 'standard' | 'wide' | 'mini' | 'custom'
   const [labelSize, setLabelSize] = useState('standard');
+  const [showCustomize, setShowCustomize] = useState(false);
+  // Customizable dimensions (initialized from Standard preset)
+  const [customWidth, setCustomWidth] = useState(STICKER_PRESETS.standard.width);
+  const [customHeight, setCustomHeight] = useState(STICKER_PRESETS.standard.height);
+  const [customQrSize, setCustomQrSize] = useState(STICKER_PRESETS.standard.qrSize);
+  const [customHeaderLogoH, setCustomHeaderLogoH] = useState(STICKER_PRESETS.standard.headerLogoHeight);
   const [qrDataUrl, setQrDataUrl] = useState('');
+  const [qrEcl, setQrEcl] = useState('M');
   const [qrError, setQrError] = useState('');
   const [copied, setCopied] = useState(false);
 
+  const effectivePreset = STICKER_PRESETS[labelSize] || STICKER_PRESETS.standard;
+  const stickerWidth = labelSize === 'custom' ? customWidth : effectivePreset.width;
+  const stickerHeight = labelSize === 'custom' ? customHeight : effectivePreset.height;
+  const qrDisplaySize = labelSize === 'custom' ? customQrSize : effectivePreset.qrSize;
+  const headerLogoHeight = labelSize === 'custom' ? customHeaderLogoH : effectivePreset.headerLogoHeight;
+
+  const handleSelectPreset = (presetKey) => {
+    setLabelSize(presetKey);
+    if (STICKER_PRESETS[presetKey]) {
+      setCustomWidth(STICKER_PRESETS[presetKey].width);
+      setCustomHeight(STICKER_PRESETS[presetKey].height);
+      setCustomQrSize(STICKER_PRESETS[presetKey].qrSize);
+      setCustomHeaderLogoH(STICKER_PRESETS[presetKey].headerLogoHeight);
+    }
+  };
+
+  const handleCustomDimension = (setter, value) => {
+    setLabelSize('custom');
+    setter(value);
+  };
+
+  const handleResetCustom = () => {
+    handleSelectPreset('standard');
+  };
+
   const barcodeSvgRef = useRef(null);
   const printAreaRef = useRef(null);
+  const copyTimeoutRef = useRef(null);
+
+  useEffect(() => {
+    return () => {
+      if (copyTimeoutRef.current) clearTimeout(copyTimeoutRef.current);
+    };
+  }, []);
 
   const assetTag = asset?.assetNo || asset?.assetTag || 'NO-TAG';
   const serialNo = asset?.sr || asset?.serialNumber || 'N/A';
@@ -85,25 +153,18 @@ export default function AssetLabelModal({ asset, allAssets = [], onClose }) {
     if (!asset || codeType !== 'barcode') return;
     if (barcodeSvgRef.current && barcodeValue) {
       try {
-        JsBarcode(barcodeSvgRef.current, barcodeValue, {
-          format: 'CODE128',
-          width: labelSize === 'mini' ? 1.35 : labelSize === 'wide' ? 1.9 : 1.6,
-          height: labelSize === 'mini' ? 28 : labelSize === 'wide' ? 48 : 36,
-          displayValue: true,
-          font: 'monospace',
-          fontSize: labelSize === 'mini' ? 9 : labelSize === 'wide' ? 11 : 10,
-          textMargin: 2,
-          margin: 0,
-          lineColor: '#000000',
-          background: 'transparent',
-        });
+        JsBarcode(
+          barcodeSvgRef.current,
+          barcodeValue,
+          getPreviewBarcodeOptions(labelSize)
+        );
       } catch (err) {
         console.error('Barcode rendering error:', err);
       }
     }
   }, [asset, barcodeValue, labelSize, codeType]);
 
-  // 2. Render 2D QR Code as secondary option (offline phone-readable plain text)
+  // 2. Render clean, unobstructed 2D QR Code (offline phone-readable plain text)
   useEffect(() => {
     if (!asset || codeType !== 'qr') return;
     let cancelled = false;
@@ -121,10 +182,20 @@ export default function AssetLabelModal({ asset, allAssets = [], onClose }) {
     };
 
     QRCode.toDataURL(qrPayload, opts)
-      .catch(() => QRCode.toDataURL(qrPayload, { ...opts, errorCorrectionLevel: 'L' }))
       .then((url) => {
-        if (!cancelled) setQrDataUrl(url);
+        if (!cancelled) {
+          setQrEcl('M');
+          setQrDataUrl(url);
+        }
       })
+      .catch(() =>
+        QRCode.toDataURL(qrPayload, { ...opts, errorCorrectionLevel: 'L' }).then((url) => {
+          if (!cancelled) {
+            setQrEcl('L');
+            setQrDataUrl(url);
+          }
+        })
+      )
       .catch((err) => {
         console.error('QR Generation failed:', err);
         if (!cancelled) setQrError(err?.message || 'Failed to generate QR code');
@@ -143,20 +214,42 @@ export default function AssetLabelModal({ asset, allAssets = [], onClose }) {
 
   const handleCopyTag = async () => {
     const textToCopy = codeType === 'qr' ? qrPayload : barcodeValue;
+    if (!textToCopy) return;
+
+    let copySucceeded = false;
+
     try {
-      await navigator.clipboard.writeText(textToCopy);
+      if (navigator.clipboard?.writeText) {
+        await navigator.clipboard.writeText(textToCopy);
+        copySucceeded = true;
+      }
     } catch {
+      // Fall through to the legacy copy method for non-secure contexts/browsers.
+    }
+
+    if (!copySucceeded) {
       const ta = document.createElement('textarea');
       ta.value = textToCopy;
+      ta.setAttribute('readonly', '');
       ta.style.position = 'fixed';
       ta.style.opacity = '0';
       document.body.appendChild(ta);
       ta.select();
-      document.execCommand('copy');
-      document.body.removeChild(ta);
+      try {
+        copySucceeded = document.execCommand('copy');
+      } finally {
+        document.body.removeChild(ta);
+      }
     }
-    setCopied(true);
-    setTimeout(() => setCopied(false), 2000);
+
+    if (copySucceeded) {
+      setCopied(true);
+      if (copyTimeoutRef.current) clearTimeout(copyTimeoutRef.current);
+      copyTimeoutRef.current = setTimeout(() => setCopied(false), 2000);
+    } else {
+      setCopied(false);
+      console.error('Unable to copy the encoded asset value.');
+    }
   };
 
   const handleDownloadCode = () => {
@@ -177,7 +270,7 @@ export default function AssetLabelModal({ asset, allAssets = [], onClose }) {
         });
         const a = document.createElement('a');
         a.href = canvas.toDataURL('image/png');
-        a.download = `Barcode_${barcodeValue.replace(/[^a-zA-Z0-9_-]/g, '_')}.png`;
+        a.download = `Barcode_${toSafeFileName(barcodeValue)}.png`;
         a.click();
       } catch (err) {
         console.error('Barcode download error:', err);
@@ -186,7 +279,7 @@ export default function AssetLabelModal({ asset, allAssets = [], onClose }) {
       if (!qrDataUrl) return;
       const a = document.createElement('a');
       a.href = qrDataUrl;
-      a.download = `QR_${assetTag.replace(/[^a-zA-Z0-9_-]/g, '_')}.png`;
+      a.download = `QR_${toSafeFileName(assetTag)}.png`;
       a.click();
     }
   };
@@ -220,6 +313,7 @@ export default function AssetLabelModal({ asset, allAssets = [], onClose }) {
           .toast-container,
           .modal-header,
           .label-controls-bar,
+          .qr-payload-details,
           .print-instructions-tip,
           .modal-footer,
           .modal-close-btn {
@@ -237,6 +331,7 @@ export default function AssetLabelModal({ asset, allAssets = [], onClose }) {
             inset: auto !important;
             width: 100% !important;
             height: auto !important;
+            overflow: visible !important;
           }
 
           .modal-dialog.print-modal-dialog,
@@ -247,6 +342,8 @@ export default function AssetLabelModal({ asset, allAssets = [], onClose }) {
             background: transparent !important;
             box-shadow: none !important;
             border: none !important;
+            max-height: none !important;
+            overflow: visible !important;
             display: flex !important;
             align-items: center !important;
             justify-content: center !important;
@@ -271,6 +368,8 @@ export default function AssetLabelModal({ asset, allAssets = [], onClose }) {
         style={{
           maxWidth: '580px',
           width: '95vw',
+          maxHeight: 'calc(100vh - 2.5rem)',
+          margin: 'auto',
           backgroundColor: 'var(--bg-surface, #ffffff)',
           borderRadius: '12px',
           border: '1px solid var(--border-default, #cbd5e1)',
@@ -290,10 +389,11 @@ export default function AssetLabelModal({ asset, allAssets = [], onClose }) {
             justifyContent: 'space-between',
             alignItems: 'center',
             backgroundColor: 'var(--bg-surface-raised, #f8fafc)',
+            flexShrink: 0,
           }}
         >
-          <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem' }}>
-              <div
+          <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem', minWidth: 0 }}>
+            <div
               style={{
                 width: '36px',
                 height: '36px',
@@ -303,15 +403,25 @@ export default function AssetLabelModal({ asset, allAssets = [], onClose }) {
                 display: 'flex',
                 alignItems: 'center',
                 justifyContent: 'center',
+                flexShrink: 0,
               }}
             >
               {codeType === 'qr' ? <QrCode size={22} /> : <Barcode size={22} />}
             </div>
-            <div>
+            <div style={{ minWidth: 0 }}>
               <h2 style={{ fontSize: '1rem', fontWeight: 800, margin: 0, color: 'var(--text-primary)' }}>
-                {codeType === 'qr' ? 'Print Asset QR Code Sticker' : 'Print Asset Barcode Tag Sticker'}
+                {codeType === 'qr' ? 'Print Asset Tag & QR Sticker' : 'Print Asset Barcode Tag Sticker'}
               </h2>
-              <p style={{ fontSize: '0.74rem', color: 'var(--text-muted)', margin: 0 }}>
+              <p
+                style={{
+                  fontSize: '0.74rem',
+                  color: 'var(--text-muted)',
+                  margin: 0,
+                  whiteSpace: 'nowrap',
+                  overflow: 'hidden',
+                  textOverflow: 'ellipsis',
+                }}
+              >
                 {codeType === 'qr' ? '2D Phone-Scannable QR' : '1D Code 128 Laser Barcode'} • #{assetTag} • {modelName}
               </p>
             </div>
@@ -321,6 +431,7 @@ export default function AssetLabelModal({ asset, allAssets = [], onClose }) {
             onClick={onClose}
             className="btn btn-ghost btn-icon btn-xs"
             aria-label="Close modal"
+            style={{ flexShrink: 0 }}
           >
             <X size={18} />
           </button>
@@ -329,17 +440,26 @@ export default function AssetLabelModal({ asset, allAssets = [], onClose }) {
         {/* Modal Body */}
         <div
           className="modal-body print-modal-body"
-          style={{ padding: '1.15rem', display: 'flex', flexDirection: 'column', gap: '0.9rem' }}
+          style={{
+            padding: '1.15rem',
+            display: 'flex',
+            flexDirection: 'column',
+            gap: '0.85rem',
+            overflowY: 'auto',
+            flex: 1,
+            minHeight: 0,
+          }}
         >
-          {/* Controls Bar 1: Code Format & Source */}
+          {/* Controls Bar 1: Code Format & Source / QR Payload */}
           <div
             className="label-controls-bar no-print"
             style={{
               display: 'flex',
+              flexDirection: codeType === 'qr' ? 'column' : 'row',
               justifyContent: 'space-between',
-              alignItems: 'center',
+              alignItems: codeType === 'qr' ? 'stretch' : 'center',
               flexWrap: 'wrap',
-              gap: '0.65rem',
+              gap: '0.55rem',
               backgroundColor: 'var(--bg-surface-raised, #f8fafc)',
               padding: '0.55rem 0.75rem',
               borderRadius: '8px',
@@ -347,13 +467,14 @@ export default function AssetLabelModal({ asset, allAssets = [], onClose }) {
             }}
           >
             {/* Format: 1D Barcode vs 2D QR */}
-            <div style={{ display: 'flex', alignItems: 'center', gap: '0.4rem' }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: '0.45rem', flexWrap: 'wrap' }}>
               <span
                 style={{
                   fontSize: '0.72rem',
                   fontWeight: 700,
                   color: 'var(--text-muted)',
                   textTransform: 'uppercase',
+                  minWidth: codeType === 'qr' ? '56px' : undefined,
                 }}
               >
                 Type:
@@ -362,9 +483,9 @@ export default function AssetLabelModal({ asset, allAssets = [], onClose }) {
                 <button
                   type="button"
                   style={{
-                    padding: '0.22rem 0.55rem',
+                    padding: '0.24rem 0.6rem',
                     fontSize: '0.74rem',
-                    fontWeight: 700,
+                    fontWeight: 600,
                     borderRadius: '4px',
                     border: codeType === 'barcode' ? '1px solid #0284c7' : '1px solid var(--border-default)',
                     backgroundColor: codeType === 'barcode' ? '#0284c7' : 'var(--bg-surface)',
@@ -382,7 +503,7 @@ export default function AssetLabelModal({ asset, allAssets = [], onClose }) {
                 <button
                   type="button"
                   style={{
-                    padding: '0.22rem 0.55rem',
+                    padding: '0.24rem 0.6rem',
                     fontSize: '0.74rem',
                     fontWeight: 600,
                     borderRadius: '4px',
@@ -404,7 +525,7 @@ export default function AssetLabelModal({ asset, allAssets = [], onClose }) {
 
             {/* Source: Asset Tag vs Serial Number (Barcode) OR Compact vs Full Info (QR) */}
             {codeType === 'barcode' ? (
-              <div style={{ display: 'flex', alignItems: 'center', gap: '0.4rem' }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: '0.4rem', flexWrap: 'wrap' }}>
                 <span
                   style={{
                     fontSize: '0.72rem',
@@ -415,7 +536,7 @@ export default function AssetLabelModal({ asset, allAssets = [], onClose }) {
                 >
                   Encodes:
                 </span>
-                <div style={{ display: 'flex', gap: '0.25rem' }}>
+                <div style={{ display: 'flex', gap: '0.25rem', flexWrap: 'wrap' }}>
                   <button
                     type="button"
                     style={{
@@ -453,13 +574,23 @@ export default function AssetLabelModal({ asset, allAssets = [], onClose }) {
                 </div>
               </div>
             ) : (
-              <div style={{ display: 'flex', alignItems: 'center', gap: '0.4rem' }}>
+              <div
+                style={{
+                  display: 'flex',
+                  alignItems: 'center',
+                  gap: '0.45rem',
+                  flexWrap: 'wrap',
+                  paddingTop: '0.45rem',
+                  borderTop: '1px solid var(--border-default, #e2e8f0)',
+                }}
+              >
                 <span
                   style={{
                     fontSize: '0.72rem',
                     fontWeight: 700,
                     color: 'var(--text-muted)',
                     textTransform: 'uppercase',
+                    minWidth: '56px',
                   }}
                 >
                   QR Data:
@@ -469,7 +600,7 @@ export default function AssetLabelModal({ asset, allAssets = [], onClose }) {
                     <button
                       type="button"
                       style={{
-                        padding: '0.22rem 0.5rem',
+                        padding: '0.22rem 0.55rem',
                         fontSize: '0.72rem',
                         fontWeight: 600,
                         borderRadius: '4px',
@@ -487,7 +618,7 @@ export default function AssetLabelModal({ asset, allAssets = [], onClose }) {
                   <button
                     type="button"
                     style={{
-                      padding: '0.22rem 0.5rem',
+                      padding: '0.22rem 0.55rem',
                       fontSize: '0.72rem',
                       fontWeight: 600,
                       borderRadius: '4px',
@@ -504,7 +635,7 @@ export default function AssetLabelModal({ asset, allAssets = [], onClose }) {
                   <button
                     type="button"
                     style={{
-                      padding: '0.22rem 0.5rem',
+                      padding: '0.22rem 0.55rem',
                       fontSize: '0.72rem',
                       fontWeight: 600,
                       borderRadius: '4px',
@@ -538,7 +669,7 @@ export default function AssetLabelModal({ asset, allAssets = [], onClose }) {
               border: '1px solid var(--border-subtle, #e2e8f0)',
             }}
           >
-            <div style={{ display: 'flex', alignItems: 'center', gap: '0.4rem' }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: '0.4rem', flexWrap: 'wrap' }}>
               <span
                 style={{
                   fontSize: '0.72rem',
@@ -549,11 +680,11 @@ export default function AssetLabelModal({ asset, allAssets = [], onClose }) {
               >
                 Size:
               </span>
-              <div style={{ display: 'flex', gap: '0.25rem' }}>
+              <div style={{ display: 'flex', gap: '0.25rem', flexWrap: 'wrap' }}>
                 <button
                   type="button"
                   style={{
-                    padding: '0.22rem 0.55rem',
+                    padding: '0.22rem 0.5rem',
                     fontSize: '0.72rem',
                     fontWeight: 600,
                     borderRadius: '4px',
@@ -562,14 +693,14 @@ export default function AssetLabelModal({ asset, allAssets = [], onClose }) {
                     color: labelSize === 'standard' ? '#ffffff' : 'var(--text-secondary)',
                     cursor: 'pointer',
                   }}
-                  onClick={() => setLabelSize('standard')}
+                  onClick={() => handleSelectPreset('standard')}
                 >
-                  Standard (2.25" × 1.25")
+                  Standard
                 </button>
                 <button
                   type="button"
                   style={{
-                    padding: '0.22rem 0.55rem',
+                    padding: '0.22rem 0.5rem',
                     fontSize: '0.72rem',
                     fontWeight: 600,
                     borderRadius: '4px',
@@ -578,14 +709,14 @@ export default function AssetLabelModal({ asset, allAssets = [], onClose }) {
                     color: labelSize === 'wide' ? '#ffffff' : 'var(--text-secondary)',
                     cursor: 'pointer',
                   }}
-                  onClick={() => setLabelSize('wide')}
+                  onClick={() => handleSelectPreset('wide')}
                 >
-                  Wide (3.5" × 2")
+                  Wide
                 </button>
                 <button
                   type="button"
                   style={{
-                    padding: '0.22rem 0.55rem',
+                    padding: '0.22rem 0.5rem',
                     fontSize: '0.72rem',
                     fontWeight: 600,
                     borderRadius: '4px',
@@ -594,9 +725,30 @@ export default function AssetLabelModal({ asset, allAssets = [], onClose }) {
                     color: labelSize === 'mini' ? '#ffffff' : 'var(--text-secondary)',
                     cursor: 'pointer',
                   }}
-                  onClick={() => setLabelSize('mini')}
+                  onClick={() => handleSelectPreset('mini')}
                 >
-                  Mini (2" × 0.8")
+                  Mini
+                </button>
+                <button
+                  type="button"
+                  style={{
+                    padding: '0.22rem 0.5rem',
+                    fontSize: '0.72rem',
+                    fontWeight: 600,
+                    borderRadius: '4px',
+                    border: showCustomize || labelSize === 'custom' ? '1px solid #0284c7' : '1px solid var(--border-default)',
+                    backgroundColor: showCustomize || labelSize === 'custom' ? 'rgba(2, 132, 199, 0.12)' : 'var(--bg-surface)',
+                    color: showCustomize || labelSize === 'custom' ? '#0284c7' : 'var(--text-secondary)',
+                    cursor: 'pointer',
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    gap: '0.25rem',
+                  }}
+                  onClick={() => setShowCustomize((v) => !v)}
+                  title="Customize sticker size, QR size, and Vitromed logo"
+                >
+                  <SlidersHorizontal size={11} />
+                  <span>{labelSize === 'custom' ? 'Custom' : 'Logo & Size'}</span>
                 </button>
               </div>
             </div>
@@ -609,7 +761,7 @@ export default function AssetLabelModal({ asset, allAssets = [], onClose }) {
                 title={codeType === 'qr' ? 'Copy Encoded QR Text to Clipboard' : 'Copy Encoded Value to Clipboard'}
                 style={{ display: 'flex', alignItems: 'center', gap: '0.3rem' }}
               >
-                {copied ? <Check size={12} style={{ color: '#10b981' }} /> : <Copy size={12} />}
+                {copied ? <Check size={12} style={{ color: '#21df80' }} /> : <Copy size={12} />}
                 <span>{copied ? 'Copied' : codeType === 'qr' ? 'Copy QR Text' : 'Copy'}</span>
               </button>
               <button
@@ -626,6 +778,125 @@ export default function AssetLabelModal({ asset, allAssets = [], onClose }) {
             </div>
           </div>
 
+          {/* Customizable Vitromed Logo & Sticker Size Drawer */}
+          {showCustomize && (
+            <div
+              className="label-controls-bar no-print"
+              style={{
+                display: 'flex',
+                flexDirection: 'column',
+                gap: '0.6rem',
+                backgroundColor: 'var(--bg-surface-raised, #f8fafc)',
+                padding: '0.65rem 0.8rem',
+                borderRadius: '8px',
+                border: '1px solid var(--border-default, #e2e8f0)',
+                fontSize: '0.72rem',
+              }}
+            >
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '0.4rem' }}>
+                <span style={{ fontWeight: 700, color: 'var(--text-primary)', textTransform: 'uppercase', letterSpacing: '0.02em' }}>
+                  Customize Vitromed Logo & Size
+                </span>
+                <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
+                  <span style={{ color: 'var(--text-muted)', fontSize: '0.68rem' }}>
+                    ~{toApproxInches(stickerWidth)}" × {toApproxInches(stickerHeight)}"
+                  </span>
+                  <button
+                    type="button"
+                    onClick={handleResetCustom}
+                    className="btn btn-outline btn-xs"
+                    style={{ display: 'inline-flex', alignItems: 'center', gap: '0.25rem', padding: '0.15rem 0.45rem' }}
+                  >
+                    <RotateCcw size={11} />
+                    <span>Reset</span>
+                  </button>
+                </div>
+              </div>
+
+              <div
+                style={{
+                  display: 'grid',
+                  gridTemplateColumns: 'repeat(auto-fit, minmax(210px, 1fr))',
+                  gap: '0.5rem 0.9rem',
+                }}
+              >
+                <label style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '0.4rem', color: 'var(--text-secondary)' }}>
+                  <span style={{ fontWeight: 600 }}>Width</span>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '0.35rem' }}>
+                    <input
+                      type="range"
+                      min={220}
+                      max={480}
+                      step={5}
+                      value={stickerWidth}
+                      onChange={(e) => handleCustomDimension(setCustomWidth, Number(e.target.value))}
+                      style={{ width: '95px' }}
+                    />
+                    <span style={{ minWidth: '40px', textAlign: 'right', fontFamily: 'monospace', fontWeight: 700 }}>
+                      {stickerWidth}px
+                    </span>
+                  </div>
+                </label>
+
+                <label style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '0.4rem', color: 'var(--text-secondary)' }}>
+                  <span style={{ fontWeight: 600 }}>Height</span>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '0.35rem' }}>
+                    <input
+                      type="range"
+                      min={95}
+                      max={300}
+                      step={5}
+                      value={stickerHeight}
+                      onChange={(e) => handleCustomDimension(setCustomHeight, Number(e.target.value))}
+                      style={{ width: '95px' }}
+                    />
+                    <span style={{ minWidth: '40px', textAlign: 'right', fontFamily: 'monospace', fontWeight: 700 }}>
+                      {stickerHeight}px
+                    </span>
+                  </div>
+                </label>
+
+                {codeType === 'qr' && (
+                  <label style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '0.4rem', color: 'var(--text-secondary)' }}>
+                    <span style={{ fontWeight: 600 }}>QR Size</span>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: '0.35rem' }}>
+                      <input
+                        type="range"
+                        min={52}
+                        max={180}
+                        step={2}
+                        value={qrDisplaySize}
+                        onChange={(e) => handleCustomDimension(setCustomQrSize, Number(e.target.value))}
+                        style={{ width: '95px' }}
+                      />
+                      <span style={{ minWidth: '40px', textAlign: 'right', fontFamily: 'monospace', fontWeight: 700 }}>
+                        {qrDisplaySize}px
+                      </span>
+                    </div>
+                  </label>
+                )}
+
+                <label style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '0.4rem', color: 'var(--text-secondary)' }}>
+                  <span style={{ fontWeight: 600 }}>Header Logo</span>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '0.35rem' }}>
+                    <input
+                      type="range"
+                      min={10}
+                      max={30}
+                      step={1}
+                      value={headerLogoHeight}
+                      onChange={(e) => handleCustomDimension(setCustomHeaderLogoH, Number(e.target.value))}
+                      style={{ width: '95px' }}
+                    />
+                    <span style={{ minWidth: '40px', textAlign: 'right', fontFamily: 'monospace', fontWeight: 700 }}>
+                      {headerLogoHeight}px
+                    </span>
+                  </div>
+                </label>
+              </div>
+            </div>
+          )}
+
           {/* Sticker Live Preview Box */}
           <div
             className="sticker-preview-wrapper"
@@ -634,10 +905,11 @@ export default function AssetLabelModal({ asset, allAssets = [], onClose }) {
               justifyContent: 'center',
               alignItems: 'center',
               padding: '1.25rem',
-              backgroundColor: '#f1f5f9',
+              backgroundColor: 'var(--bg-surface-elevated, #f1f5f9)',
               borderRadius: '8px',
-              border: '1px dashed #cbd5e1',
-              minHeight: '210px',
+              border: '1px dashed var(--border-strong, #cbd5e1)',
+              minHeight: '195px',
+              overflowX: 'auto',
             }}
           >
             <div
@@ -645,8 +917,8 @@ export default function AssetLabelModal({ asset, allAssets = [], onClose }) {
               id="printable-asset-tag"
               className={`asset-physical-sticker label-size-${labelSize}`}
               style={{
-                width: labelSize === 'wide' ? '370px' : labelSize === 'mini' ? '250px' : '310px',
-                minHeight: labelSize === 'wide' ? '195px' : labelSize === 'mini' ? '105px' : '150px',
+                width: `${stickerWidth}px`,
+                minHeight: `${stickerHeight}px`,
                 backgroundColor: '#ffffff',
                 border: '1.5px solid #0f172a',
                 borderRadius: '6px',
@@ -658,6 +930,7 @@ export default function AssetLabelModal({ asset, allAssets = [], onClose }) {
                 boxSizing: 'border-box',
                 fontFamily: 'system-ui, -apple-system, sans-serif',
                 color: '#0f172a',
+                flexShrink: 0,
               }}
             >
               {/* Header inside sticker */}
@@ -672,15 +945,7 @@ export default function AssetLabelModal({ asset, allAssets = [], onClose }) {
                 }}
               >
                 <div style={{ display: 'flex', alignItems: 'center', gap: '5px' }}>
-                  <img
-                    src={logo}
-                    alt="Vitromed"
-                    style={{
-                      height: labelSize === 'mini' ? '13px' : '16px',
-                      width: 'auto',
-                      objectFit: 'contain',
-                    }}
-                  />
+              
                   <span
                     style={{
                       fontSize: labelSize === 'mini' ? '0.58rem' : '0.68rem',
@@ -719,14 +984,7 @@ export default function AssetLabelModal({ asset, allAssets = [], onClose }) {
                       padding: '2px 0',
                     }}
                   >
-                    <svg
-                      ref={barcodeSvgRef}
-                      style={{
-                        maxWidth: '100%',
-                        height: 'auto',
-                        display: 'block',
-                      }}
-                    />
+                   
                   </div>
 
                   {/* Metadata line below barcode */}
@@ -771,79 +1029,157 @@ export default function AssetLabelModal({ asset, allAssets = [], onClose }) {
                   )}
                 </div>
               ) : (
-                /* 2D QR CODE LAYOUT */
-                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '6px', flex: 1 }}>
-                  <div style={{ display: 'flex', flexDirection: 'column', gap: '2px', flex: 1, minWidth: 0 }}>
-                    <div
-                      style={{
-                        fontSize: labelSize === 'wide' ? '1.05rem' : labelSize === 'mini' ? '0.78rem' : '0.92rem',
-                        fontWeight: 900,
-                        fontFamily: 'monospace',
-                        color: '#0284c7',
-                        letterSpacing: '-0.02em',
-                        lineHeight: 1.1,
-                      }}
-                    >
-                      #{assetTag}
-                    </div>
-
-                    <div style={{ fontSize: labelSize === 'mini' ? '0.55rem' : '0.64rem', color: '#334155', display: 'flex', gap: '3px' }}>
-                      <strong>S/N:</strong>
-                      <span style={{ fontFamily: 'monospace', fontWeight: 700 }}>{serialNo}</span>
-                    </div>
-
-                    <div style={{ fontSize: labelSize === 'mini' ? '0.55rem' : '0.64rem', color: '#334155', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
-                      <strong>Model:</strong> {modelName}
-                    </div>
-
-                    {department && (
-                      <div style={{ fontSize: labelSize === 'mini' ? '0.55rem' : '0.62rem', color: '#64748b' }}>
-                        <strong>Dept:</strong> {department}
-                      </div>
-                    )}
-
-                    {custodian && custodian !== 'Unassigned' && (
-                      <div style={{ fontSize: labelSize === 'mini' ? '0.52rem' : '0.6rem', color: '#059669', fontWeight: 600 }}>
-                        <strong>User:</strong> {custodian}
-                      </div>
-                    )}
-                  </div>
-
-                  {/* QR Image */}
-                  <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', flexShrink: 0 }}>
-                    {qrDataUrl ? (
-                      <img
-                        src={qrDataUrl}
-                        alt="Asset QR Code"
-                        style={{
-                          width: labelSize === 'wide' ? '108px' : labelSize === 'mini' ? '60px' : '84px',
-                          height: labelSize === 'wide' ? '108px' : labelSize === 'mini' ? '60px' : '84px',
-                          objectFit: 'contain',
-                          imageRendering: 'pixelated',
-                          backgroundColor: '#ffffff',
-                          borderRadius: '2px',
-                        }}
-                      />
-                    ) : (
+                /* 2D QR CODE LAYOUT (OG Clean Sticker Design + High-Contrast Scannable QR) */
+                <div style={{ display: 'flex', flexDirection: 'column', flex: 1, justifyContent: 'center', gap: '3px' }}>
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '8px', flex: 1 }}>
+                    <div style={{ display: 'flex', flexDirection: 'column', gap: labelSize === 'mini' ? '1.5px' : '2.5px', flex: 1, minWidth: 0 }}>
                       <div
                         style={{
-                          width: labelSize === 'wide' ? '108px' : labelSize === 'mini' ? '60px' : '84px',
-                          height: labelSize === 'wide' ? '108px' : labelSize === 'mini' ? '60px' : '84px',
-                          display: 'flex',
-                          alignItems: 'center',
-                          justifyContent: 'center',
-                          fontSize: '0.6rem',
-                          color: qrError ? '#ef4444' : '#94a3b8',
-                          textAlign: 'center',
+                          fontSize: labelSize === 'wide' ? '1.08rem' : labelSize === 'mini' ? '0.78rem' : '0.94rem',
+                          fontWeight: 900,
+                          fontFamily: 'monospace',
+                          color: '#0284c7',
+                          letterSpacing: '-0.02em',
+                          lineHeight: 1.15,
+                          whiteSpace: 'nowrap',
+                          overflow: 'hidden',
+                          textOverflow: 'ellipsis',
                         }}
                       >
-                        {qrError ? 'Error' : '...'}
+                        #{assetTag}
                       </div>
-                    )}
-                    <span style={{ fontSize: '0.45rem', fontWeight: 800, color: '#64748b', letterSpacing: '0.04em', marginTop: '1px' }}>
-                      SCAN ME
-                    </span>
+
+                      <div
+                        style={{
+                          fontSize: labelSize === 'mini' ? '0.54rem' : '0.64rem',
+                          color: '#334155',
+                          whiteSpace: 'nowrap',
+                          overflow: 'hidden',
+                          textOverflow: 'ellipsis',
+                        }}
+                      >
+                        <strong>S/N:</strong>{' '}
+                        <span style={{ fontFamily: 'monospace', fontWeight: 700 }}>{serialNo}</span>
+                      </div>
+
+                      <div
+                        style={{
+                          fontSize: labelSize === 'mini' ? '0.54rem' : '0.64rem',
+                          color: '#334155',
+                          whiteSpace: 'nowrap',
+                          overflow: 'hidden',
+                          textOverflow: 'ellipsis',
+                        }}
+                      >
+                        <strong>Model:</strong> {modelName}
+                      </div>
+
+                      {department && (
+                        <div
+                          style={{
+                            fontSize: labelSize === 'mini' ? '0.52rem' : '0.62rem',
+                            color: '#64748b',
+                            whiteSpace: 'nowrap',
+                            overflow: 'hidden',
+                            textOverflow: 'ellipsis',
+                          }}
+                        >
+                          <strong>Dept:</strong> {department}
+                        </div>
+                      )}
+
+                      {custodian && custodian !== 'Unassigned' && (
+                        <div
+                          style={{
+                            fontSize: labelSize === 'mini' ? '0.52rem' : '0.62rem',
+                            color: '#059669',
+                            fontWeight: 600,
+                            whiteSpace: 'nowrap',
+                            overflow: 'hidden',
+                            textOverflow: 'ellipsis',
+                          }}
+                        >
+                          <strong>User:</strong> {custodian}
+                        </div>
+                      )}
+                    </div>
+
+                    {/* QR Image (Crisp OG frame + Vitromed logo + customizable scannable size) */}
+                    <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', flexShrink: 0 }}>
+                      {qrDataUrl ? (
+                        <img
+                          src={qrDataUrl}
+                          alt="Asset QR Code"
+                          style={{
+                            width: `${qrDisplaySize}px`,
+                            height: `${qrDisplaySize}px`,
+                            objectFit: 'contain',
+                            imageRendering: 'pixelated',
+                            backgroundColor: '#ffffff',
+                            border: '1px solid #e2e8f0',
+                            borderRadius: '3px',
+                            padding: '2px',
+                            boxSizing: 'border-box',
+                          }}
+                        />
+                      ) : (
+                        <div
+                          style={{
+                            width: `${qrDisplaySize}px`,
+                            height: `${qrDisplaySize}px`,
+                            display: 'flex',
+                            alignItems: 'center',
+                            justifyContent: 'center',
+                            fontSize: '0.6rem',
+                            color: qrError ? '#ef4444' : '#94a3b8',
+                            border: '1px solid #e2e8f0',
+                            borderRadius: '3px',
+                            backgroundColor: '#f8fafc',
+                            textAlign: 'center',
+                          }}
+                        >
+                          {qrError ? 'Error' : '...'}
+                        </div>
+                      )}
+                      <span
+                        style={{
+                          fontSize: labelSize === 'mini' ? '0.42rem' : '0.46rem',
+                          fontWeight: 800,
+                          color: '#64748b',
+                          letterSpacing: '0.04em',
+                          marginTop: '2px',
+                          whiteSpace: 'nowrap',
+                        }}
+                      >
+                        {qrMode === 'user_assets' && userAssignedAssets.length > 0
+                          ? `SCAN • ${userAssignedAssets.length} ASSETS`
+                          : 'SCAN ME'}
+                      </span>
+                    </div>
                   </div>
+
+                  {labelSize === 'wide' && (
+                    <div
+                      style={{
+                        width: '100%',
+                        display: 'flex',
+                        justifyContent: 'space-between',
+                        gap: '8px',
+                        fontSize: '0.6rem',
+                        color: '#475569',
+                        borderTop: '1px dashed #e2e8f0',
+                        paddingTop: '3px',
+                        marginTop: '2px',
+                      }}
+                    >
+                      <div style={{ whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+                        <strong>Facility:</strong> {asset.plant || 'Vitromed'}
+                      </div>
+                      <div style={{ whiteSpace: 'nowrap', flexShrink: 0 }}>
+                        <strong>Status:</strong> {asset.status || 'Active'}
+                      </div>
+                    </div>
+                  )}
                 </div>
               )}
 
@@ -860,15 +1196,14 @@ export default function AssetLabelModal({ asset, allAssets = [], onClose }) {
                   letterSpacing: '0.04em',
                 }}
               >
-                PROPERTY OF VITROMED • DO NOT REMOVE
+                ISSUED BY VITROMED  HEALTHCARE• DO NOT REMOVE
               </div>
             </div>
           </div>
-
+ 
           {codeType === 'qr' && qrPayload && (
             <details
-              open
-              className="no-print"
+              className="qr-payload-details no-print"
               style={{
                 fontSize: '0.73rem',
                 color: 'var(--text-secondary)',
@@ -879,9 +1214,9 @@ export default function AssetLabelModal({ asset, allAssets = [], onClose }) {
               }}
             >
               <summary style={{ cursor: 'pointer', fontWeight: 700, color: 'var(--text-primary)' }}>
-                {userAssignedAssets.length > 0 && custodian && custodian !== 'Unassigned'
-                  ? `QR Encoded Text (includes all ${userAssignedAssets.length} ${userAssignedAssets.length === 1 ? 'asset' : 'assets'} assigned to ${custodian})`
-                  : 'Preview QR Encoded Text'}
+                {qrMode === 'user_assets' && userAssignedAssets.length > 0 && custodian && custodian !== 'Unassigned'
+                  ? `Inspect QR Encoded Text (${userAssignedAssets.length} ${userAssignedAssets.length === 1 ? 'asset' : 'assets'} assigned to ${custodian})`
+                  : 'Inspect QR Encoded Text'}
               </summary>
               <pre
                 style={{
@@ -929,11 +1264,14 @@ export default function AssetLabelModal({ asset, allAssets = [], onClose }) {
             justifyContent: 'space-between',
             alignItems: 'center',
             backgroundColor: 'var(--bg-surface-raised, #f8fafc)',
+            flexShrink: 0,
+            flexWrap: 'wrap',
+            gap: '0.5rem',
           }}
         >
           <div style={{ fontSize: '0.72rem', color: 'var(--text-muted)' }}>
             {codeType === 'qr'
-              ? 'Offline Plain-Text QR • Scans with any Phone Camera or 2D Reader'
+              ? `Offline Plain-Text QR (ECL ${qrEcl}) • Scans with any Phone Camera or 2D Reader`
               : 'Code 128 Laser Compatible • Scans with any 1D/2D Reader'}
           </div>
           <div style={{ display: 'flex', gap: '0.5rem' }}>

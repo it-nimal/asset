@@ -29,9 +29,9 @@ import { api } from '../../services/api';
 import { useToast } from '../common/Toast';
 import { hasSoftwareLicensing } from '../../constants/specifications';
 import { useAuth } from '../../context/AuthContext';
-import { getEmployeeAssets } from '../../utils/employeeAssets';
+import { getEmployeeAssets, resolveCanonicalEmployee } from '../../utils/employeeAssets';
 import AssetAllocationModal from '../allocation/AssetAllocationModal';
-import InventoryQrModal from '../assets/InventoryQrModal';
+import UserAssetsQrModal from './UserAssetsQrModal';
 
 export default function EmployeeProfileModal({
   employee: rawEmployee,
@@ -48,17 +48,7 @@ export default function EmployeeProfileModal({
   // Resolve partial custodian object (e.g. from AssetTable row click) to the full Employee record
   const employee = useMemo(() => {
     if (!rawEmployee) return rawEmployee;
-    const rawId = rawEmployee._id || rawEmployee.id;
-    const rawCode = (rawEmployee.employeeId || rawEmployee.empCode || '').trim().toLowerCase();
-    const rawEmail = (rawEmployee.email || '').trim().toLowerCase();
-    const rawName = (rawEmployee.name || '').trim().toLowerCase();
-    const match = (allEmployees || []).find((e) => {
-      if (rawId && (e._id === rawId || e.id === rawId)) return true;
-      if (rawCode && ((e.employeeId || '').trim().toLowerCase() === rawCode || (e.empCode || '').trim().toLowerCase() === rawCode)) return true;
-      if (rawEmail && (e.email || '').trim().toLowerCase() === rawEmail) return true;
-      if (rawName && (e.name || '').trim().toLowerCase() === rawName) return true;
-      return false;
-    });
+    const match = resolveCanonicalEmployee(rawEmployee, allEmployees);
     return match ? { ...rawEmployee, ...match } : rawEmployee;
   }, [rawEmployee, allEmployees]);
 
@@ -1956,18 +1946,12 @@ export default function EmployeeProfileModal({
       )}
 
       {/* User Assigned Assets QR Modal */}
-      <InventoryQrModal
+      <UserAssetsQrModal
         isOpen={showUserQrModal}
         onClose={() => setShowUserQrModal(false)}
-        filteredAssets={currentAssets}
-        allAssets={assets}
-        filterSummary={`${employee.name || 'Employee'}${employee.employeeId || employee.empCode ? ` (${employee.employeeId || employee.empCode})` : ''} — Assigned Assets`}
-        initialScope="filtered"
-        portalContext={{
-          qrView: 'user',
-          empCode: employee.employeeId || employee.empCode || '',
-          empName: employee.name || '',
-        }}
+        employeeName={employee.name || ''}
+        empCode={employee.employeeId || employee.empCode || ''}
+        assets={currentAssets}
       />
     </>
   );

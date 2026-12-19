@@ -17,7 +17,7 @@ import * as XLSX from 'xlsx';
 import { api } from '../../services/api';
 import { useToast } from '../common/Toast';
 import { useAuth } from '../../context/AuthContext';
-import { COMPANY_DEPARTMENTS, COMPANY_PLANTS } from '../../constants/organization';
+import { COMPANY_PLANTS } from '../../constants/organization';
 import { downloadEmployeeExcelTemplate, downloadEmployeeCSVTemplate } from '../../utils/excelTemplate';
 
 const normalizeOptionalContact = (val) => {
@@ -56,13 +56,12 @@ export default function BulkAddEmployeesModal({
   const [parsedRows, setParsedRows] = useState([]);
   const [importResult, setImportResult] = useState(null);
 
-  // Department and Location options
+  // Department and Location options (strictly from DB departments)
   const deptList = Array.from(
-    new Set([
-      ...COMPANY_DEPARTMENTS,
-      ...departments.map((d) => (typeof d === 'object' ? d.name : d)).filter(Boolean),
-    ])
-  );
+    new Set(
+      departments.map((d) => (typeof d === 'object' ? d.name : d)).filter(Boolean)
+    )
+  ).sort();
 
   const plantList = Array.from(
     new Set([

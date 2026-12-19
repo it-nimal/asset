@@ -765,7 +765,7 @@ export function buildUserAssetsOnlyQrText({ userName = '', empCode = '', assets 
       label: 'Compact User List',
       joiner: '\n',
       format: (a, idx) => {
-        const tag = cleanVal(a.assetNo || a.assetTag) || 'NO-TAG';
+        // const tag = cleanVal(a.assetNo || a.assetTag) || 'NO-TAG';
         const type = cleanVal(a.deviceType || a.category) || 'Asset';
         const makeModel = cleanVal([a.make, a.model].filter(Boolean).join(' '));
         const sr = cleanVal(a.sr || a.serialNo || a.serialNumber);
@@ -785,7 +785,7 @@ export function buildUserAssetsOnlyQrText({ userName = '', empCode = '', assets 
 
   const makeHeader = (packedCount, truncated) => {
     const lines = [
-      'VITROMED USER ASSETS',
+      'VITROMED IT ASSETS',
       `User: ${userLabel}`,
       truncated
         ? `Assigned Assets: ${packedCount} of ${assets.length}`

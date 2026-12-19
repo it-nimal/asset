@@ -38,6 +38,7 @@ import {
 import { STATUS_COLORS } from './AssetTable';
 import { useToast } from '../common/Toast';
 import { api } from '../../services/api';
+import { resolveCanonicalEmployee } from '../../utils/employeeAssets';
 import logo from '../photos/VitromedLogo.png';
 import AssetLabelModal from './AssetLabelModal';
 import {
@@ -117,12 +118,14 @@ export default function AssetDetailsModal({
   const handleInspectCustodian = () => {
     const target = currentAsset || asset;
     if (!target?.userName || target.userName === 'Unassigned') return;
-    const emp = (employees || []).find(
-      (e) =>
-        (target.assignedEmployeeId && (e._id === target.assignedEmployeeId || e.id === target.assignedEmployeeId)) ||
-        (target.empCode && e.employeeId && e.employeeId.toLowerCase() === target.empCode.toLowerCase()) ||
-        (target.mailId && e.email && e.email.toLowerCase() === target.mailId.toLowerCase()) ||
-        (e.name && e.name.toLowerCase() === target.userName.toLowerCase())
+    const emp = resolveCanonicalEmployee(
+      {
+        _id: target.assignedEmployeeId || undefined,
+        name: target.userName,
+        employeeId: target.empCode || '',
+        email: target.mailId || '',
+      },
+      employees
     ) || {
       name: target.userName,
       employeeId: target.empCode || '',

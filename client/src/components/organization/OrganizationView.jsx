@@ -15,7 +15,6 @@ import {
   Upload,
   Eye,
 } from 'lucide-react';
-import { COMPANY_DEPARTMENTS } from '../../constants/organization';
 import BulkAddEmployeesModal from './BulkAddEmployeesModal';
 import EmployeeProfileModal from './EmployeeProfileModal';
 import DepartmentListTab from './DepartmentListTab';
@@ -128,9 +127,8 @@ export default function OrganizationView({
 
   const deptList = useMemo(() => {
     const fromDepts = departments.map((d) => normalizeDepartmentName(d.name)).filter(Boolean);
-    const fromEmps = employees.map((e) => normalizeDepartmentName(e.department)).filter(Boolean);
-    return Array.from(new Set([...COMPANY_DEPARTMENTS.map(normalizeDepartmentName), ...fromDepts, ...fromEmps])).sort();
-  }, [departments, employees]);
+    return Array.from(new Set(fromDepts)).sort();
+  }, [departments]);
 
   return (
     <div className="page-container">
