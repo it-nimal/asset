@@ -1,0 +1,529 @@
+{
+  "info": {
+    "name": "AssetFlow Postman Practice (Beginner Safe)",
+    "description": "Is collection se AssetFlow website (http://localhost:5005/api) par Postman safely practice kar sakte ho.\n\nSetup:\n1. Import `AssetFlow_Local.postman_environment.json` and select `AssetFlow Local (Port 5005)` top-right.\n2. Folder `01` mein `Login` request ki body mein apna real password daal kar Send karo (token auto-save ho jayega).\n3. Folder `02` saare safe GET requests hain (database change nahi hoga).\n4. Folder `03` mein ek temporary Location par full CRUD cycle (POST -> GET -> PUT -> DELETE -> 404 check) hai jo end mein khud clean ho jaata hai.",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "auth": {
+    "type": "bearer",
+    "bearer": [
+      {
+        "key": "token",
+        "value": "{{token}}",
+        "type": "string"
+      }
+    ]
+  },
+  "item": [
+    {
+      "name": "01. Start Here (Health & Auth)",
+      "item": [
+        {
+          "name": "1. Health Check (No Auth)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status code is 200', () => pm.response.to.have.status(200));",
+                  "pm.test('Response time < 2000ms', () => pm.expect(pm.response.responseTime).to.be.below(2000));",
+                  "const json = pm.response.json();",
+                  "pm.test('API status is OK', () => pm.expect(json.status).to.eql('OK'));",
+                  "pm.test('PostgreSQL database is connected', () => pm.expect(json.database.connected).to.eql(true));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "auth": { "type": "noauth" },
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/health",
+              "host": ["{{baseUrl}}"],
+              "path": ["health"]
+            },
+            "description": "Sabse pehle yeh request bhejo. Ismein auth ki zaroorat nahi hai — check karta hai server (5005) aur PostgreSQL (5434) online hain ya nahi."
+          }
+        },
+        {
+          "name": "2. Test Missing Token (Expect 401)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Blocked without token (401)', () => pm.response.to.have.status(401));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "auth": { "type": "noauth" },
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/assets",
+              "host": ["{{baseUrl}}"],
+              "path": ["assets"]
+            },
+            "description": "Negative test practice: bina Bearer token ke protected route hit karoge to server 401 Unauthorized return karega."
+          }
+        },
+        {
+          "name": "3. Login (Auto-saves Token)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Login succeeded (200)', () => pm.response.to.have.status(200));",
+                  "const json = pm.response.json();",
+                  "pm.test('Token returned', () => pm.expect(json.token).to.be.a('string').and.not.empty);",
+                  "if (json.token) pm.environment.set('token', json.token);",
+                  "const uid = json.user && (json.user._id || json.user.id);",
+                  "if (uid) pm.environment.set('userId', uid);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "auth": { "type": "noauth" },
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"email\": \"admin@vitromed.com\",\n  \"password\": \"YOUR_PASSWORD\"\n}",
+              "options": { "raw": { "language": "json" } }
+            },
+            "url": {
+              "raw": "{{baseUrl}}/auth/login",
+              "host": ["{{baseUrl}}"],
+              "path": ["auth", "login"]
+            },
+            "description": "YOUR_PASSWORD ko apne actual login password se replace karke Send karo. Test script automatically `token` aur `userId` ko environment mein save kar degi."
+          }
+        },
+        {
+          "name": "4. Get My Profile (/auth/me)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status code is 200', () => pm.response.to.have.status(200));",
+                  "const json = pm.response.json();",
+                  "pm.test('Response is JSON object', () => pm.expect(json).to.be.an('object'));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/auth/me",
+              "host": ["{{baseUrl}}"],
+              "path": ["auth", "me"]
+            },
+            "description": "Verify karta hai ki saved Bearer token valid hai aur logged-in user ki details return karta hai."
+          }
+        }
+      ]
+    },
+    {
+      "name": "02. Safe Read Practice (GET Only)",
+      "item": [
+        {
+          "name": "Dashboard Stats Summary",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status code is 200', () => pm.response.to.have.status(200));",
+                  "pm.test('Valid JSON response', () => pm.expect(pm.response.json()).to.be.an('object'));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/stats/summary",
+              "host": ["{{baseUrl}}"],
+              "path": ["stats", "summary"]
+            },
+            "description": "Dashboard cards par dikhne wale summary counts fetch karta hai."
+          }
+        },
+        {
+          "name": "List All Assets",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status code is 200', () => pm.response.to.have.status(200));",
+                  "pm.test('Content-Type is JSON', () => pm.response.to.have.header('Content-Type'));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/assets",
+              "host": ["{{baseUrl}}"],
+              "path": ["assets"]
+            },
+            "description": "Saare assets ki list laata hai. Isse response structure dekhna seekho."
+          }
+        },
+        {
+          "name": "Filter Assets (Query Params)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status code is 200', () => pm.response.to.have.status(200));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/assets?status=Assigned&department=IT&search=",
+              "host": ["{{baseUrl}}"],
+              "path": ["assets"],
+              "query": [
+                { "key": "status", "value": "Assigned" },
+                { "key": "department", "value": "IT" },
+                { "key": "search", "value": "" }
+              ]
+            },
+            "description": "Query params practice: Params tab mein jaake `status` (e.g. Available / Assigned) ya `department` change karke test karo."
+          }
+        },
+        {
+          "name": "Available Assets",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status code is 200', () => pm.response.to.have.status(200));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/assets/available",
+              "host": ["{{baseUrl}}"],
+              "path": ["assets", "available"]
+            },
+            "description": "Sirf unassigned / available assets return karta hai."
+          }
+        },
+        {
+          "name": "Warranty Summary",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status code is 200', () => pm.response.to.have.status(200));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/warranty/summary",
+              "host": ["{{baseUrl}}"],
+              "path": ["warranty", "summary"]
+            },
+            "description": "Warranty expiring/expired summary check karne ke liye."
+          }
+        },
+        {
+          "name": "List Employees",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status code is 200', () => pm.response.to.have.status(200));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/employees",
+              "host": ["{{baseUrl}}"],
+              "path": ["employees"]
+            },
+            "description": "All employees directory list."
+          }
+        },
+        {
+          "name": "List Departments",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status code is 200', () => pm.response.to.have.status(200));",
+                  "const json = pm.response.json();",
+                  "pm.test('success is true', () => pm.expect(json.success).to.eql(true));",
+                  "pm.test('data is array', () => pm.expect(json.data).to.be.an('array'));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/departments",
+              "host": ["{{baseUrl}}"],
+              "path": ["departments"]
+            },
+            "description": "Departments list with `success: true` and `data: [...]` assertion example."
+          }
+        },
+        {
+          "name": "List Locations",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status code is 200', () => pm.response.to.have.status(200));",
+                  "const json = pm.response.json();",
+                  "pm.test('success is true', () => pm.expect(json.success).to.eql(true));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/locations",
+              "host": ["{{baseUrl}}"],
+              "path": ["locations"]
+            },
+            "description": "Locations list fetch karta hai."
+          }
+        },
+        {
+          "name": "Recent Audit Logs (limit & sort)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status code is 200', () => pm.response.to.have.status(200));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/audit-logs?limit=10&sort=newest",
+              "host": ["{{baseUrl}}"],
+              "path": ["audit-logs"],
+              "query": [
+                { "key": "limit", "value": "10" },
+                { "key": "sort", "value": "newest" }
+              ]
+            },
+            "description": "Pagination/sorting practice: `limit=5` ya `sort=oldest` try karo."
+          }
+        }
+      ]
+    },
+    {
+      "name": "03. Full CRUD Practice (Safe Dummy Location)",
+      "item": [
+        {
+          "name": "1. Create Dummy Location (POST -> 201)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Created (201)', () => pm.response.to.have.status(201));",
+                  "const json = pm.response.json();",
+                  "pm.test('success is true', () => pm.expect(json.success).to.eql(true));",
+                  "const id = json.data && (json.data._id || json.data.id);",
+                  "pm.test('ID returned', () => pm.expect(id).to.be.a('string').and.not.empty);",
+                  "if (id) pm.environment.set('practiceLocationId', id);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"name\": \"Postman Practice Lab\",\n  \"building\": \"Test Tower\",\n  \"floor\": \"1st Floor\",\n  \"room\": \"Lab 101\",\n  \"address\": \"Temporary practice record\"\n}",
+              "options": { "raw": { "language": "json" } }
+            },
+            "url": {
+              "raw": "{{baseUrl}}/locations",
+              "host": ["{{baseUrl}}"],
+              "path": ["locations"]
+            },
+            "description": "Ek dummy location create karta hai (koi side-effect user account nahi banta) aur `practiceLocationId` environment variable save kar deta hai."
+          }
+        },
+        {
+          "name": "2. Get Created Location (GET -> 200)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status code is 200', () => pm.response.to.have.status(200));",
+                  "const json = pm.response.json();",
+                  "pm.test('Name matches', () => pm.expect(json.data.name).to.eql('Postman Practice Lab'));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/locations/{{practiceLocationId}}",
+              "host": ["{{baseUrl}}"],
+              "path": ["locations", "{{practiceLocationId}}"]
+            },
+            "description": "Step 1 mein banaye hue location ko path param (`:id`) se fetch karta hai."
+          }
+        },
+        {
+          "name": "3. Update Created Location (PUT -> 200)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status code is 200', () => pm.response.to.have.status(200));",
+                  "const json = pm.response.json();",
+                  "pm.test('Room updated', () => pm.expect(json.data.room).to.eql('Lab 202'));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "PUT",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"floor\": \"2nd Floor\",\n  \"room\": \"Lab 202\"\n}",
+              "options": { "raw": { "language": "json" } }
+            },
+            "url": {
+              "raw": "{{baseUrl}}/locations/{{practiceLocationId}}",
+              "host": ["{{baseUrl}}"],
+              "path": ["locations", "{{practiceLocationId}}"]
+            },
+            "description": "Step 1 wale location ka `floor` aur `room` update karta hai."
+          }
+        },
+        {
+          "name": "4. Delete Created Location (DELETE -> 200)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status code is 200', () => pm.response.to.have.status(200));",
+                  "const json = pm.response.json();",
+                  "pm.test('success is true', () => pm.expect(json.success).to.eql(true));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "DELETE",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/locations/{{practiceLocationId}}",
+              "host": ["{{baseUrl}}"],
+              "path": ["locations", "{{practiceLocationId}}"]
+            },
+            "description": "Dummy location delete karke database clean kar deta hai."
+          }
+        },
+        {
+          "name": "5. Verify Deleted Location (GET -> 404)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Deleted record returns 404', () => pm.response.to.have.status(404));",
+                  "pm.environment.unset('practiceLocationId');"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/locations/{{practiceLocationId}}",
+              "host": ["{{baseUrl}}"],
+              "path": ["locations", "{{practiceLocationId}}"]
+            },
+            "description": "Confirm karta hai ki delete ho chuka record ab 404 return kar raha hai, aur `practiceLocationId` env variable clear kar deta hai."
+          }
+        }
+      ]
+    }
+  ]
+}
