@@ -16,9 +16,13 @@ import {
   ArrowRightLeft,
   Undo2,
   Eye,
+  ArrowUpDown,
+  ArrowUp,
+  ArrowDown,
 } from 'lucide-react';
 import { useToast } from '../common/Toast';
 import { normalizeDepartmentName } from '../../utils/format';
+import { compareSortValues, getMakeModelLabel } from '../../utils/tableSort';
 
 const INVENTORY_STATUSES = [
   { id: 'all', label: 'All Inventory', icon: Boxes, color: '#38bdf8' },
@@ -69,6 +73,8 @@ export default function InventoryView({
   const [selectedPlant, setSelectedPlant] = useState('All');
   const [selectedDept, setSelectedDept] = useState('All');
   const [searchTerm, setSearchTerm] = useState('');
+  const [sortBy, setSortBy] = useState('assetNo');
+  const [sortOrder, setSortOrder] = useState('asc');
   const [currentPage, setCurrentPage] = useState(1);
   const itemsPerPage = 15;
 
@@ -207,12 +213,38 @@ export default function InventoryView({
     });
   }, [assets, selectedStatus, selectedCategory, selectedDeviceType, selectedPlant, selectedDept, searchTerm]);
 
+  const handleSort = (field) => {
+    if (sortBy === field) {
+      setSortOrder((prev) => (prev === 'asc' ? 'desc' : 'asc'));
+    } else {
+      setSortBy(field);
+      setSortOrder('asc');
+    }
+    setCurrentPage(1);
+  };
+
+  const getSortIcon = (field) => {
+    if (sortBy !== field) return <ArrowUpDown size={12} color="var(--text-faint)" />;
+    return sortOrder === 'asc' ? <ArrowUp size={12} color="#38bdf8" /> : <ArrowDown size={12} color="#38bdf8" />;
+  };
+
+  // Sorted Assets
+  const sortedAssets = useMemo(() => {
+    const getSortValue = (a) => {
+      if (sortBy === 'model') return getMakeModelLabel(a);
+      if (sortBy === 'category') return a.category || a.deviceType || '';
+      if (sortBy === 'condition') return a.condition || 'Good';
+      return a[sortBy] ?? '';
+    };
+    return [...filteredAssets].sort((a, b) => compareSortValues(getSortValue(a), getSortValue(b), sortOrder));
+  }, [filteredAssets, sortBy, sortOrder]);
+
   // Pagination
-  const totalPages = Math.max(1, Math.ceil(filteredAssets.length / itemsPerPage));
+  const totalPages = Math.max(1, Math.ceil(sortedAssets.length / itemsPerPage));
   const paginatedAssets = useMemo(() => {
     const start = (currentPage - 1) * itemsPerPage;
-    return filteredAssets.slice(start, start + itemsPerPage);
-  }, [filteredAssets, currentPage]);
+    return sortedAssets.slice(start, start + itemsPerPage);
+  }, [sortedAssets, currentPage]);
 
   const handleExportCSV = () => {
     if (filteredAssets.length === 0) {
@@ -616,22 +648,68 @@ export default function InventoryView({
           <table className="table-modern">
             <thead>
               <tr>
-                <th>Asset Tag</th>
-                <th>Hardware / Model</th>
-                <th>Serial Number</th>
-                <th>Category</th>
-                <th>Status</th>
-                <th>Plant / Facility</th>
-                <th>Department</th>
-                <th>Custodian</th>
-                <th>Condition</th>
+                <th style={{ width: '60px', textAlign: 'center', whiteSpace: 'nowrap' }}>Sr. No.</th>
+                <th onClick={() => handleSort('assetNo')} style={{ cursor: 'pointer', userSelect: 'none' }}>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '0.35rem' }}>
+                    <span>Asset Tag</span>
+                    {getSortIcon('assetNo')}
+                  </div>
+                </th>
+                <th onClick={() => handleSort('model')} style={{ cursor: 'pointer', userSelect: 'none' }}>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '0.35rem' }}>
+                    <span>Hardware / Model</span>
+                    {getSortIcon('model')}
+                  </div>
+                </th>
+                <th onClick={() => handleSort('sr')} style={{ cursor: 'pointer', userSelect: 'none' }}>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '0.35rem' }}>
+                    <span>Serial Number</span>
+                    {getSortIcon('sr')}
+                  </div>
+                </th>
+                <th onClick={() => handleSort('category')} style={{ cursor: 'pointer', userSelect: 'none' }}>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '0.35rem' }}>
+                    <span>Category</span>
+                    {getSortIcon('category')}
+                  </div>
+                </th>
+                <th onClick={() => handleSort('status')} style={{ cursor: 'pointer', userSelect: 'none' }}>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '0.35rem' }}>
+                    <span>Status</span>
+                    {getSortIcon('status')}
+                  </div>
+                </th>
+                <th onClick={() => handleSort('plant')} style={{ cursor: 'pointer', userSelect: 'none' }}>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '0.35rem' }}>
+                    <span>Plant / Facility</span>
+                    {getSortIcon('plant')}
+                  </div>
+                </th>
+                <th onClick={() => handleSort('department')} style={{ cursor: 'pointer', userSelect: 'none' }}>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '0.35rem' }}>
+                    <span>Department</span>
+                    {getSortIcon('department')}
+                  </div>
+                </th>
+                <th onClick={() => handleSort('userName')} style={{ cursor: 'pointer', userSelect: 'none' }}>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '0.35rem' }}>
+                    <span>Custodian</span>
+                    {getSortIcon('userName')}
+                  </div>
+                </th>
+                <th onClick={() => handleSort('condition')} style={{ cursor: 'pointer', userSelect: 'none' }}>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '0.35rem' }}>
+                    <span>Condition</span>
+                    {getSortIcon('condition')}
+                  </div>
+                </th>
                 <th style={{ textAlign: 'right' }}>Actions</th>
               </tr>
             </thead>
             <tbody>
               {paginatedAssets.length === 0 ? (
                 <tr>
-                  <td colSpan={10} style={{ textAlign: 'center', padding: '3.5rem 1rem' }}>
+                  <td colSpan={11} style={{ textAlign: 'center', padding: '3.5rem 1rem' }}>
                     <Boxes size={36} color="var(--text-faint)" style={{ margin: '0 auto 0.75rem', opacity: 0.5 }} />
                     <div style={{ fontSize: '0.92rem', fontWeight: 600, color: 'var(--text-secondary)' }}>
                       No inventory assets found
@@ -642,13 +720,18 @@ export default function InventoryView({
                   </td>
                 </tr>
               ) : (
-                paginatedAssets.map((asset) => {
+                paginatedAssets.map((asset, idx) => {
                   const badge = getStatusBadge(asset.status);
                   const isAvailable = asset.status === 'Available' || asset.status === 'In Stock';
                   const isAssigned = asset.status === 'Assigned';
 
                   return (
                     <tr key={asset._id || asset.id}>
+                      {/* Sr. No. */}
+                      <td style={{ textAlign: 'center', fontFamily: 'var(--font-mono)', fontSize: '0.76rem', color: 'var(--text-muted)', fontWeight: 600, whiteSpace: 'nowrap' }}>
+                        {(currentPage - 1) * itemsPerPage + idx + 1}
+                      </td>
+
                       {/* Asset Tag */}
                       <td style={{ fontWeight: 700, fontFamily: 'var(--font-mono)', color: 'var(--primary)' }}>
                         <button

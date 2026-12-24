@@ -129,14 +129,18 @@ model User {
 }
 
 model Department {
-  id        String   @id @default(cuid())
-  name      String   @unique
-  code      String   @unique
-  manager   String   @default("Head of Department")
-  location  String   @default("Vitromed")
-  createdAt DateTime @default(now())
-  updatedAt DateTime @updatedAt
+  id                   String   @id @default(cuid())
+  name                 String   @unique
+  code                 String   @unique
+  manager              String   @default("Head of Department")
+  location             String   @default("Vitromed")
+  hodEmployeeId        String?
+  hodAccountEmployeeId String?
+  createdAt            DateTime @default(now())
+  updatedAt            DateTime @updatedAt
 
+  @@index([hodEmployeeId])
+  @@index([hodAccountEmployeeId])
   @@map("departments")
 }
 
@@ -169,12 +173,14 @@ model Employee {
   joiningDate          DateTime? @default(now())
   status               String    @default("Active")
   allocatedAssetsCount Int       @default(0)
+  isHodAccount         Boolean   @default(false)
   createdAt            DateTime  @default(now())
   updatedAt            DateTime  @updatedAt
 
   @@index([department])
   @@index([status])
   @@index([name])
+  @@index([isHodAccount])
   @@map("employees")
 }
 
@@ -432,16 +438,27 @@ model AuditLog {
 }
 
 model Notification {
-  id        String   @id @default(cuid())
-  title     String
-  message   String
-  type      String   @default("alert")
-  read      Boolean  @default(false)
-  link      String?
-  createdAt DateTime @default(now())
-  updatedAt DateTime @updatedAt
+  id                  String   @id @default(cuid())
+  title               String
+  message             String
+  type                String   @default("alert")
+  read                Boolean  @default(false)
+  link                String?
+  recipientUserId     String?
+  recipientEmployeeId String?
+  recipientEmpCode    String?
+  recipientEmail      String?
+  recipientRole       String?
+  department          String?
+  createdAt           DateTime @default(now())
+  updatedAt           DateTime @updatedAt
 
   @@index([read, createdAt(sort: Desc)])
+  @@index([recipientUserId])
+  @@index([recipientEmployeeId])
+  @@index([recipientEmpCode])
+  @@index([recipientEmail])
+  @@index([recipientRole])
   @@map("notifications")
 }
 

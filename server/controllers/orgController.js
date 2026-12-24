@@ -1,10 +1,17 @@
 import {
   Department,
+  Employee,
   Location,
   Vendor,
   Maintenance,
 } from '../models/Asset.js';
 import { normalizeDepartmentName } from '../utils/textHelpers.js';
+import { recordAuditLog } from '../utils/auditService.js';
+import {
+  ensureDepartmentHodAccount,
+  ensureAllDepartmentHodAccounts,
+  enrichDepartmentsWithHod,
+} from '../utils/hodHelpers.js';
 
 // ==========================================
 // ORGCONTROLLER
@@ -37,6 +44,7 @@ export const COMPANY_DEPARTMENTS = [
 ];
 
 let departmentsEnsured = false;
+let hodSlotsEnsured = false;
 let locationsEnsured = false;
 
 export const getDepartments = async (req, res) => {
@@ -55,8 +63,13 @@ export const getDepartments = async (req, res) => {
       }
       departmentsEnsured = true;
     }
+    if (!hodSlotsEnsured) {
+      await ensureAllDepartmentHodAccounts();
+      hodSlotsEnsured = true;
+    }
     const departments = await Department.find().sort({ name: 1 });
-    res.status(200).json({ success: true, data: departments });
+    const enriched = await enrichDepartmentsWithHod(departments);
+    res.status(200).json({ success: true, data: enriched });
   } catch (err) {
     res.status(500).json({ success: false, message: err.message });
   }
@@ -66,7 +79,9 @@ export const getDepartmentById = async (req, res) => {
   try {
     const dept = await Department.findById(req.params.id);
     if (!dept) return res.status(404).json({ success: false, message: 'Department not found' });
-    res.status(200).json({ success: true, data: dept });
+    await ensureDepartmentHodAccount(dept);
+    const [enriched] = await enrichDepartmentsWithHod([dept]);
+    res.status(200).json({ success: true, data: enriched });
   } catch (err) {
     res.status(500).json({ success: false, message: err.message });
   }
@@ -85,7 +100,9 @@ export const createDepartment = async (req, res) => {
       { name: cleanName, manager: manager || 'Head of Department', location: location || 'Vitromed', code: cleanCode },
       { upsert: true, new: true }
     );
-    res.status(201).json({ success: true, data: dept, message: 'Department saved successfully' });
+    await ensureDepartmentHodAccount(dept);
+    const [enriched] = await enrichDepartmentsWithHod([dept]);
+    res.status(201).json({ success: true, data: enriched, message: 'Department saved successfully' });
   } catch (err) {
     res.status(500).json({ success: false, message: err.message });
   }
@@ -94,10 +111,97 @@ export const createDepartment = async (req, res) => {
 export const updateDepartment = async (req, res) => {
   try {
     const payload = { ...req.body };
+    delete payload.hodAccountEmployeeId;
     if (payload.name) payload.name = normalizeDepartmentName(payload.name);
     const dept = await Department.findByIdAndUpdate(req.params.id, payload, { new: true });
     if (!dept) return res.status(404).json({ success: false, message: 'Department not found' });
-    res.status(200).json({ success: true, data: dept, message: 'Department updated successfully' });
+    await ensureDepartmentHodAccount(dept);
+    const [enriched] = await enrichDepartmentsWithHod([dept]);
+    res.status(200).json({ success: true, data: enriched, message: 'Department updated successfully' });
+  } catch (err) {
+    res.status(500).json({ success: false, message: err.message });
+  }
+};
+
+/**
+ * Assign, replace, or clear the employee currently holding the HOD position for a department.
+ * Common assets remain assigned to the fixed department HOD slot without needing reassignment.
+ */
+export const assignDepartmentHod = async (req, res) => {
+  try {
+    const { employeeId } = req.body;
+    const dept = await Department.findById(req.params.id);
+    if (!dept) return res.status(404).json({ success: false, message: 'Department not found' });
+
+    const hodAccount = await ensureDepartmentHodAccount(dept);
+    const oldHodId = dept.hodEmployeeId || null;
+    const oldManager = dept.manager || 'Head of Department';
+
+    let newEmp = null;
+    if (employeeId) {
+      newEmp = await Employee.findById(employeeId);
+      if (!newEmp) {
+        return res.status(404).json({ success: false, message: 'Selected employee not found' });
+      }
+      if (newEmp.isHodAccount) {
+        return res.status(400).json({
+          success: false,
+          message: 'Please select an individual employee, not a Department HOD slot.',
+        });
+      }
+      if (newEmp.status === 'Resigned' || newEmp.status === 'Inactive') {
+        return res.status(400).json({
+          success: false,
+          message: `Cannot assign ${newEmp.name} as HOD because their status is ${newEmp.status}.`,
+        });
+      }
+    }
+
+    dept.hodEmployeeId = newEmp ? String(newEmp._id || newEmp.id) : null;
+    dept.manager = newEmp ? newEmp.name : 'Head of Department';
+    await dept.save();
+
+    await recordAuditLog({
+      req,
+      action: 'UPDATE',
+      module: 'Departments',
+      recordId: dept._id,
+      recordIdentifier: dept.code,
+      oldValues: { hodEmployeeId: oldHodId, manager: oldManager },
+      newValues: {
+        hodEmployeeId: dept.hodEmployeeId,
+        manager: dept.manager,
+        hodAccountCode: hodAccount?.employeeId,
+      },
+      details: newEmp
+        ? `Assigned "${newEmp.name}" (${newEmp.employeeId}) as HOD of "${dept.name}" (slot: ${hodAccount?.employeeId})`
+        : `Cleared HOD assignment for "${dept.name}" (slot: ${hodAccount?.employeeId})`,
+    });
+
+    const [enriched] = await enrichDepartmentsWithHod([dept]);
+    res.status(200).json({
+      success: true,
+      data: enriched,
+      message: newEmp
+        ? `${newEmp.name} is now assigned as HOD for ${dept.name}.`
+        : `HOD position cleared for ${dept.name}.`,
+    });
+  } catch (err) {
+    res.status(500).json({ success: false, message: err.message });
+  }
+};
+
+export const ensureHodAccounts = async (req, res) => {
+  try {
+    const pairs = await ensureAllDepartmentHodAccounts();
+    const departments = await Department.find().sort({ name: 1 });
+    const enriched = await enrichDepartmentsWithHod(departments);
+    res.status(200).json({
+      success: true,
+      count: pairs.length,
+      data: enriched,
+      message: `Verified HOD common-asset accounts for ${pairs.length} department(s).`,
+    });
   } catch (err) {
     res.status(500).json({ success: false, message: err.message });
   }

@@ -22,6 +22,11 @@ import { resolveUserPermissions } from '../middleware/permissionMiddleware.js';
 import { getClientIp } from '../utils/clientIp.js';
 import { recordAuditLog, calculateDiff } from '../utils/auditService.js';
 import { escapeRegex } from '../utils/textHelpers.js';
+import { resolveUserHodDepartments } from '../utils/hodHelpers.js';
+import {
+  buildNotificationAudienceQuery,
+  canUserAccessNotification,
+} from '../utils/notificationHelpers.js';
 import {
   getPublicSmtpConfig,
   saveSmtpConfig,
@@ -116,6 +121,7 @@ export const loginUser = async (req, res) => {
     const canonicalRole = normalizeRole(user.role);
     const token = generateToken(user);
     const effectivePermissions = await resolveUserPermissions(user);
+    const hodDepartments = await resolveUserHodDepartments(user);
 
     // Record successful login audit log
     await recordAuditLog({
@@ -146,6 +152,7 @@ export const loginUser = async (req, res) => {
         lastLogin: user.lastLogin,
         lastLoginIp: user.lastLoginIp,
         permissions: effectivePermissions,
+        hodDepartments,
       },
     });
   } catch (err) {
@@ -180,6 +187,7 @@ export const getMe = async (req, res) => {
     if (!user) return res.status(404).json({ success: false, message: 'User not found' });
     const effectivePermissions = await resolveUserPermissions(user);
     const canonicalRole = normalizeRole(user.role);
+    const hodDepartments = await resolveUserHodDepartments(user);
 
     res.status(200).json({
       success: true,
@@ -196,6 +204,7 @@ export const getMe = async (req, res) => {
         lastLogin: user.lastLogin,
         lastLoginIp: user.lastLoginIp,
         permissions: effectivePermissions,
+        hodDepartments,
       },
     });
   } catch (err) {
@@ -1263,7 +1272,8 @@ export const clearAuditLogs = async (req, res) => {
 
 export const getNotifications = async (req, res) => {
   try {
-    const notifications = await Notification.find().sort({ createdAt: -1 }).limit(50);
+    const query = await buildNotificationAudienceQuery(req.user);
+    const notifications = await Notification.find(query).sort({ createdAt: -1 }).limit(50);
     res.status(200).json({ success: true, data: notifications });
   } catch (err) {
     res.status(500).json({ success: false, message: err.message });
@@ -1281,6 +1291,14 @@ export const createNotification = async (req, res) => {
 
 export const markNotificationRead = async (req, res) => {
   try {
+    const notif = await Notification.findById(req.params.id);
+    if (!notif) {
+      return res.status(404).json({ success: false, message: 'Notification not found' });
+    }
+    const allowed = await canUserAccessNotification(notif, req.user);
+    if (!allowed) {
+      return res.status(403).json({ success: false, message: 'Forbidden: You cannot modify this notification.' });
+    }
     await Notification.findByIdAndUpdate(req.params.id, { read: true });
     res.status(200).json({ success: true, message: 'Notification marked as read' });
   } catch (err) {
@@ -1290,7 +1308,11 @@ export const markNotificationRead = async (req, res) => {
 
 export const markAllNotificationsRead = async (req, res) => {
   try {
-    await Notification.updateMany({ read: false }, { $set: { read: true } });
+    const audienceQuery = await buildNotificationAudienceQuery(req.user);
+    const updateQuery = Object.keys(audienceQuery).length > 0
+      ? { $and: [{ read: false }, audienceQuery] }
+      : { read: false };
+    await Notification.updateMany(updateQuery, { $set: { read: true } });
     res.status(200).json({ success: true, message: 'All notifications marked as read' });
   } catch (err) {
     res.status(500).json({ success: false, message: err.message });

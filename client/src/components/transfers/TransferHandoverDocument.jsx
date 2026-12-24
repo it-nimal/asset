@@ -211,6 +211,7 @@ export default function TransferHandoverDocument({
             <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '0.78rem', border: '1px solid #e2e8f0' }}>
               <thead>
                 <tr style={{ backgroundColor: '#f8fafc', borderBottom: '1px solid #e2e8f0' }}>
+                  <th style={{ padding: '6px 8px', textAlign: 'center', fontWeight: 700, color: '#475569', width: '56px', whiteSpace: 'nowrap' }}>Sr. No.</th>
                   <th style={{ padding: '6px 8px', textAlign: 'left', fontWeight: 700, color: '#475569' }}>Asset Tag</th>
                   <th style={{ padding: '6px 8px', textAlign: 'left', fontWeight: 700, color: '#475569' }}>Category / Type</th>
                   <th style={{ padding: '6px 8px', textAlign: 'left', fontWeight: 700, color: '#475569' }}>Make & Model</th>
@@ -220,6 +221,7 @@ export default function TransferHandoverDocument({
               </thead>
               <tbody>
                 <tr>
+                  <td style={{ padding: '6px 8px', textAlign: 'center', fontFamily: 'monospace', fontWeight: 600, color: '#475569' }}>1</td>
                   <td style={{ padding: '6px 8px', fontWeight: 700, fontFamily: 'monospace', color: '#0284c7' }}>{transfer?.assetTag || asset?.assetNo || 'N/A'}</td>
                   <td style={{ padding: '6px 8px' }}>{transfer?.assetCategory || asset?.deviceType || 'Computing'}</td>
                   <td style={{ padding: '6px 8px', fontWeight: 600 }}>{transfer?.assetMake || asset?.make} {transfer?.assetModel || asset?.model}</td>

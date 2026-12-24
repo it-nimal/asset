@@ -208,6 +208,7 @@ export default function UserActivityModal({ user, onClose }) {
                   <table className="table" style={{ width: '100%', fontSize: '0.78rem' }}>
                     <thead style={{ backgroundColor: 'var(--bg-surface-raised)' }}>
                       <tr>
+                        <th style={{ padding: '0.65rem 0.65rem', textAlign: 'center', width: '60px', whiteSpace: 'nowrap' }}>Sr. No.</th>
                         <th style={{ padding: '0.65rem 0.75rem' }}>Timestamp</th>
                         <th>Action</th>
                         <th>Module</th>
@@ -219,6 +220,9 @@ export default function UserActivityModal({ user, onClose }) {
                     <tbody>
                       {filteredLogs.map((log, idx) => (
                         <tr key={log.auditId || log._id || idx}>
+                          <td style={{ textAlign: 'center', fontFamily: 'var(--font-mono)', fontSize: '0.74rem', color: 'var(--text-muted)', fontWeight: 600, padding: '0.65rem 0.65rem', whiteSpace: 'nowrap' }}>
+                            {idx + 1}
+                          </td>
                           <td style={{ whiteSpace: 'nowrap', color: 'var(--text-muted)', padding: '0.65rem 0.75rem' }}>
                             {formatDateTimeIST(log.timestamp || log.createdAt)}
                           </td>

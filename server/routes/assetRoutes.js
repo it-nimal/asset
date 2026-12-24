@@ -36,6 +36,8 @@ import {
   createDepartment,
   updateDepartment,
   deleteDepartment,
+  assignDepartmentHod,
+  ensureHodAccounts,
   getLocations,
   getLocationById,
   createLocation,
@@ -204,9 +206,11 @@ router.route('/employees/:id')
   .delete(authenticateToken, requireAdmin, deleteEmployee);
 
 // ----------------- DEPARTMENTS -----------------
+router.post('/departments/ensure-hod-accounts', authenticateToken, requireAdmin, ensureHodAccounts);
 router.route('/departments')
   .get(authenticateToken, getDepartments)
   .post(authenticateToken, requireAdmin, createDepartment);
+router.put('/departments/:id/hod', authenticateToken, requireAdmin, assignDepartmentHod);
 router.route('/departments/:id')
   .get(authenticateToken, getDepartmentById)
   .put(authenticateToken, requireAdmin, updateDepartment)

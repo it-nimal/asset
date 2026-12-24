@@ -134,6 +134,7 @@ export default function SoftwareManagement({ software = [], onRefresh }) {
           <table className="table-modern">
             <thead>
               <tr>
+                <th style={{ width: '60px', textAlign: 'center', whiteSpace: 'nowrap' }}>Sr. No.</th>
                 <th>Software Product</th>
                 <th>Vendor</th>
                 <th>License Model</th>
@@ -148,7 +149,7 @@ export default function SoftwareManagement({ software = [], onRefresh }) {
             <tbody>
               {software.length === 0 ? (
                 <tr>
-                  <td colSpan={9} style={{ textAlign: 'center', padding: '3rem 1rem' }}>
+                  <td colSpan={10} style={{ textAlign: 'center', padding: '3rem 1rem' }}>
                     <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '0.5rem' }}>
                       <Layers size={32} color="var(--text-faint)" />
                       <div style={{ fontWeight: 600, color: 'var(--text-primary)' }}>No Software Packages Registered</div>
@@ -173,6 +174,9 @@ export default function SoftwareManagement({ software = [], onRefresh }) {
 
                   return (
                     <tr key={s._id || idx}>
+                      <td style={{ textAlign: 'center', fontFamily: 'var(--font-mono)', fontSize: '0.76rem', color: 'var(--text-muted)', fontWeight: 600, whiteSpace: 'nowrap' }}>
+                        {idx + 1}
+                      </td>
                       <td>
                         <div style={{ display: 'flex', flexDirection: 'column' }}>
                           <span style={{ fontWeight: 700, color: 'var(--text-primary)' }}>{s.softwareName}</span>

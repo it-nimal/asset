@@ -5,9 +5,7 @@ server/node_modules/
 /.pnp
 .pnp.js
 
-# Database binaries & data
-.mongodb-binaries/
-.mongodb-data/
+# Local database files
 *.lock
 *.db
 

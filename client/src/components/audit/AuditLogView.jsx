@@ -554,6 +554,7 @@ export default function AuditLogView() {
                   letterSpacing: '0.04em',
                 }}
               >
+                <th style={{ padding: '0.85rem 0.75rem', textAlign: 'center', width: '60px', whiteSpace: 'nowrap' }}>Sr. No.</th>
                 <th style={{ padding: '0.85rem 1rem' }}>Timestamp (IST)</th>
                 <th style={{ padding: '0.85rem 1rem' }}>Actor & Role</th>
                 <th style={{ padding: '0.85rem 1rem' }}>Action & Module</th>
@@ -567,13 +568,13 @@ export default function AuditLogView() {
             <tbody>
               {loading ? (
                 <tr>
-                  <td colSpan={8}>
+                  <td colSpan={9}>
                     <LoadingSpinner message="Loading audit trail entries" padding="3rem 1rem" />
                   </td>
                 </tr>
               ) : logs.length === 0 ? (
                 <tr>
-                  <td colSpan={8} style={{ padding: '3rem 1rem', textAlign: 'center', color: 'var(--text-muted)' }}>
+                  <td colSpan={9} style={{ padding: '3rem 1rem', textAlign: 'center', color: 'var(--text-muted)' }}>
                     <Activity size={32} style={{ margin: '0 auto 0.75rem', opacity: 0.4 }} />
                     <div style={{ fontWeight: 600 }}>No audit log records found matching query.</div>
                   </td>
@@ -593,6 +594,11 @@ export default function AuditLogView() {
                         backgroundColor: !isSuccess ? 'rgba(239, 68, 68, 0.05)' : undefined,
                       }}
                     >
+                      {/* Sr. No. */}
+                      <td style={{ padding: '0.85rem 0.75rem', textAlign: 'center', fontFamily: 'var(--font-mono)', fontSize: '0.76rem', color: 'var(--text-muted)', fontWeight: 600, whiteSpace: 'nowrap' }}>
+                        {(page - 1) * limit + idx + 1}
+                      </td>
+
                       {/* Timestamp (IST) */}
                       <td style={{ padding: '0.85rem 1rem', whiteSpace: 'nowrap', fontFamily: 'var(--font-mono)', fontSize: '0.75rem' }}>
                         {formatDateTimeIST(log.timestamp || log.createdAt)}

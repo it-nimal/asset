@@ -14,6 +14,12 @@ import { recordAuditLog, calculateDiff, sanitizeData } from '../utils/auditServi
 import { normalizeRole } from '../middleware/auth.js';
 import { generateNextDepartmentAssetTag } from '../utils/assetTag.js';
 import { escapeRegex, isNAOrDummy, normalizeDepartmentName } from '../utils/textHelpers.js';
+import {
+  resolveUserHodDepartments,
+  buildAssetOwnerAndHodConditions,
+  classifyAssetForHod,
+  checkAssetUserAccess,
+} from '../utils/hodHelpers.js';
 
 export { isNAOrDummy };
 
@@ -126,18 +132,11 @@ export const getAssets = async (req, res) => {
     const { search, status, plant, category, deviceType, department, vendor } = req.query;
     let query = {};
 
-    // RBAC: If caller is regular 'User', restrict data view to their own assigned assets
+    // RBAC: If caller is regular 'User', restrict data view to their own assigned assets + any HOD common-asset slots they manage
+    let userHodDepts = [];
     if (req.user && normalizeRole(req.user.role) === 'User') {
-      const userConditions = [];
-      if (req.user.email) {
-        userConditions.push({ mailId: { $regex: new RegExp(`^${escapeRegex(req.user.email)}$`, 'i') } });
-      }
-      if (req.user.name) {
-        userConditions.push({ userName: { $regex: new RegExp(`^${escapeRegex(req.user.name)}$`, 'i') } });
-      }
-      if (req.user.employeeId) {
-        userConditions.push({ empCode: req.user.employeeId });
-      }
+      userHodDepts = await resolveUserHodDepartments(req.user);
+      const userConditions = buildAssetOwnerAndHodConditions(req.user, userHodDepts);
       if (userConditions.length > 0) {
         query.$and = [{ $or: userConditions }];
       } else {
@@ -198,9 +197,24 @@ export const getAssets = async (req, res) => {
     }
 
     const rawAssets = await assetQuery;
+    const hodSlots = await Employee.find({ isHodAccount: true });
+    const allHodSlotMeta = hodSlots.map((s) => ({
+      hodAccountEmployeeId: String(s._id || s.id),
+      hodAccountCode: s.employeeId,
+      hodAccountName: s.name,
+      name: s.department,
+    }));
     const assets = rawAssets.map((doc) => {
-      const obj = doc.toObject();
-      return sanitizeAssetCategoryFields(obj);
+      const obj = sanitizeAssetCategoryFields(doc.toObject());
+      const hodInfo = classifyAssetForHod(obj, allHodSlotMeta);
+      if (hodInfo.isDepartmentCommonAsset) {
+        obj.isDepartmentCommonAsset = true;
+        obj.commonAssetDepartment = hodInfo.commonAssetDepartment;
+        obj.hodAccountCode = hodInfo.hodAccountCode;
+      } else {
+        obj.isDepartmentCommonAsset = false;
+      }
+      return obj;
     });
 
     res.status(200).json({
@@ -241,17 +255,20 @@ export const getAssetById = async (req, res) => {
     }
     const asset = sanitizeAssetCategoryFields(rawAsset.toObject());
 
-    // RBAC: If caller is regular 'User', verify ownership
+    // RBAC: If caller is regular 'User', verify personal ownership or HOD access
     if (req.user && normalizeRole(req.user.role) === 'User') {
-      const isOwner =
-        (asset.mailId && asset.mailId.toLowerCase() === req.user.email?.toLowerCase()) ||
-        (asset.userName && asset.userName.toLowerCase() === req.user.name?.toLowerCase()) ||
-        (req.user.employeeId && asset.empCode === req.user.employeeId);
-      if (!isOwner) {
+      const hodDepts = await resolveUserHodDepartments(req.user);
+      const access = checkAssetUserAccess(asset, req.user, hodDepts);
+      if (!access.allowed) {
         return res.status(403).json({
           success: false,
-          message: 'Forbidden: You only have permission to view your own assigned assets.',
+          message: 'Forbidden: You only have permission to view your own or your department common assets.',
         });
+      }
+      if (access.isCommon) {
+        asset.isDepartmentCommonAsset = true;
+        asset.commonAssetDepartment = access.departmentName;
+        asset.hodAccountCode = access.hodAccountCode;
       }
     }
 
@@ -2380,6 +2397,22 @@ export const acknowledgeAsset = async (req, res) => {
     const asset = await Asset.findById(id);
     if (!asset) return res.status(404).json({ success: false, message: 'Asset not found' });
 
+    let hodActorLabel = null;
+    if (req.user && normalizeRole(req.user.role) === 'User') {
+      const hodDepts = await resolveUserHodDepartments(req.user);
+      const access = checkAssetUserAccess(asset, req.user, hodDepts);
+      if (!access.allowed) {
+        return res.status(403).json({
+          success: false,
+          message: 'Forbidden: You can only acknowledge your own or your department common assets.',
+        });
+      }
+      if (access.isCommon) {
+        hodActorLabel = `${req.user.name} (HOD - ${access.departmentName})`;
+      }
+    }
+
+    const resolvedActor = hodActorLabel || actorName || req.user?.name || asset.userName || 'Employee';
     const resolvedNotes = acknowledgementNotes || notes || 'Asset received in good working condition';
 
     // Also finalize any pending transfer for this asset targeted to the current custodian
@@ -2391,14 +2424,14 @@ export const acknowledgeAsset = async (req, res) => {
 
     for (const transfer of pendingTransfers) {
       transfer.status = 'Completed';
-      transfer.acknowledgedBy = actorName || transfer.toEmployeeName || asset.userName;
+      transfer.acknowledgedBy = resolvedActor || transfer.toEmployeeName || asset.userName;
       transfer.acknowledgementDate = new Date();
       transfer.acknowledgementNotes = resolvedNotes;
       if (Array.isArray(transfer.history)) {
         transfer.history.push({
           date: new Date(),
           action: 'Acknowledgement Received',
-          performedBy: actorName || transfer.toEmployeeName || 'Employee',
+          performedBy: resolvedActor,
           details: `Custody confirmed and receipt acknowledged for ${asset.assetNo || asset.sr}.`,
         });
       }
@@ -2422,8 +2455,8 @@ export const acknowledgeAsset = async (req, res) => {
     asset.history.unshift({
       action: 'Receipt Acknowledged',
       date: new Date(),
-      user: actorName || asset.userName || 'Employee',
-      details: `Receipt acknowledged by ${asset.userName} (${asset.empCode || 'Staff'}): "${asset.acknowledgementNotes}"`,
+      user: resolvedActor,
+      details: `Receipt acknowledged by ${resolvedActor} for ${asset.userName} (${asset.empCode || 'Staff'}): "${asset.acknowledgementNotes}"`,
     });
 
     await asset.save();
@@ -2439,7 +2472,7 @@ export const acknowledgeAsset = async (req, res) => {
         acknowledgementNotes: asset.acknowledgementNotes,
         completedTransfers: completedTransferCount,
       },
-      details: `Custodian ${asset.userName} acknowledged receipt for ${asset.assetNo || asset.sr}`,
+      details: `${resolvedActor} acknowledged receipt for ${asset.assetNo || asset.sr}`,
     });
 
     res.status(200).json({

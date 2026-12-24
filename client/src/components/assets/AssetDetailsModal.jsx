@@ -3605,6 +3605,7 @@ export default function AssetDetailsModal({
               <table className="doc-table">
                 <thead>
                   <tr>
+                    <th style={{ width: '56px', textAlign: 'center', whiteSpace: 'nowrap' }}>Sr. No.</th>
                     <th style={{ width: '16%' }}>Date</th>
                     <th style={{ width: '20%' }}>Lifecycle Action</th>
                     <th style={{ width: '20%' }}>Authorized Actor</th>
@@ -3615,6 +3616,7 @@ export default function AssetDetailsModal({
                   {(currentAsset.history && currentAsset.history.length > 0) ? (
                     currentAsset.history.slice(0, 5).map((h, i) => (
                       <tr key={i}>
+                        <td className="font-mono" style={{ textAlign: 'center' }}>{i + 1}</td>
                         <td className="font-mono">{h.date ? new Date(h.date).toLocaleDateString('en-GB') : 'N/A'}</td>
                         <td className="font-bold">{h.action || 'Update'}</td>
                         <td>{h.user || 'IT System'}</td>
@@ -3623,6 +3625,7 @@ export default function AssetDetailsModal({
                     ))
                   ) : (
                     <tr>
+                      <td className="font-mono" style={{ textAlign: 'center' }}>1</td>
                       <td className="font-mono">{formatDateValue(currentAsset.createdAt)}</td>
                       <td className="font-bold">Registered / Verified</td>
                       <td>IT Operations</td>

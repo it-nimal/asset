@@ -13,6 +13,9 @@ import {
   Eye,
   X,
   Paperclip,
+  ArrowUpDown,
+  ArrowUp,
+  ArrowDown,
 } from 'lucide-react';
 import MaintenanceStatusBadge from './MaintenanceStatusBadge';
 import MaintenanceForm from './MaintenanceForm';
@@ -22,6 +25,7 @@ import MaintenanceDetailsModal from './MaintenanceDetailsModal';
 import { api } from '../../services/api';
 import LoadingSpinner from '../common/LoadingAnimation';
 import { openAttachmentDocument } from '../../utils/format';
+import { compareSortValues, getMakeModelLabel } from '../../utils/tableSort';
 
 export default function MaintenanceRegister() {
   const [tickets, setTickets] = useState([]);
@@ -32,6 +36,8 @@ export default function MaintenanceRegister() {
   const [priorityFilter, setPriorityFilter] = useState('All');
   const [categoryFilter, setCategoryFilter] = useState('All');
   const [deviceTypeFilter, setDeviceTypeFilter] = useState('All');
+  const [sortBy, setSortBy] = useState('maintenanceId');
+  const [sortOrder, setSortOrder] = useState('desc');
 
   const [showCreateModal, setShowCreateModal] = useState(false);
   const [selectedTicket, setSelectedTicket] = useState(null);
@@ -78,10 +84,31 @@ export default function MaintenanceRegister() {
     return Array.from(set).sort();
   }, [tickets]);
 
+  const handleSort = (field) => {
+    if (sortBy === field) {
+      setSortOrder((prev) => (prev === 'asc' ? 'desc' : 'asc'));
+    } else {
+      setSortBy(field);
+      setSortOrder('asc');
+    }
+  };
+
+  const getSortIcon = (field) => {
+    if (sortBy !== field) return <ArrowUpDown size={12} color="var(--text-faint)" />;
+    return sortOrder === 'asc' ? <ArrowUp size={12} color="#38bdf8" /> : <ArrowDown size={12} color="#38bdf8" />;
+  };
+
   const filteredTickets = useMemo(() => {
-    if (deviceTypeFilter === 'All') return tickets;
-    return tickets.filter((t) => getTicketDeviceType(t) === deviceTypeFilter);
-  }, [tickets, deviceTypeFilter]);
+    const base = deviceTypeFilter === 'All'
+      ? tickets
+      : tickets.filter((t) => getTicketDeviceType(t) === deviceTypeFilter);
+    const getSortValue = (t) => {
+      if (sortBy === 'model') return getMakeModelLabel(t, 'assetMake', 'assetModel');
+      if (sortBy === 'vendor') return t.vendor || t.serviceVendor || '';
+      return t[sortBy] ?? '';
+    };
+    return [...base].sort((a, b) => compareSortValues(getSortValue(a), getSortValue(b), sortOrder));
+  }, [tickets, deviceTypeFilter, sortBy, sortOrder]);
 
   // Metrics counters
   const totalInMaintenance = tickets.filter(
@@ -639,26 +666,50 @@ export default function MaintenanceRegister() {
             <table className="table" style={{ width: '100%', borderCollapse: 'collapse' }}>
               <thead>
                 <tr style={{ backgroundColor: 'var(--bg-canvas)' }}>
-                  <th style={{ padding: '0.75rem 1rem 0.75rem 1.25rem', textAlign: 'left', fontSize: '0.72rem', textTransform: 'uppercase', color: 'var(--text-muted)', fontWeight: 700 }}>
-                    Ticket ID
+                  <th style={{ padding: '0.75rem 0.75rem 0.75rem 1.25rem', textAlign: 'center', fontSize: '0.72rem', textTransform: 'uppercase', color: 'var(--text-muted)', fontWeight: 700, width: '60px', whiteSpace: 'nowrap' }}>
+                    Sr. No.
                   </th>
-                  <th style={{ padding: '0.75rem 1rem', textAlign: 'left', fontSize: '0.72rem', textTransform: 'uppercase', color: 'var(--text-muted)', fontWeight: 700 }}>
-                    Equipment / Tag
+                  <th onClick={() => handleSort('maintenanceId')} style={{ padding: '0.75rem 1rem', textAlign: 'left', fontSize: '0.72rem', textTransform: 'uppercase', color: 'var(--text-muted)', fontWeight: 700, cursor: 'pointer', userSelect: 'none' }}>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: '0.35rem' }}>
+                      <span>Ticket ID</span>
+                      {getSortIcon('maintenanceId')}
+                    </div>
                   </th>
-                  <th style={{ padding: '0.75rem 1rem', textAlign: 'left', fontSize: '0.72rem', textTransform: 'uppercase', color: 'var(--text-muted)', fontWeight: 700 }}>
-                    Custodian
+                  <th onClick={() => handleSort('model')} style={{ padding: '0.75rem 1rem', textAlign: 'left', fontSize: '0.72rem', textTransform: 'uppercase', color: 'var(--text-muted)', fontWeight: 700, cursor: 'pointer', userSelect: 'none' }}>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: '0.35rem' }}>
+                      <span>Equipment / Model</span>
+                      {getSortIcon('model')}
+                    </div>
                   </th>
-                  <th style={{ padding: '0.75rem 1rem', textAlign: 'left', fontSize: '0.72rem', textTransform: 'uppercase', color: 'var(--text-muted)', fontWeight: 700 }}>
-                    Issue Description
+                  <th onClick={() => handleSort('employeeName')} style={{ padding: '0.75rem 1rem', textAlign: 'left', fontSize: '0.72rem', textTransform: 'uppercase', color: 'var(--text-muted)', fontWeight: 700, cursor: 'pointer', userSelect: 'none' }}>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: '0.35rem' }}>
+                      <span>Custodian</span>
+                      {getSortIcon('employeeName')}
+                    </div>
                   </th>
-                  <th style={{ padding: '0.75rem 1rem', textAlign: 'left', fontSize: '0.72rem', textTransform: 'uppercase', color: 'var(--text-muted)', fontWeight: 700 }}>
-                    Priority
+                  <th onClick={() => handleSort('issueDescription')} style={{ padding: '0.75rem 1rem', textAlign: 'left', fontSize: '0.72rem', textTransform: 'uppercase', color: 'var(--text-muted)', fontWeight: 700, cursor: 'pointer', userSelect: 'none' }}>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: '0.35rem' }}>
+                      <span>Issue Description</span>
+                      {getSortIcon('issueDescription')}
+                    </div>
                   </th>
-                  <th style={{ padding: '0.75rem 1rem', textAlign: 'left', fontSize: '0.72rem', textTransform: 'uppercase', color: 'var(--text-muted)', fontWeight: 700 }}>
-                    Status
+                  <th onClick={() => handleSort('priority')} style={{ padding: '0.75rem 1rem', textAlign: 'left', fontSize: '0.72rem', textTransform: 'uppercase', color: 'var(--text-muted)', fontWeight: 700, cursor: 'pointer', userSelect: 'none' }}>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: '0.35rem' }}>
+                      <span>Priority</span>
+                      {getSortIcon('priority')}
+                    </div>
                   </th>
-                  <th style={{ padding: '0.75rem 1rem', textAlign: 'left', fontSize: '0.72rem', textTransform: 'uppercase', color: 'var(--text-muted)', fontWeight: 700 }}>
-                    Vendor / Cost
+                  <th onClick={() => handleSort('status')} style={{ padding: '0.75rem 1rem', textAlign: 'left', fontSize: '0.72rem', textTransform: 'uppercase', color: 'var(--text-muted)', fontWeight: 700, cursor: 'pointer', userSelect: 'none' }}>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: '0.35rem' }}>
+                      <span>Status</span>
+                      {getSortIcon('status')}
+                    </div>
+                  </th>
+                  <th onClick={() => handleSort('vendor')} style={{ padding: '0.75rem 1rem', textAlign: 'left', fontSize: '0.72rem', textTransform: 'uppercase', color: 'var(--text-muted)', fontWeight: 700, cursor: 'pointer', userSelect: 'none' }}>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: '0.35rem' }}>
+                      <span>Vendor / Cost</span>
+                      {getSortIcon('vendor')}
+                    </div>
                   </th>
                   <th style={{ padding: '0.75rem 1.25rem 0.75rem 1rem', textAlign: 'right', fontSize: '0.72rem', textTransform: 'uppercase', color: 'var(--text-muted)', fontWeight: 700 }}>
                     Actions
@@ -666,7 +717,7 @@ export default function MaintenanceRegister() {
                 </tr>
               </thead>
               <tbody>
-                {filteredTickets.map((t) => (
+                {filteredTickets.map((t, idx) => (
                   <tr
                     key={t._id}
                     onClick={() => {
@@ -681,7 +732,10 @@ export default function MaintenanceRegister() {
                     onMouseEnter={(e) => (e.currentTarget.style.backgroundColor = 'var(--bg-surface-hover)')}
                     onMouseLeave={(e) => (e.currentTarget.style.backgroundColor = 'transparent')}
                   >
-                    <td style={{ padding: '0.85rem 1rem 0.85rem 1.25rem', fontFamily: 'var(--font-mono)', fontWeight: 700, color: 'var(--text-primary)', fontSize: '0.82rem' }}>
+                    <td style={{ padding: '0.85rem 0.75rem 0.85rem 1.25rem', textAlign: 'center', fontFamily: 'var(--font-mono)', fontSize: '0.76rem', color: 'var(--text-muted)', fontWeight: 600, whiteSpace: 'nowrap' }}>
+                      {idx + 1}
+                    </td>
+                    <td style={{ padding: '0.85rem 1rem', fontFamily: 'var(--font-mono)', fontWeight: 700, color: 'var(--text-primary)', fontSize: '0.82rem' }}>
                       {t.maintenanceId}
                     </td>
 

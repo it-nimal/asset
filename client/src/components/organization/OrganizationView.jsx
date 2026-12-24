@@ -12,7 +12,7 @@ import {
   IdCard,
   LayoutGrid,
   List,
-  Upload,
+  Upload, ArrowUpDown, ArrowUp, ArrowDown,
   Eye,
 } from 'lucide-react';
 import BulkAddEmployeesModal from './BulkAddEmployeesModal';
@@ -24,6 +24,7 @@ import { AssignEmployeeIdModal, AddEmployeeModal, DeleteEmployeeModal } from './
 
 import { getEmployeeAssets } from '../../utils/employeeAssets';
 import { normalizeDepartmentName } from '../../utils/format';
+import { compareSortValues } from '../../utils/tableSort';
 
 export default function OrganizationView({
   type = 'employees',
@@ -44,7 +45,10 @@ export default function OrganizationView({
   const [departmentFilter, setDepartmentFilter] = useState('All');
   const [statusFilter, setStatusFilter] = useState('All');
   const [fleetFilter, setFleetFilter] = useState('All');
+  const [accountTypeFilter, setAccountTypeFilter] = useState('All');
   const [deviceTypeFilter, setDeviceTypeFilter] = useState('All');
+  const [sortBy, setSortBy] = useState('name');
+  const [sortOrder, setSortOrder] = useState('asc');
   const [viewMode, setViewMode] = useState('grid');
 
   useEffect(() => {
@@ -101,13 +105,45 @@ export default function OrganizationView({
         fleetFilter === 'All' ||
         (fleetFilter === 'With Hardware' && assignedCount > 0) ||
         (fleetFilter === 'No Hardware' && assignedCount === 0);
+      const isHodSlot = Boolean(e.isHodAccount || e.designation === 'Department HOD Account');
+      const matchesAccountType =
+        accountTypeFilter === 'All' ||
+        (accountTypeFilter === 'Staff' && !isHodSlot) ||
+        (accountTypeFilter === 'HOD' && isHodSlot);
       const matchesDeviceType =
         deviceTypeFilter === 'All' ||
         empAssets.some((a) => (a.deviceType || '').trim() === deviceTypeFilter);
 
-      return matchesSearch && matchesDept && matchesStatus && matchesFleet && matchesDeviceType;
+      return matchesSearch && matchesDept && matchesStatus && matchesFleet && matchesAccountType && matchesDeviceType;
     });
-  }, [employees, employeeAssetsMap, searchTerm, departmentFilter, statusFilter, fleetFilter, deviceTypeFilter]);
+  }, [employees, employeeAssetsMap, searchTerm, departmentFilter, statusFilter, fleetFilter, accountTypeFilter, deviceTypeFilter]);
+
+  const handleSort = (field) => {
+    if (sortBy === field) {
+      setSortOrder((prev) => (prev === 'asc' ? 'desc' : 'asc'));
+    } else {
+      setSortBy(field);
+      setSortOrder(field === 'hardwareCount' ? 'desc' : 'asc');
+    }
+  };
+
+  const getSortIcon = (field) => {
+    if (sortBy !== field) return <ArrowUpDown size={12} color="var(--text-faint)" />;
+    return sortOrder === 'asc' ? <ArrowUp size={12} color="#38bdf8" /> : <ArrowDown size={12} color="#38bdf8" />;
+  };
+
+  const sortedEmployees = useMemo(() => {
+    const getSortValue = (e) => {
+      if (sortBy === 'hardwareCount') {
+        return (employeeAssetsMap.get(e._id || e.employeeId || e.name) || []).length;
+      }
+      if (sortBy === 'department') return normalizeDepartmentName(e.department);
+      if (sortBy === 'designation') return e.designation || 'Staff';
+      if (sortBy === 'status') return e.status || 'Active';
+      return e[sortBy] ?? '';
+    };
+    return [...filteredEmployees].sort((a, b) => compareSortValues(getSortValue(a), getSortValue(b), sortOrder));
+  }, [filteredEmployees, employeeAssetsMap, sortBy, sortOrder]);
 
   const deviceTypeOptions = useMemo(() => {
     const set = new Set();
@@ -227,6 +263,12 @@ export default function OrganizationView({
                 <option value="No Hardware">No Hardware ({totalEmployees - withHardwareCount})</option>
               </select>
 
+              <select value={accountTypeFilter} onChange={(e) => setAccountTypeFilter(e.target.value)} className="form-select" style={{ height: '36px', fontSize: '0.8rem' }} aria-label="Filter by account type">
+                <option value="All">All Accounts</option>
+                <option value="Staff">Staff Only</option>
+                <option value="HOD">HOD Common Slots</option>
+              </select>
+
               <select
                 value={deviceTypeFilter}
                 onChange={(e) => setDeviceTypeFilter(e.target.value)}
@@ -242,6 +284,26 @@ export default function OrganizationView({
                 ))}
               </select>
 
+              {/* <select
+                value={`${sortBy}:${sortOrder}`}
+                onChange={(e) => {
+                  const [field, order] = e.target.value.split(':');
+                  setSortBy(field);
+                  setSortOrder(order);
+                }}
+                className="form-select"
+                style={{ height: '36px', fontSize: '0.8rem' }}
+                aria-label="Sort Employees"
+              >
+                <option value="name:asc">Sort: Name (A–Z)</option>
+                <option value="name:desc">Sort: Name (Z–A)</option>
+                <option value="employeeId:asc">Sort: Emp ID (Asc)</option>
+                <option value="employeeId:desc">Sort: Emp ID (Desc)</option>
+                <option value="department:asc">Sort: Department (A–Z)</option>
+                <option value="hardwareCount:desc">Sort: Hardware (High–Low)</option>
+                <option value="hardwareCount:asc">Sort: Hardware (Low–High)</option>
+              </select> */}
+
               <div style={{ display: 'flex', alignItems: 'center', backgroundColor: 'var(--bg-surface-raised)', padding: '2px', borderRadius: '6px', border: '1px solid var(--border-default)' }}>
                 <button type="button" onClick={() => setViewMode('grid')} className={`btn btn-sm ${viewMode === 'grid' ? 'btn-primary' : 'btn-ghost'}`} style={{ padding: '0.35rem 0.65rem' }}>
                   <LayoutGrid size={14} /> Cards
@@ -256,20 +318,28 @@ export default function OrganizationView({
           {/* Employee Directory Display */}
           {viewMode === 'grid' ? (
             <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(320px, 1fr))', gap: '1.25rem' }}>
-              {filteredEmployees.map((emp) => {
+              {sortedEmployees.map((emp) => {
                 const assignedAssets = employeeAssetsMap.get(emp._id || emp.employeeId || emp.name) || [];
                 const assignedCount = assignedAssets.length;
+                const isHodSlot = Boolean(emp.isHodAccount || emp.designation === 'Department HOD Account');
                 return (
-                  <div key={emp._id || emp.employeeId} className="card card-hoverable" style={{ padding: '1.25rem', display: 'flex', flexDirection: 'column', justifyContent: 'space-between' }}>
+                  <div key={emp._id || emp.employeeId} className="card card-hoverable" style={{ padding: '1.25rem', display: 'flex', flexDirection: 'column', justifyContent: 'space-between', borderColor: isHodSlot ? 'rgba(139, 92, 246, 0.35)' : undefined }}>
                     <div>
                       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start' }}>
                         <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem' }}>
-                          <div style={{ width: '40px', height: '40px', borderRadius: '50%', background: 'linear-gradient(135deg, #6366f1, #06b6d4)', display: 'flex', alignItems: 'center', justifyContent: 'center', color: '#fff', fontWeight: 800 }}>
-                            {(emp.name || 'E').charAt(0).toUpperCase()}
+                          <div style={{ width: '40px', height: '40px', borderRadius: '50%', background: isHodSlot ? 'linear-gradient(135deg, #7c3aed, #a855f7)' : 'linear-gradient(135deg, #6366f1, #06b6d4)', display: 'flex', alignItems: 'center', justifyContent: 'center', color: '#fff', fontWeight: 800, flexShrink: 0 }}>
+                            {isHodSlot ? 'H' : (emp.name || 'E').charAt(0).toUpperCase()}
                           </div>
                           <div>
                             <h3 style={{ fontSize: '1rem', fontWeight: 700, margin: 0, color: 'var(--text-primary)' }}>{emp.name}</h3>
-                            <div style={{ fontSize: '0.72rem', color: 'var(--text-muted)' }}>{emp.designation || 'Staff'} • {emp.department}</div>
+                            <div style={{ fontSize: '0.72rem', color: 'var(--text-muted)', display: 'flex', alignItems: 'center', gap: '0.35rem', flexWrap: 'wrap' }}>
+                              <span>{emp.designation || 'Staff'} • {emp.department}</span>
+                              {isHodSlot && (
+                                <span style={{ fontSize: '0.62rem', fontWeight: 700, padding: '0.08rem 0.38rem', borderRadius: '4px', backgroundColor: 'rgba(139, 92, 246, 0.14)', color: '#7c3aed' }}>
+                                  HOD Common Slot
+                                </span>
+                              )}
+                            </div>
                           </div>
                         </div>
                         <span className={`badge ${emp.status === 'Active' ? 'badge-available' : 'badge-maintenance'}`}>{emp.status || 'Active'}</span>
@@ -294,9 +364,11 @@ export default function OrganizationView({
                       <button type="button" onClick={() => setSelectedEmpForId(emp)} className="btn btn-ghost btn-icon btn-xs" title="Edit Profile">
                         <Edit3 size={14} />
                       </button>
-                      <button type="button" onClick={() => setEmpToDelete(emp)} className="btn btn-ghost btn-icon btn-xs" style={{ color: '#ef4444' }} title="Delete Employee">
-                        <Trash2 size={14} />
-                      </button>
+                      {!isHodSlot && (
+                        <button type="button" onClick={() => setEmpToDelete(emp)} className="btn btn-ghost btn-icon btn-xs" style={{ color: '#ef4444' }} title="Delete Employee">
+                          <Trash2 size={14} />
+                        </button>
+                      )}
                     </div>
                   </div>
                 );
@@ -307,23 +379,68 @@ export default function OrganizationView({
               <table className="table">
                 <thead>
                   <tr>
-                    <th>Employee ID</th>
-                    <th>Staff Name</th>
-                    <th>Department</th>
-                    <th>Designation</th>
-                    <th>Email</th>
-                    <th>Status</th>
-                    <th>Hardware</th>
+                    <th style={{ width: '60px', textAlign: 'center', whiteSpace: 'nowrap' }}>Sr. No.</th>
+                    <th onClick={() => handleSort('employeeId')} style={{ cursor: 'pointer', userSelect: 'none' }}>
+                      <div style={{ display: 'flex', alignItems: 'center', gap: '0.35rem' }}>
+                        <span>Employee ID</span>
+                        {getSortIcon('employeeId')}
+                      </div>
+                    </th>
+                    <th onClick={() => handleSort('name')} style={{ cursor: 'pointer', userSelect: 'none' }}>
+                      <div style={{ display: 'flex', alignItems: 'center', gap: '0.35rem' }}>
+                        <span>Staff Name</span>
+                        {getSortIcon('name')}
+                      </div>
+                    </th>
+                    <th onClick={() => handleSort('department')} style={{ cursor: 'pointer', userSelect: 'none' }}>
+                      <div style={{ display: 'flex', alignItems: 'center', gap: '0.35rem' }}>
+                        <span>Department</span>
+                        {getSortIcon('department')}
+                      </div>
+                    </th>
+                    <th onClick={() => handleSort('designation')} style={{ cursor: 'pointer', userSelect: 'none' }}>
+                      <div style={{ display: 'flex', alignItems: 'center', gap: '0.35rem' }}>
+                        <span>Designation</span>
+                        {getSortIcon('designation')}
+                      </div>
+                    </th>
+                    <th onClick={() => handleSort('email')} style={{ cursor: 'pointer', userSelect: 'none' }}>
+                      <div style={{ display: 'flex', alignItems: 'center', gap: '0.35rem' }}>
+                        <span>Email</span>
+                        {getSortIcon('email')}
+                      </div>
+                    </th>
+                    <th onClick={() => handleSort('status')} style={{ cursor: 'pointer', userSelect: 'none' }}>
+                      <div style={{ display: 'flex', alignItems: 'center', gap: '0.35rem' }}>
+                        <span>Status</span>
+                        {getSortIcon('status')}
+                      </div>
+                    </th>
+                    <th onClick={() => handleSort('hardwareCount')} style={{ cursor: 'pointer', userSelect: 'none' }}>
+                      <div style={{ display: 'flex', alignItems: 'center', gap: '0.35rem' }}>
+                        <span>Hardware</span>
+                        {getSortIcon('hardwareCount')}
+                      </div>
+                    </th>
                     <th style={{ textAlign: 'right' }}>Actions</th>
                   </tr>
                 </thead>
                 <tbody>
-                  {filteredEmployees.map((emp) => {
+                  {sortedEmployees.map((emp, idx) => {
                     const assignedAssets = employeeAssetsMap.get(emp._id || emp.employeeId || emp.name) || [];
+                    const isHodSlot = Boolean(emp.isHodAccount || emp.designation === 'Department HOD Account');
                     return (
                       <tr key={emp._id || emp.employeeId}>
+                        <td style={{ textAlign: 'center', fontFamily: 'var(--font-mono)', fontSize: '0.76rem', color: 'var(--text-muted)', fontWeight: 600, whiteSpace: 'nowrap' }}>{idx + 1}</td>
                         <td><strong style={{ fontFamily: 'monospace' }}>{emp.employeeId || 'N/A'}</strong></td>
-                        <td><strong>{emp.name}</strong></td>
+                        <td>
+                          <strong>{emp.name}</strong>
+                          {isHodSlot && (
+                            <span style={{ marginLeft: '0.4rem', fontSize: '0.62rem', fontWeight: 700, padding: '0.08rem 0.35rem', borderRadius: '4px', backgroundColor: 'rgba(139, 92, 246, 0.14)', color: '#7c3aed' }}>
+                              HOD Slot
+                            </span>
+                          )}
+                        </td>
                         <td>{emp.department}</td>
                         <td>{emp.designation || 'Staff'}</td>
                         <td>{emp.email || '—'}</td>
@@ -333,7 +450,9 @@ export default function OrganizationView({
                           <div style={{ display: 'inline-flex', gap: '0.35rem' }}>
                             <button type="button" onClick={() => setSelectedEmpForAssetList(emp)} className="btn btn-ghost btn-icon btn-xs" title="View Profile"><Eye size={14} /></button>
                             <button type="button" onClick={() => setSelectedEmpForId(emp)} className="btn btn-ghost btn-icon btn-xs" title="Edit"><Edit3 size={14} /></button>
-                            <button type="button" onClick={() => setEmpToDelete(emp)} className="btn btn-ghost btn-icon btn-xs" style={{ color: '#ef4444' }} title="Delete"><Trash2 size={14} /></button>
+                            {!isHodSlot && (
+                              <button type="button" onClick={() => setEmpToDelete(emp)} className="btn btn-ghost btn-icon btn-xs" style={{ color: '#ef4444' }} title="Delete"><Trash2 size={14} /></button>
+                            )}
                           </div>
                         </td>
                       </tr>

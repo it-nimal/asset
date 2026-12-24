@@ -537,6 +537,7 @@ export default function UserManagement() {
                   letterSpacing: '0.05em',
                 }}
               >
+                <th style={{ padding: '0.85rem 0.75rem', textAlign: 'center', width: '60px', whiteSpace: 'nowrap' }}>Sr. No.</th>
                 <th style={{ padding: '0.85rem 1rem' }}>User / Credentials</th>
                 <th style={{ padding: '0.85rem 1rem' }}>Assigned Role</th>
                 <th style={{ padding: '0.85rem 1rem' }}>Department</th>
@@ -548,19 +549,19 @@ export default function UserManagement() {
             <tbody>
               {loading && users.length === 0 ? (
                 <tr>
-                  <td colSpan={6}>
+                  <td colSpan={7}>
                     <LoadingSpinner message="Loading user directory" padding="3rem 1rem" />
                   </td>
                 </tr>
               ) : filteredUsers.length === 0 ? (
                 <tr>
-                  <td colSpan={6} style={{ padding: '3rem 1rem', textAlign: 'center', color: 'var(--text-muted)' }}>
+                  <td colSpan={7} style={{ padding: '3rem 1rem', textAlign: 'center', color: 'var(--text-muted)' }}>
                     <Users size={32} style={{ margin: '0 auto 0.75rem', opacity: 0.4 }} />
                     <div style={{ fontWeight: 600 }}>No users found matching current filters.</div>
                   </td>
                 </tr>
               ) : (
-                filteredUsers.map((u) => {
+                filteredUsers.map((u, idx) => {
                   const isCurrent = String(u._id || u.id) === String(currentUser?._id || currentUser?.id);
                   const isActive = u.active !== false;
                   const displayRole = u.canonicalRole || u.role;
@@ -577,6 +578,11 @@ export default function UserManagement() {
                         opacity: !isActive ? 0.75 : 1,
                       }}
                     >
+                      {/* Sr. No. */}
+                      <td style={{ padding: '0.85rem 0.75rem', textAlign: 'center', fontFamily: 'var(--font-mono)', fontSize: '0.76rem', color: 'var(--text-muted)', fontWeight: 600, whiteSpace: 'nowrap' }}>
+                        {idx + 1}
+                      </td>
+
                       {/* Name & Email */}
                       <td style={{ padding: '0.85rem 1rem' }}>
                         <div style={{ display: 'flex', alignItems: 'center', gap: '0.65rem' }}>

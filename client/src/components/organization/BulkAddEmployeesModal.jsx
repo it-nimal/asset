@@ -1294,6 +1294,7 @@ export default function BulkAddEmployeesModal({
                             zIndex: 1,
                           }}
                         >
+                          <th style={{ padding: '0.55rem 0.5rem', textAlign: 'center', width: '56px', whiteSpace: 'nowrap' }}>Sr. No.</th>
                           <th style={{ padding: '0.55rem 0.65rem', textAlign: 'left', width: '100px' }}>Emp ID</th>
                           <th style={{ padding: '0.55rem 0.65rem', textAlign: 'left', width: '90px' }}>SAP ID</th>
                           <th style={{ padding: '0.55rem 0.65rem', textAlign: 'left', width: '160px' }}>
@@ -1310,6 +1311,9 @@ export default function BulkAddEmployeesModal({
                       <tbody>
                         {gridRows.map((row, idx) => (
                           <tr key={idx} style={{ borderBottom: '1px solid var(--border-subtle)' }}>
+                            <td style={{ padding: '0.35rem 0.45rem', textAlign: 'center', fontFamily: 'var(--font-mono)', fontSize: '0.74rem', color: 'var(--text-muted)', fontWeight: 600, whiteSpace: 'nowrap' }}>
+                              {idx + 1}
+                            </td>
                             <td style={{ padding: '0.35rem 0.45rem' }}>
                               <input
                                 type="text"
@@ -1489,6 +1493,7 @@ export default function BulkAddEmployeesModal({
                             zIndex: 1,
                           }}
                         >
+                          <th style={{ padding: '0.5rem 0.55rem', textAlign: 'center', width: '56px', whiteSpace: 'nowrap' }}>Sr. No.</th>
                           <th style={{ padding: '0.5rem 0.75rem', textAlign: 'left' }}>Emp ID</th>
                           <th style={{ padding: '0.5rem 0.75rem', textAlign: 'left' }}>SAP ID</th>
                           <th style={{ padding: '0.5rem 0.75rem', textAlign: 'left' }}>Full Name</th>
@@ -1503,6 +1508,19 @@ export default function BulkAddEmployeesModal({
                       <tbody>
                         {parsedRows.map((r, idx) => (
                           <tr key={idx} style={{ borderBottom: '1px solid var(--border-subtle)' }}>
+                            <td
+                              style={{
+                                padding: '0.45rem 0.55rem',
+                                textAlign: 'center',
+                                fontFamily: 'var(--font-mono)',
+                                fontSize: '0.74rem',
+                                color: 'var(--text-muted)',
+                                fontWeight: 600,
+                                whiteSpace: 'nowrap',
+                              }}
+                            >
+                              {idx + 1}
+                            </td>
                             <td
                               style={{
                                 padding: '0.45rem 0.75rem',

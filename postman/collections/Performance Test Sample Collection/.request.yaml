@@ -1,0 +1,18 @@
+$kind: http-request
+name: ""
+url: http://192.168.8.123:5002/api/assets
+method: GET
+body:
+  type: json
+  content: "{\r
+
+    \  \"email\": \"radheshyam@jaipolypan.com\",\r
+
+    \  \"password\": \"123456\"\r
+
+    }"
+auth:
+  type: bearer
+  credentials:
+    token: eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJ1c2VySWQiOiJjbXkxNmhuNHcwMDMyNWZ5Y2h5Y2hheHQ3IiwibmFtZSI6IlJhZGhlc2h5YW0gTmFyd2FyaWEiLCJ1c2VybmFtZSI6InJhZGhlc2h5YW0iLCJlbWFpbCI6InJhZGhlc2h5YW1AamFpcG9seXBhbi5jb20iLCJyb2xlIjoiVXNlciIsImRlcGFydG1lbnQiOiJKUFBMIiwiZW1wbG95ZWVJZCI6bnVsbCwiaWF0IjoxNzk4MTAwMjE3LCJleHAiOjE3OTg3MDUwMTd9.gzyI7nW7odWgDrpW12sel9Bwb4MMNvSWWwrhktAmE0U
+order: 1000

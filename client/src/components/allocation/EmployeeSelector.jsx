@@ -37,13 +37,23 @@ export default function EmployeeSelector({
     const q = searchTerm.trim().toLowerCase();
     const activeList = employees.filter((e) => e.status !== 'Resigned' && e.status !== 'Inactive');
     if (!q) return activeList.slice(0, 8);
-    return activeList.filter((e) => {
+    const matches = activeList.filter((e) => {
       const name = (e.name || '').toLowerCase();
       const code = (e.employeeId || '').toLowerCase();
       const dept = (e.department || '').toLowerCase();
       const email = (e.email || '').toLowerCase();
-      return name.includes(q) || code.includes(q) || dept.includes(q) || email.includes(q);
-    }).slice(0, 12);
+      const desig = (e.designation || '').toLowerCase();
+      return name.includes(q) || code.includes(q) || dept.includes(q) || email.includes(q) || desig.includes(q);
+    });
+    // Sort HOD slots first when searching "hod" or "common"
+    if (q.includes('hod') || q.includes('common')) {
+      matches.sort((a, b) => {
+        const aHod = a.isHodAccount || a.designation === 'Department HOD Account' ? 0 : 1;
+        const bHod = b.isHodAccount || b.designation === 'Department HOD Account' ? 0 : 1;
+        return aHod - bHod;
+      });
+    }
+    return matches.slice(0, 16);
   }, [employees, searchTerm]);
 
   // Find assets currently held by the selected employee
@@ -432,8 +442,22 @@ export default function EmployeeSelector({
                     {(emp.name || 'E').charAt(0).toUpperCase()}
                   </div>
                   <div>
-                    <div style={{ fontSize: '0.84rem', fontWeight: 700, color: 'var(--text-primary)' }}>
-                      {emp.name}
+                    <div style={{ fontSize: '0.84rem', fontWeight: 700, color: 'var(--text-primary)', display: 'flex', alignItems: 'center', gap: '0.4rem', flexWrap: 'wrap' }}>
+                      <span>{emp.name}</span>
+                      {(emp.isHodAccount || emp.designation === 'Department HOD Account') && (
+                        <span
+                          style={{
+                            fontSize: '0.62rem',
+                            fontWeight: 700,
+                            padding: '0.08rem 0.38rem',
+                            borderRadius: '4px',
+                            backgroundColor: 'rgba(139, 92, 246, 0.14)',
+                            color: '#7c3aed',
+                          }}
+                        >
+                          HOD Common
+                        </span>
+                      )}
                     </div>
                     <div style={{ fontSize: '0.72rem', color: 'var(--text-muted)' }}>
                       {emp.department || 'General'} • {emp.designation || 'Staff'} • {emp.location || 'Vitromed'}

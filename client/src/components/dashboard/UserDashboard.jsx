@@ -50,6 +50,9 @@ export default function UserDashboard({ onRefresh }) {
 
   // Activity filtering & pagination
   const [deviceTypeFilter, setDeviceTypeFilter] = useState('All');
+  const [assetScopeTab, setAssetScopeTab] = useState('personal');
+  const [commonAssets, setCommonAssets] = useState([]);
+  const [commonDeptFilter, setCommonDeptFilter] = useState('All');
   const [activityModuleFilter, setActivityModuleFilter] = useState('All');
   const [activitySearch, setActivitySearch] = useState('');
   const [activityPage, setActivityPage] = useState(1);
@@ -89,28 +92,61 @@ export default function UserDashboard({ onRefresh }) {
 
         if (allAssetsRes.status === 'fulfilled') {
           const assetsList = allAssetsRes.value?.data || allAssetsRes.value || [];
-          const filtered = assetsList.filter((a) => {
+          const personalList = [];
+          const commonList = [];
+          const hodDepts = Array.isArray(user?.hodDepartments) ? user.hodDepartments : [];
+          const hodSlotIds = new Set(hodDepts.map((h) => String(h.hodAccountEmployeeId || '')));
+          const hodSlotCodes = new Set(hodDepts.map((h) => cleanVal(h.hodAccountCode)));
+          const hodSlotNames = new Set(hodDepts.map((h) => cleanVal(h.hodAccountName)));
+
+          assetsList.forEach((a) => {
             const aMail = cleanVal(a.mailId);
             const aCode = cleanVal(a.empCode);
             const aUser = cleanVal(a.userName);
-            return (
+            const aEmpId = a.assignedEmployeeId ? String(a.assignedEmployeeId) : '';
+
+            const isCommon =
+              Boolean(a.isDepartmentCommonAsset) ||
+              (aEmpId && hodSlotIds.has(aEmpId)) ||
+              (aCode && hodSlotCodes.has(aCode)) ||
+              (aUser && hodSlotNames.has(aUser));
+
+            if (isCommon) {
+              commonList.push(a);
+            } else if (
               (userEmail && aMail === userEmail) ||
               (userEmpId && aCode === userEmpId) ||
               (userName && aUser === userName)
-            );
+            ) {
+              personalList.push(a);
+            }
           });
-          setMyAssets(filtered);
+          setMyAssets(personalList);
+          setCommonAssets(commonList);
         }
 
         if (transfersRes.status === 'fulfilled') {
           const transfersList = transfersRes.value?.data || transfersRes.value || [];
           const activeStatuses = ['Pending', 'Approved', 'Handover Pending', 'Acknowledgement Pending'];
+          const hodDepts = Array.isArray(user?.hodDepartments) ? user.hodDepartments : [];
+          const hodSlotIds = new Set(hodDepts.map((h) => String(h.hodAccountEmployeeId || '')));
+          const hodSlotCodes = new Set(hodDepts.map((h) => cleanVal(h.hodAccountCode)));
+          const hodSlotNames = new Set(hodDepts.map((h) => cleanVal(h.hodAccountName)));
+
           const matching = transfersList.filter((t) => {
             if (!activeStatuses.includes(t.status)) return false;
             const toMail = cleanVal(t.toEmail);
             const toCode = cleanVal(t.toEmpCode);
             const toId = cleanVal(t.toEmployeeId);
             const toName = cleanVal(t.toEmployeeName);
+            const isHodTransfer =
+              Boolean(t.isDepartmentCommonTransfer) ||
+              (t.toEmployeeId && hodSlotIds.has(String(t.toEmployeeId))) ||
+              (toCode && hodSlotCodes.has(toCode)) ||
+              (toId && hodSlotCodes.has(toId)) ||
+              (toName && hodSlotNames.has(toName));
+
+            if (isHodTransfer) return true;
             return (
               (userEmail && toMail === userEmail) ||
               (userEmpId && (toCode === userEmpId || toId === userEmpId)) ||
@@ -165,13 +201,14 @@ export default function UserDashboard({ onRefresh }) {
         actorName: user?.name || 'Employee',
       });
       // Optimistically mark acknowledged and clear any matching pending transfer
-      setMyAssets((prev) =>
-        prev.map((a) =>
+      const markAck = (list) =>
+        list.map((a) =>
           a._id === asset._id
             ? { ...a, receiptAcknowledged: true, receiptAcknowledgedAt: new Date().toISOString() }
             : a
-        )
-      );
+        );
+      setMyAssets(markAck);
+      setCommonAssets(markAck);
       setPendingTransfers((prev) =>
         prev.filter(
           (t) =>
@@ -275,24 +312,45 @@ export default function UserDashboard({ onRefresh }) {
     return filteredActivities.slice(start, start + activityPageSize);
   }, [filteredActivities, activityPage]);
 
+  const hodDepartmentNames = useMemo(() => {
+    const set = new Set();
+    (user?.hodDepartments || []).forEach((h) => {
+      if (h?.name) set.add(h.name);
+    });
+    commonAssets.forEach((a) => {
+      const deptName = a.commonAssetDepartment || a.department;
+      if (deptName) set.add(deptName);
+    });
+    return Array.from(set).sort();
+  }, [user?.hodDepartments, commonAssets]);
+
+  const isHodUser = hodDepartmentNames.length > 0;
+  const activeTabAssets = assetScopeTab === 'common' && isHodUser ? commonAssets : myAssets;
+
   const unacknowledgedCount = useMemo(
-    () => myAssets.filter((a) => !a.receiptAcknowledged).length,
-    [myAssets]
+    () => [...myAssets, ...commonAssets].filter((a) => !a.receiptAcknowledged).length,
+    [myAssets, commonAssets]
   );
 
   const myDeviceTypeOptions = useMemo(() => {
     const set = new Set();
-    myAssets.forEach((a) => {
+    activeTabAssets.forEach((a) => {
       const dt = (a.deviceType || '').trim();
       if (dt) set.add(dt);
     });
     return Array.from(set).sort();
-  }, [myAssets]);
+  }, [activeTabAssets]);
 
   const filteredMyAssets = useMemo(() => {
-    if (deviceTypeFilter === 'All') return myAssets;
-    return myAssets.filter((a) => (a.deviceType || '').trim() === deviceTypeFilter);
-  }, [myAssets, deviceTypeFilter]);
+    return activeTabAssets.filter((a) => {
+      if (deviceTypeFilter !== 'All' && (a.deviceType || '').trim() !== deviceTypeFilter) return false;
+      if (assetScopeTab === 'common' && commonDeptFilter !== 'All') {
+        const deptName = a.commonAssetDepartment || a.department || '';
+        if (deptName !== commonDeptFilter) return false;
+      }
+      return true;
+    });
+  }, [activeTabAssets, deviceTypeFilter, assetScopeTab, commonDeptFilter]);
 
   return (
     <div className="page-container">
@@ -324,6 +382,18 @@ export default function UserDashboard({ onRefresh }) {
                   {user?.name || 'Staff User'}
                 </h1>
                 <span className="badge badge-info">Employee Workspace</span>
+                {isHodUser && (
+                  <span
+                    className="badge"
+                    style={{
+                      backgroundColor: 'rgba(139, 92, 246, 0.14)',
+                      color: '#7c3aed',
+                      border: '1px solid rgba(139, 92, 246, 0.28)',
+                    }}
+                  >
+                    HOD • {hodDepartmentNames.join(', ')}
+                  </span>
+                )}
                 {pendingTransfers.length === 0 && unacknowledgedCount === 0 && myAssets.length > 0 && (
                   <span className="badge badge-available">Custody Verified</span>
                 )}
@@ -436,6 +506,18 @@ export default function UserDashboard({ onRefresh }) {
                       <span style={{ fontSize: '0.85rem', fontWeight: 700, color: 'var(--text-primary)' }}>
                         {t.assetMake} {t.assetModel}
                       </span>
+                      {(t.isDepartmentCommonTransfer || String(t.toEmpCode || '').toUpperCase().startsWith('HOD-')) && (
+                        <span
+                          className="badge"
+                          style={{
+                            backgroundColor: 'rgba(139, 92, 246, 0.14)',
+                            color: '#7c3aed',
+                            border: '1px solid rgba(139, 92, 246, 0.25)',
+                          }}
+                        >
+                          Common • {t.commonAssetDepartment || t.toDepartment || 'Dept'}
+                        </span>
+                      )}
                       <span className="badge badge-warning">{t.status}</span>
                     </div>
                     <div style={{ fontSize: '0.74rem', color: 'var(--text-muted)', marginTop: '0.25rem' }}>
@@ -477,6 +559,23 @@ export default function UserDashboard({ onRefresh }) {
           </div>
           <div style={{ fontSize: '0.72rem', color: 'var(--text-muted)' }}>Systems under your direct custody</div>
         </div>
+
+        {isHodUser && (
+          <div className="dash-kpi-card" style={{ cursor: 'pointer' }} onClick={() => setAssetScopeTab('common')}>
+            <div style={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', width: '100%' }}>
+              <div>
+                <div style={{ fontSize: '0.74rem', fontWeight: 600, color: '#7c3aed', textTransform: 'uppercase', letterSpacing: '0.04em' }}>
+                  Dept Common Assets
+                </div>
+                <div className="dash-kpi-value" style={{ marginTop: '0.45rem', color: '#7c3aed' }}>{commonAssets.length}</div>
+              </div>
+              <div className="dash-kpi-icon" style={{ backgroundColor: 'rgba(139, 92, 246, 0.14)', color: '#7c3aed' }}>
+                <Building2 size={18} />
+              </div>
+            </div>
+            <div style={{ fontSize: '0.72rem', color: 'var(--text-muted)' }}>Shared equipment ({hodDepartmentNames.join(', ')})</div>
+          </div>
+        )}
 
         <div className="dash-kpi-card" style={{ cursor: 'default' }}>
           <div style={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', width: '100%' }}>
@@ -534,18 +633,76 @@ export default function UserDashboard({ onRefresh }) {
 
       {/* Balanced 12-Column Main Workspace: Left = Assigned Hardware, Right = Activity History */}
       <div className="dash-bento-12" style={{ alignItems: 'start' }}>
-        {/* Left 5 Cols: My Assigned Hardware Fleet */}
+        {/* Left 5 Cols: My Assets & Department Common Assets */}
         <div className="card dash-col-5" style={{ padding: '1.25rem' }}>
+          {isHodUser && (
+            <div
+              style={{
+                display: 'flex',
+                gap: '0.35rem',
+                padding: '0.25rem',
+                borderRadius: 'var(--radius-md)',
+                backgroundColor: 'var(--bg-surface-raised)',
+                border: '1px solid var(--border-subtle)',
+                marginBottom: '1rem',
+              }}
+            >
+              <button
+                type="button"
+                className={`btn btn-sm ${assetScopeTab === 'personal' ? 'btn-primary' : 'btn-ghost'}`}
+                style={{ flex: 1, justifyContent: 'center' }}
+                onClick={() => {
+                  setAssetScopeTab('personal');
+                  setDeviceTypeFilter('All');
+                }}
+              >
+                My Assets ({myAssets.length})
+              </button>
+              <button
+                type="button"
+                className={`btn btn-sm ${assetScopeTab === 'common' ? 'btn-primary' : 'btn-ghost'}`}
+                style={{
+                  flex: 1,
+                  justifyContent: 'center',
+                  backgroundColor: assetScopeTab === 'common' ? '#7c3aed' : undefined,
+                  borderColor: assetScopeTab === 'common' ? '#7c3aed' : undefined,
+                }}
+                onClick={() => {
+                  setAssetScopeTab('common');
+                  setDeviceTypeFilter('All');
+                }}
+              >
+                Department Common Assets ({commonAssets.length})
+              </button>
+            </div>
+          )}
+
           <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '1rem', gap: '0.5rem', flexWrap: 'wrap' }}>
             <div>
               <h2 style={{ fontSize: '1.02rem', fontWeight: 700, color: 'var(--text-primary)', margin: 0 }}>
-                My Assigned Hardware
+                {assetScopeTab === 'common' && isHodUser ? 'Department Common Assets' : 'My Assets'}
               </h2>
               <p style={{ fontSize: '0.75rem', color: 'var(--text-muted)', margin: '0.18rem 0 0' }}>
-                Equipment registered under your custody
+                {assetScopeTab === 'common' && isHodUser
+                  ? `Shared equipment assigned to ${hodDepartmentNames.join(', ')} HOD slot`
+                  : 'Equipment registered under your direct custody'}
               </p>
             </div>
-            <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', flexWrap: 'wrap' }}>
+              {assetScopeTab === 'common' && isHodUser && hodDepartmentNames.length > 1 && (
+                <select
+                  value={commonDeptFilter}
+                  onChange={(e) => setCommonDeptFilter(e.target.value)}
+                  className="form-select"
+                  style={{ padding: '0.25rem 1.7rem 0.25rem 0.6rem', fontSize: '0.75rem', width: 'auto' }}
+                  aria-label="Filter common assets by department"
+                >
+                  <option value="All">All My Depts</option>
+                  {hodDepartmentNames.map((d) => (
+                    <option key={d} value={d}>{d}</option>
+                  ))}
+                </select>
+              )}
               <select
                 value={deviceTypeFilter}
                 onChange={(e) => setDeviceTypeFilter(e.target.value)}
@@ -572,11 +729,17 @@ export default function UserDashboard({ onRefresh }) {
             <div style={{ textAlign: 'center', padding: '2.5rem 1rem', color: 'var(--text-muted)' }}>
               <Laptop size={36} style={{ color: 'var(--text-faint)', margin: '0 auto 0.65rem' }} />
               <div style={{ fontSize: '0.9rem', fontWeight: 600, color: 'var(--text-secondary)' }}>
-                {myAssets.length === 0 ? 'No hardware currently assigned' : 'No matching devices'}
+                {activeTabAssets.length === 0
+                  ? assetScopeTab === 'common' && isHodUser
+                    ? 'No common department assets assigned yet'
+                    : 'No hardware currently assigned'
+                  : 'No matching devices'}
               </div>
               <p style={{ fontSize: '0.76rem', maxWidth: '340px', margin: '0.35rem auto 0' }}>
-                {myAssets.length === 0
-                  ? `If you have received physical equipment, ask IT Administration to issue it to ${user?.email || 'your account'}.`
+                {activeTabAssets.length === 0
+                  ? assetScopeTab === 'common' && isHodUser
+                    ? `Common equipment assigned to your department's HOD slot will appear here automatically.`
+                    : `If you have received physical equipment, ask IT Administration to issue it to ${user?.email || 'your account'}.`
                   : 'Try selecting All Device Types to view your assigned hardware.'}
               </p>
             </div>
@@ -585,7 +748,19 @@ export default function UserDashboard({ onRefresh }) {
               {filteredMyAssets.map((asset) => {
                 const isGood = asset.workingCondition === 'Good' || asset.workingCondition === 'New' || !asset.workingCondition;
                 const isAcked = Boolean(asset.receiptAcknowledged);
-                const isDesktop = (asset.deviceType || '').toLowerCase().includes('desktop');
+                const deviceTypeLower = (asset.deviceType || '').toLowerCase();
+                const isDesktop = deviceTypeLower.includes('desktop');
+                const isPrinter =
+                  deviceTypeLower.includes('printer') ||
+                  deviceTypeLower.includes('scanner') ||
+                  deviceTypeLower.includes('copier') ||
+                  deviceTypeLower.includes('mfp');
+                const cleanField = (val) => {
+                  const s = String(val || '').trim();
+                  return s && !['n/a', 'na', 'n\\a', 'none', 'nil', '-', '--', 'null'].includes(s.toLowerCase()) ? s : '';
+                };
+                const validIp = cleanField(asset.ipAddress || asset.managementIp || asset.specifications?.ipAddress);
+                const validHostName = cleanField(asset.hostName || asset.specifications?.hostName || asset.specifications?.connectedHost);
                 const peripherals = (asset.accessories || '')
                   .split(',')
                   .map((s) => s.trim())
@@ -654,7 +829,7 @@ export default function UserDashboard({ onRefresh }) {
                       {asset.processor && (
                         <div style={{ gridColumn: 'span 2' }}>
                           <div style={{ fontSize: '0.68rem', color: 'var(--text-faint)', display: 'flex', alignItems: 'center', gap: '0.25rem' }}>
-                            <Cpu size={11} /> Processor
+                            <Cpu size={11} /> {isPrinter ? 'Print Technology' : 'Processor'}
                           </div>
                           <div style={{ fontWeight: 600, color: 'var(--text-primary)', marginTop: '1px' }}>{asset.processor}</div>
                         </div>
@@ -668,9 +843,25 @@ export default function UserDashboard({ onRefresh }) {
                       {asset.storage && (
                         <div>
                           <div style={{ fontSize: '0.68rem', color: 'var(--text-faint)', display: 'flex', alignItems: 'center', gap: '0.25rem' }}>
-                            <HardDrive size={11} /> Storage
+                            <HardDrive size={11} /> {isPrinter ? 'Toner / Cartridge' : 'Storage'}
                           </div>
                           <div style={{ fontWeight: 600, color: 'var(--text-primary)', marginTop: '1px' }}>{asset.storage}</div>
+                        </div>
+                      )}
+                      {validHostName && (
+                        <div>
+                          <div style={{ fontSize: '0.68rem', color: 'var(--text-faint)', display: 'flex', alignItems: 'center', gap: '0.25rem' }}>
+                            <Monitor size={11} /> Host Name
+                          </div>
+                          <div className="font-mono" style={{ fontWeight: 700, color: 'var(--text-primary)', marginTop: '1px' }}>{validHostName}</div>
+                        </div>
+                      )}
+                      {validIp && (
+                        <div>
+                          <div style={{ fontSize: '0.68rem', color: 'var(--text-faint)', display: 'flex', alignItems: 'center', gap: '0.25rem' }}>
+                            <Globe size={11} /> IP Address
+                          </div>
+                          <div className="font-mono" style={{ fontWeight: 700, color: 'var(--primary)', marginTop: '1px' }}>{validIp}</div>
                         </div>
                       )}
                     </div>
@@ -834,6 +1025,7 @@ export default function UserDashboard({ onRefresh }) {
               <table className="table-modern">
                 <thead>
                   <tr>
+                    <th style={{ width: '60px', textAlign: 'center', whiteSpace: 'nowrap' }}>Sr. No.</th>
                     <th>Timestamp</th>
                     <th>Action</th>
                     <th>Description</th>
@@ -849,6 +1041,9 @@ export default function UserDashboard({ onRefresh }) {
                     };
                     return (
                       <tr key={log._id || log.auditId || idx}>
+                        <td style={{ textAlign: 'center', fontFamily: 'var(--font-mono)', fontSize: '0.74rem', color: 'var(--text-muted)', fontWeight: 600, whiteSpace: 'nowrap' }}>
+                          {(activityPage - 1) * activityPageSize + idx + 1}
+                        </td>
                         <td style={{ whiteSpace: 'nowrap', color: 'var(--text-muted)', fontSize: '0.74rem' }}>
                           {formatDateTimeIST(log.timestamp || log.createdAt)}
                         </td>

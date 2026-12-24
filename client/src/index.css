@@ -928,6 +928,7 @@ select.input-field {
 
 .sidebar-wrapper {
   width: 260px;
+  height: 100%;
   flex-shrink: 0;
   transition: width 0.2s ease, opacity 0.2s ease;
   overflow: hidden;
@@ -1620,7 +1621,7 @@ select.input-field {
    ========================================================================== */
 
 @media print {
-  html, body, #root {
+  html, body, #root, .app-main-layout, .app-main-pane, .app-main-content {
     background-color: #ffffff !important;
     color: #0f172a !important;
     -webkit-print-color-adjust: exact !important;

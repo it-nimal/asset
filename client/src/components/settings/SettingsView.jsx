@@ -27,7 +27,7 @@ export default function SettingsView({ onRefreshMaster }) {
   // Settings State
   const [plants, setPlants] = useState([
     { name: 'Vitromed', code: 'VIT', address: '22 Godam Industrial Area, Jaipur' },
-    { name: 'JPPL', code: 'JPL', address: 'Jaipur Poly Plast, Sitapura' },
+    { name: 'JPPL', code: 'JPL', address: 'Jaipur Polypan, Sitapura' },
     { name: 'Avacara', code: 'AVC', address: 'Avacara Health, Mahindra World City' },
   ]);
 
@@ -420,6 +420,7 @@ export default function SettingsView({ onRefreshMaster }) {
             <table className="table-modern">
               <thead>
                 <tr>
+                  <th style={{ width: '60px', textAlign: 'center', whiteSpace: 'nowrap' }}>Sr. No.</th>
                   <th>Plant Name</th>
                   <th>Code</th>
                   <th>Address</th>
@@ -429,6 +430,7 @@ export default function SettingsView({ onRefreshMaster }) {
               <tbody>
                 {plants.map((p, idx) => (
                   <tr key={idx}>
+                    <td style={{ textAlign: 'center', fontFamily: 'var(--font-mono)', fontSize: '0.76rem', color: 'var(--text-muted)', fontWeight: 600, whiteSpace: 'nowrap' }}>{idx + 1}</td>
                     <td style={{ fontWeight: 600, color: 'var(--text-primary)' }}>{p.name}</td>
                     <td style={{ fontFamily: 'var(--font-mono)', color: '#38bdf8' }}>{p.code || '—'}</td>
                     <td style={{ fontSize: '0.78rem', color: 'var(--text-secondary)' }}>{p.address || '—'}</td>
@@ -496,6 +498,7 @@ export default function SettingsView({ onRefreshMaster }) {
             <table className="table-modern">
               <thead>
                 <tr>
+                  <th style={{ width: '60px', textAlign: 'center', whiteSpace: 'nowrap' }}>Sr. No.</th>
                   <th>Department Name</th>
                   <th>Code</th>
                   <th style={{ textAlign: 'right' }}>Action</th>
@@ -504,6 +507,7 @@ export default function SettingsView({ onRefreshMaster }) {
               <tbody>
                 {departments.map((d, idx) => (
                   <tr key={idx}>
+                    <td style={{ textAlign: 'center', fontFamily: 'var(--font-mono)', fontSize: '0.76rem', color: 'var(--text-muted)', fontWeight: 600, whiteSpace: 'nowrap' }}>{idx + 1}</td>
                     <td style={{ fontWeight: 600, color: 'var(--text-primary)' }}>{d.name}</td>
                     <td style={{ fontFamily: 'var(--font-mono)', color: '#38bdf8' }}>{d.code || '—'}</td>
                     <td style={{ textAlign: 'right' }}>
@@ -587,6 +591,7 @@ export default function SettingsView({ onRefreshMaster }) {
             <table className="table-modern">
               <thead>
                 <tr>
+                  <th style={{ width: '60px', textAlign: 'center', whiteSpace: 'nowrap' }}>Sr. No.</th>
                   <th>Category Name</th>
                   <th>Group</th>
                   <th>Description</th>
@@ -596,6 +601,7 @@ export default function SettingsView({ onRefreshMaster }) {
               <tbody>
                 {categories.map((c, idx) => (
                   <tr key={idx}>
+                    <td style={{ textAlign: 'center', fontFamily: 'var(--font-mono)', fontSize: '0.76rem', color: 'var(--text-muted)', fontWeight: 600, whiteSpace: 'nowrap' }}>{idx + 1}</td>
                     <td style={{ fontWeight: 600, color: 'var(--text-primary)' }}>{c.name}</td>
                     <td>
                       <span
@@ -894,7 +900,19 @@ export default function SettingsView({ onRefreshMaster }) {
                 <input
                   type="checkbox"
                   checked={smtpConfig.secure}
-                  onChange={(e) => setSmtpConfig({ ...smtpConfig, secure: e.target.checked })}
+                  onChange={(e) => {
+                    const useSsl = e.target.checked;
+                    setSmtpConfig((prev) => ({
+                      ...prev,
+                      secure: useSsl,
+                      port:
+                        useSsl && Number(prev.port) === 587
+                          ? 465
+                          : !useSsl && Number(prev.port) === 465
+                            ? 587
+                            : prev.port,
+                    }));
+                  }}
                 />
                 <span>Use implicit SSL/TLS (port 465)</span>
               </label>

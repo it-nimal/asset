@@ -1452,6 +1452,7 @@ export default function EmployeeProfileModal({
                   <table className="table" style={{ width: '100%', fontSize: '0.8rem' }}>
                     <thead>
                       <tr style={{ backgroundColor: 'var(--bg-surface-raised, #f8fafc)' }}>
+                        <th style={{ width: '60px', textAlign: 'center', whiteSpace: 'nowrap' }}>Sr. No.</th>
                         <th>Machine Tag</th>
                         <th>Operating System</th>
                         <th>OS Key / License</th>
@@ -1466,6 +1467,9 @@ export default function EmployeeProfileModal({
                         .filter((a) => hasSoftwareLicensing(a.deviceType, a))
                         .map((a, idx) => (
                           <tr key={idx}>
+                            <td style={{ textAlign: 'center', fontFamily: 'monospace', fontSize: '0.74rem', color: 'var(--text-muted)', fontWeight: 600, whiteSpace: 'nowrap' }}>
+                              {idx + 1}
+                            </td>
                             <td style={{ fontWeight: 700, fontFamily: 'monospace', color: '#0284c7' }}>
                               #{a.assetNo || 'AST'}
                             </td>

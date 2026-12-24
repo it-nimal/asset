@@ -8,6 +8,11 @@ import {
 import { recordAuditLog } from '../utils/auditService.js';
 import { normalizeRole } from '../middleware/auth.js';
 import { escapeRegex, isNAOrDummy } from '../utils/textHelpers.js';
+import {
+  resolveUserHodDepartments,
+  buildTransferRecipientAndHodConditions,
+  classifyTransferForHod,
+} from '../utils/hodHelpers.js';
 
 const cleanMatchValue = (val) => {
   const s = String(val || '').trim();
@@ -53,24 +58,11 @@ export const getTransfers = async (req, res) => {
     const { status, search, assetId, fromEmployeeId, toEmployeeId, fromEmpCode, toEmpCode, employeeId } = req.query;
     let query = {};
 
-    // RBAC: Regular 'User' only sees transfers addressed to (or initiated for) their own custodian ID/account
+    // RBAC: Regular 'User' only sees transfers addressed to their personal account or any HOD common-asset slot they manage
+    let userHodDepts = [];
     if (req.user && normalizeRole(req.user.role) === 'User') {
-      const userConditions = [];
-      const uEmail = cleanMatchValue(req.user.email);
-      const uEmpId = cleanMatchValue(req.user.employeeId);
-      const uName = String(req.user.name || '').trim();
-
-      if (uEmail) {
-        userConditions.push({ toEmail: { $regex: new RegExp(`^${escapeRegex(uEmail)}$`, 'i') } });
-      }
-      if (uEmpId) {
-        const codeRegex = new RegExp(`^${escapeRegex(uEmpId)}$`, 'i');
-        userConditions.push({ toEmpCode: { $regex: codeRegex } });
-        userConditions.push({ toEmployeeId: { $regex: codeRegex } });
-      }
-      if (uName && !isNAOrDummy(uName)) {
-        userConditions.push({ toEmployeeName: { $regex: new RegExp(`^${escapeRegex(uName)}$`, 'i') } });
-      }
+      userHodDepts = await resolveUserHodDepartments(req.user);
+      const userConditions = buildTransferRecipientAndHodConditions(req.user, userHodDepts);
 
       if (userConditions.length > 0) {
         query.$or = userConditions;
@@ -128,7 +120,21 @@ export const getTransfers = async (req, res) => {
       }
     }
 
-    const transfers = await Transfer.find(query).sort({ createdAt: -1 });
+    const rawTransfers = await Transfer.find(query).sort({ createdAt: -1 });
+    const transfers = userHodDepts.length > 0
+      ? rawTransfers.map((t) => {
+          const obj = typeof t.toObject === 'function' ? t.toObject() : { ...t };
+          const hodInfo = classifyTransferForHod(obj, userHodDepts);
+          if (hodInfo.isDepartmentCommonTransfer) {
+            obj.isDepartmentCommonTransfer = true;
+            obj.commonAssetDepartment = hodInfo.commonAssetDepartment;
+            obj.hodAccountCode = hodInfo.hodAccountCode;
+          } else {
+            obj.isDepartmentCommonTransfer = false;
+          }
+          return obj;
+        })
+      : rawTransfers;
     res.status(200).json({
       success: true,
       count: transfers.length,
@@ -337,6 +343,10 @@ export const createTransfer = async (req, res) => {
       title: 'Asset Transfer Requested',
       message: `Transfer ${transferId} initiated for ${asset.make} ${asset.model} to ${targetEmpName}.`,
       type: 'assignment',
+      recipientEmployeeId: destEmp ? String(destEmp._id || destEmp.id) : null,
+      recipientEmpCode: targetEmpCode || null,
+      recipientEmail: targetEmail && !isNAOrDummy(targetEmail) ? targetEmail.trim().toLowerCase() : null,
+      department: targetDept || asset.department || null,
     });
 
     res.status(201).json({
@@ -480,12 +490,16 @@ export const acknowledgeTransfer = async (req, res) => {
       return res.status(400).json({ success: false, message: 'This transfer has been cancelled.' });
     }
 
-    // RBAC: Regular 'User' can only accept transfers addressed to their own custodian account
+    // RBAC: Regular 'User' can only accept transfers addressed to their personal account or an HOD slot they manage
+    let hodRecipientInfo = { isDepartmentCommonTransfer: false };
     if (req.user && normalizeRole(req.user.role) === 'User') {
-      if (!doesUserMatchTransferParty(req.user, transfer, 'to')) {
+      const hodDepts = await resolveUserHodDepartments(req.user);
+      hodRecipientInfo = classifyTransferForHod(transfer, hodDepts);
+      const isPersonalRecipient = doesUserMatchTransferParty(req.user, transfer, 'to');
+      if (!isPersonalRecipient && !hodRecipientInfo.isDepartmentCommonTransfer) {
         return res.status(403).json({
           success: false,
-          message: 'Access Denied: Only the designated recipient custodian can accept this transfer.',
+          message: 'Access Denied: Only the designated recipient custodian or department HOD can accept this transfer.',
         });
       }
     }
@@ -583,11 +597,17 @@ export const acknowledgeTransfer = async (req, res) => {
       user: actorName || req.user?.name || 'IT Admin',
       details: `Custody transferred from ${oldUserName} (${oldEmpCode || 'N/A'}) to ${asset.userName} (${asset.empCode || 'N/A'}) [${transfer.transferId}]. Reason: ${transfer.reason}`,
     };
+    const hodAckLabel = hodRecipientInfo?.isDepartmentCommonTransfer && req.user?.name
+      ? `${req.user.name} (HOD - ${hodRecipientInfo.commonAssetDepartment})`
+      : null;
+    const ackActor = hodAckLabel || actorName || req.user?.name || asset.userName;
     const ackEvent = {
       action: 'Acknowledged',
       date: new Date(),
-      user: asset.userName,
-      details: `Transfer accepted by custodian ${asset.userName} (${asset.empCode || 'N/A'}): "${asset.acknowledgementNotes}"`,
+      user: ackActor,
+      details: hodAckLabel
+        ? `Transfer accepted by ${hodAckLabel} for ${asset.userName} (${asset.empCode || 'N/A'}): "${asset.acknowledgementNotes}"`
+        : `Transfer accepted by custodian ${asset.userName} (${asset.empCode || 'N/A'}): "${asset.acknowledgementNotes}"`,
     };
     asset.history.unshift(ackEvent);
     asset.history.unshift(transEvent);
@@ -649,6 +669,11 @@ export const acknowledgeTransfer = async (req, res) => {
       title: 'Asset Transfer Completed',
       message: `Asset ${asset.assetNo || asset.sr} (${asset.make} ${asset.model}) successfully transferred to ${transfer.toEmployeeName}.`,
       type: 'assignment',
+      recipientEmployeeId: destEmp ? String(destEmp._id || destEmp.id) : null,
+      recipientEmpCode: transfer.toEmpCode || (destEmp ? destEmp.employeeId : null) || null,
+      recipientEmail: resolvedRecipientEmail && !isNAOrDummy(resolvedRecipientEmail) ? resolvedRecipientEmail.trim().toLowerCase() : null,
+      recipientRole: 'Admin',
+      department: asset.department || transfer.toDepartment || null,
     });
 
     res.status(200).json({

@@ -5,15 +5,21 @@ import {
   Plus,
   Search,
   X,
+  ArrowUpDown,
+  ArrowUp,
+  ArrowDown,
 } from 'lucide-react';
 import { api } from '../../services/api';
 import { useToast } from '../common/Toast';
+import { compareSortValues, getMakeModelLabel } from '../../utils/tableSort';
 
 export default function NetworkManagement({ devices = [], onRefresh }) {
   const toast = useToast();
   const [showAddModal, setShowAddModal] = useState(false);
   const [deviceTypeFilter, setDeviceTypeFilter] = useState('All');
   const [searchTerm, setSearchTerm] = useState('');
+  const [sortBy, setSortBy] = useState('hostname');
+  const [sortOrder, setSortOrder] = useState('asc');
 
   const deviceTypeOptions = useMemo(() => {
     const set = new Set();
@@ -40,6 +46,28 @@ export default function NetworkManagement({ devices = [], onRefresh }) {
       return true;
     });
   }, [devices, deviceTypeFilter, searchTerm]);
+
+  const handleSort = (field) => {
+    if (sortBy === field) {
+      setSortOrder((prev) => (prev === 'asc' ? 'desc' : 'asc'));
+    } else {
+      setSortBy(field);
+      setSortOrder('asc');
+    }
+  };
+
+  const getSortIcon = (field) => {
+    if (sortBy !== field) return <ArrowUpDown size={12} color="var(--text-faint)" />;
+    return sortOrder === 'asc' ? <ArrowUp size={12} color="#38bdf8" /> : <ArrowDown size={12} color="#38bdf8" />;
+  };
+
+  const sortedDevices = useMemo(() => {
+    const getSortValue = (d) => {
+      if (sortBy === 'model') return getMakeModelLabel(d, 'vendor', 'model');
+      return d[sortBy] ?? '';
+    };
+    return [...filteredDevices].sort((a, b) => compareSortValues(getSortValue(a), getSortValue(b), sortOrder));
+  }, [filteredDevices, sortBy, sortOrder]);
   const [newDev, setNewDev] = useState({
     hostname: '',
     deviceType: 'Switch',
@@ -185,21 +213,67 @@ export default function NetworkManagement({ devices = [], onRefresh }) {
           <table className="table-modern">
             <thead>
               <tr>
-                <th>Hostname</th>
-                <th>Device Type</th>
-                <th>IP Address</th>
-                <th>Management IP</th>
-                <th>MAC Address</th>
-                <th>Vendor & Model</th>
-                <th>Facility & Plant</th>
-                <th>Rack / Slot</th>
-                <th>Status</th>
+                <th style={{ width: '60px', textAlign: 'center', whiteSpace: 'nowrap' }}>Sr. No.</th>
+                <th onClick={() => handleSort('hostname')} style={{ cursor: 'pointer', userSelect: 'none' }}>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '0.35rem' }}>
+                    <span>Hostname</span>
+                    {getSortIcon('hostname')}
+                  </div>
+                </th>
+                <th onClick={() => handleSort('deviceType')} style={{ cursor: 'pointer', userSelect: 'none' }}>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '0.35rem' }}>
+                    <span>Device Type</span>
+                    {getSortIcon('deviceType')}
+                  </div>
+                </th>
+                <th onClick={() => handleSort('ipAddress')} style={{ cursor: 'pointer', userSelect: 'none' }}>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '0.35rem' }}>
+                    <span>IP Address</span>
+                    {getSortIcon('ipAddress')}
+                  </div>
+                </th>
+                <th onClick={() => handleSort('managementIp')} style={{ cursor: 'pointer', userSelect: 'none' }}>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '0.35rem' }}>
+                    <span>Management IP</span>
+                    {getSortIcon('managementIp')}
+                  </div>
+                </th>
+                <th onClick={() => handleSort('macAddress')} style={{ cursor: 'pointer', userSelect: 'none' }}>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '0.35rem' }}>
+                    <span>MAC Address</span>
+                    {getSortIcon('macAddress')}
+                  </div>
+                </th>
+                <th onClick={() => handleSort('model')} style={{ cursor: 'pointer', userSelect: 'none' }}>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '0.35rem' }}>
+                    <span>Vendor & Model</span>
+                    {getSortIcon('model')}
+                  </div>
+                </th>
+                <th onClick={() => handleSort('location')} style={{ cursor: 'pointer', userSelect: 'none' }}>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '0.35rem' }}>
+                    <span>Facility & Plant</span>
+                    {getSortIcon('location')}
+                  </div>
+                </th>
+                <th onClick={() => handleSort('rack')} style={{ cursor: 'pointer', userSelect: 'none' }}>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '0.35rem' }}>
+                    <span>Rack / Slot</span>
+                    {getSortIcon('rack')}
+                  </div>
+                </th>
+                <th onClick={() => handleSort('status')} style={{ cursor: 'pointer', userSelect: 'none' }}>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '0.35rem' }}>
+                    <span>Status</span>
+                    {getSortIcon('status')}
+                  </div>
+                </th>
               </tr>
             </thead>
             <tbody>
               {filteredDevices.length === 0 ? (
                 <tr>
-                  <td colSpan={9} style={{ textAlign: 'center', padding: '3rem 1rem' }}>
+                  <td colSpan={10} style={{ textAlign: 'center', padding: '3rem 1rem' }}>
                     <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '0.5rem' }}>
                       <Radio size={32} color="var(--text-faint)" />
                       <div style={{ fontWeight: 600, color: 'var(--text-primary)' }}>
@@ -214,8 +288,11 @@ export default function NetworkManagement({ devices = [], onRefresh }) {
                   </td>
                 </tr>
               ) : (
-                filteredDevices.map((dev, idx) => (
+                sortedDevices.map((dev, idx) => (
                   <tr key={dev._id || idx}>
+                    <td style={{ textAlign: 'center', fontFamily: 'var(--font-mono)', fontSize: '0.76rem', color: 'var(--text-muted)', fontWeight: 600, whiteSpace: 'nowrap' }}>
+                      {idx + 1}
+                    </td>
                     <td>
                       <span className="font-mono" style={{ fontWeight: 700, color: 'var(--primary)' }}>
                         {dev.hostname}

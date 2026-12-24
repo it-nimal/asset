@@ -530,6 +530,13 @@ export const deleteEmployee = async (req, res) => {
       return res.status(404).json({ success: false, message: 'Employee record not found' });
     }
 
+    if (emp.isHodAccount) {
+      return res.status(400).json({
+        success: false,
+        message: `Cannot delete "${emp.name}" because it is a fixed Department HOD common-asset account. Manage it from the Departments Directory.`,
+      });
+    }
+
     const assignedCount = await Asset.countDocuments({
       $or: [{ userName: emp.name }, { empCode: emp.employeeId }],
     });
@@ -542,6 +549,15 @@ export const deleteEmployee = async (req, res) => {
     }
 
     await Employee.findByIdAndDelete(id);
+
+    // Clear any HOD assignments pointing to this deleted employee
+    const headedDepts = await Department.find({ hodEmployeeId: String(emp._id || emp.id) });
+    for (const d of headedDepts) {
+      await Department.findByIdAndUpdate(d._id || d.id, {
+        hodEmployeeId: null,
+        manager: 'Head of Department',
+      });
+    }
 
     await recordAuditLog({
       req,
@@ -694,6 +710,15 @@ export const employeeExit = async (req, res) => {
 
     emp.status = 'Resigned';
     await emp.save();
+
+    // Automatically release any Department HOD assignments held by the departing employee
+    const headedDepts = await Department.find({ hodEmployeeId: String(emp._id || emp.id) });
+    for (const d of headedDepts) {
+      await Department.findByIdAndUpdate(d._id || d.id, {
+        hodEmployeeId: null,
+        manager: 'Head of Department',
+      });
+    }
 
     const escapedName = escapeRegex(emp.name);
     const escapedCode = escapeRegex(emp.employeeId);

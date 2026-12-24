@@ -4,9 +4,13 @@ import {
   Printer,
   CheckCircle2,
   Package,
+  ArrowUpDown,
+  ArrowUp,
+  ArrowDown,
 } from 'lucide-react';
 import { useToast } from '../common/Toast';
 import { getStatusStyle } from '../../constants/statusConstants';
+import { compareSortValues, getMakeModelLabel } from '../../utils/tableSort';
 import logo from '../photos/VitromedLogo.png';
 
 export const REPORT_TYPES = [
@@ -28,6 +32,8 @@ export default function ReportsView({ assets = [], software = [], maintenance = 
   const toast = useToast();
   const [selectedReport, setSelectedReport] = useState('all-inventory');
   const [deviceTypeFilter, setDeviceTypeFilter] = useState('All');
+  const [sortBy, setSortBy] = useState('assetNo');
+  const [sortOrder, setSortOrder] = useState('asc');
 
   const deviceTypeOptions = useMemo(() => {
     const set = new Set();
@@ -72,7 +78,28 @@ export default function ReportsView({ assets = [], software = [], maintenance = 
     return base;
   };
 
-  const reportData = getReportData();
+  const handleSort = (field) => {
+    if (sortBy === field) {
+      setSortOrder((prev) => (prev === 'asc' ? 'desc' : 'asc'));
+    } else {
+      setSortBy(field);
+      setSortOrder('asc');
+    }
+  };
+
+  const getSortIcon = (field) => {
+    if (sortBy !== field) return <ArrowUpDown size={12} color="var(--text-faint)" />;
+    return sortOrder === 'asc' ? <ArrowUp size={12} color="#38bdf8" /> : <ArrowDown size={12} color="#38bdf8" />;
+  };
+
+  const reportData = useMemo(() => {
+    const raw = getReportData();
+    const getSortValue = (a) => {
+      if (sortBy === 'model') return getMakeModelLabel(a);
+      return a[sortBy] ?? '';
+    };
+    return [...raw].sort((a, b) => compareSortValues(getSortValue(a), getSortValue(b), sortOrder));
+  }, [assets, selectedReport, deviceTypeFilter, sortBy, sortOrder]);
   const currentRep = REPORT_TYPES.find((r) => r.id === selectedReport) || REPORT_TYPES[0];
 
   const handleExportCSV = () => {
@@ -327,20 +354,61 @@ export default function ReportsView({ assets = [], software = [], maintenance = 
           <table className="table-modern">
             <thead>
               <tr>
-                <th>Asset Tag</th>
-                <th>Serial Number</th>
-                <th>Model</th>
-                <th>Device Type</th>
-                <th>Status</th>
-                <th>Custodian</th>
-                <th>Department</th>
-                <th>Plant Facility</th>
+                <th style={{ width: '60px', textAlign: 'center', whiteSpace: 'nowrap' }}>Sr. No.</th>
+                <th onClick={() => handleSort('assetNo')} style={{ cursor: 'pointer', userSelect: 'none' }}>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '0.35rem' }}>
+                    <span>Asset Tag</span>
+                    {getSortIcon('assetNo')}
+                  </div>
+                </th>
+                <th onClick={() => handleSort('sr')} style={{ cursor: 'pointer', userSelect: 'none' }}>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '0.35rem' }}>
+                    <span>Serial Number</span>
+                    {getSortIcon('sr')}
+                  </div>
+                </th>
+                <th onClick={() => handleSort('model')} style={{ cursor: 'pointer', userSelect: 'none' }}>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '0.35rem' }}>
+                    <span>Hardware / Model</span>
+                    {getSortIcon('model')}
+                  </div>
+                </th>
+                <th onClick={() => handleSort('deviceType')} style={{ cursor: 'pointer', userSelect: 'none' }}>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '0.35rem' }}>
+                    <span>Device Type</span>
+                    {getSortIcon('deviceType')}
+                  </div>
+                </th>
+                <th onClick={() => handleSort('status')} style={{ cursor: 'pointer', userSelect: 'none' }}>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '0.35rem' }}>
+                    <span>Status</span>
+                    {getSortIcon('status')}
+                  </div>
+                </th>
+                <th onClick={() => handleSort('userName')} style={{ cursor: 'pointer', userSelect: 'none' }}>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '0.35rem' }}>
+                    <span>Custodian</span>
+                    {getSortIcon('userName')}
+                  </div>
+                </th>
+                <th onClick={() => handleSort('department')} style={{ cursor: 'pointer', userSelect: 'none' }}>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '0.35rem' }}>
+                    <span>Department</span>
+                    {getSortIcon('department')}
+                  </div>
+                </th>
+                <th onClick={() => handleSort('plant')} style={{ cursor: 'pointer', userSelect: 'none' }}>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '0.35rem' }}>
+                    <span>Plant Facility</span>
+                    {getSortIcon('plant')}
+                  </div>
+                </th>
               </tr>
             </thead>
             <tbody>
               {reportData.length === 0 ? (
                 <tr>
-                  <td colSpan={8} style={{ textAlign: 'center', padding: '3rem 1rem' }}>
+                  <td colSpan={9} style={{ textAlign: 'center', padding: '3rem 1rem' }}>
                     <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '0.5rem' }}>
                       <Package size={32} color="var(--text-faint)" />
                       <div style={{ fontWeight: 600, color: 'var(--text-primary)' }}>No Matching Records in Report</div>
@@ -355,6 +423,9 @@ export default function ReportsView({ assets = [], software = [], maintenance = 
                   const st = getStatusStyle(a.status);
                   return (
                   <tr key={a._id || idx}>
+                    <td style={{ textAlign: 'center', fontFamily: 'var(--font-mono)', fontSize: '0.76rem', color: 'var(--text-muted)', fontWeight: 600, whiteSpace: 'nowrap' }}>
+                      {idx + 1}
+                    </td>
                     <td>
                       <span className="font-mono" style={{ fontWeight: 700, color: 'var(--primary)' }}>
                         {a.assetNo || 'AST-N/A'}

@@ -790,7 +790,7 @@ function ITAMApp() {
 
       {/* EMPLOYEE SELF SERVICE DESK */}
       {activePage === 'employee-self-service' && (
-        <EmployeeSelfService />
+        <EmployeeSelfService onRefresh={loadData} />
       )}
 
       {activePage === 'org-departments' && (
@@ -802,6 +802,7 @@ function ITAMApp() {
           vendors={vendors}
           assets={assets}
           globalSearch={globalSearch}
+          onSuccess={loadData}
         />
       )}
 
@@ -813,6 +814,7 @@ function ITAMApp() {
           locations={locations}
           vendors={vendors}
           assets={assets}
+          onSuccess={loadData}
         />
       )}
 
@@ -824,6 +826,7 @@ function ITAMApp() {
           locations={locations}
           vendors={vendors}
           assets={assets}
+          onSuccess={loadData}
         />
       )}
 

@@ -6,7 +6,8 @@ export default function AppLayout({ sidebar, header, children, sidebarOpen = tru
       className="app-main-layout"
       style={{
         display: 'flex',
-        minHeight: '100vh',
+        height: '100vh',
+        overflow: 'hidden',
         backgroundColor: 'var(--bg-canvas)',
         color: 'var(--text-primary)',
       }}
@@ -27,20 +28,25 @@ export default function AppLayout({ sidebar, header, children, sidebarOpen = tru
 
       {/* Main Content Pane */}
       <div
+        className="app-main-pane"
         style={{
           flex: 1,
           display: 'flex',
           flexDirection: 'column',
           minWidth: 0,
-          overflowX: 'hidden',
+          minHeight: 0,
+          overflow: 'hidden',
           backgroundColor: 'var(--bg-canvas)',
         }}
       >
         {header}
         <main
+          className="app-main-content"
           style={{
             flex: 1,
+            minHeight: 0,
             overflowY: 'auto',
+            overflowX: 'hidden',
             background: 'transparent',
           }}
         >

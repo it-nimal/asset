@@ -10,6 +10,7 @@ export const Employee = createPrismaModel({
     location: 'Vitromed',
     status: 'Active',
     allocatedAssetsCount: 0,
+    isHodAccount: false,
   },
 });
 

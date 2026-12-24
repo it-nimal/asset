@@ -389,6 +389,7 @@ export default function SuperAdminDashboard({ stats, onNavigate, modeSwitcher })
           <table className="table-modern">
             <thead>
               <tr>
+                <th style={{ width: '60px', textAlign: 'center', whiteSpace: 'nowrap' }}>Sr. No.</th>
                 <th>Audit ID / Time</th>
                 <th>User / Actor</th>
                 <th>Role</th>
@@ -402,7 +403,7 @@ export default function SuperAdminDashboard({ stats, onNavigate, modeSwitcher })
             <tbody>
               {recentAuditLogs.length === 0 ? (
                 <tr>
-                  <td colSpan={8} style={{ textAlign: 'center', padding: '2.5rem 1rem', color: 'var(--text-muted)' }}>
+                  <td colSpan={9} style={{ textAlign: 'center', padding: '2.5rem 1rem', color: 'var(--text-muted)' }}>
                     {loading ? 'Loading live audit stream...' : 'No audit events recorded yet.'}
                   </td>
                 </tr>
@@ -417,6 +418,9 @@ export default function SuperAdminDashboard({ stats, onNavigate, modeSwitcher })
 
                   return (
                     <tr key={log.auditId || log._id || idx}>
+                      <td style={{ textAlign: 'center', fontFamily: 'var(--font-mono)', fontSize: '0.76rem', color: 'var(--text-muted)', fontWeight: 600, whiteSpace: 'nowrap' }}>
+                        {idx + 1}
+                      </td>
                       <td style={{ whiteSpace: 'nowrap' }}>
                         <div className="font-mono" style={{ fontWeight: 600, fontSize: '0.72rem', color: 'var(--text-primary)' }}>
                           {log.auditId || `AUD-${log._id?.slice(-8) || idx}`}

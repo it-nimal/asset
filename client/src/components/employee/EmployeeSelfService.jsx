@@ -24,6 +24,9 @@ export default function EmployeeSelfService({ onRefresh }) {
   const toast = useToast();
   const [loading, setLoading] = useState(true);
   const [myAssets, setMyAssets] = useState([]);
+  const [commonAssets, setCommonAssets] = useState([]);
+  const [assetScopeTab, setAssetScopeTab] = useState('personal');
+  const [commonDeptFilter, setCommonDeptFilter] = useState('All');
   const [pendingTransfers, setPendingTransfers] = useState([]);
   const [acknowledgingTransferId, setAcknowledgingTransferId] = useState(null);
   const [acknowledgingAssetId, setAcknowledgingAssetId] = useState(null);
@@ -33,19 +36,40 @@ export default function EmployeeSelfService({ onRefresh }) {
   const [submittingIssue, setSubmittingIssue] = useState(false);
   const [deviceTypeFilter, setDeviceTypeFilter] = useState('All');
 
+  const hodDepartmentNames = useMemo(() => {
+    const set = new Set();
+    (user?.hodDepartments || []).forEach((h) => {
+      if (h?.name) set.add(h.name);
+    });
+    commonAssets.forEach((a) => {
+      const deptName = a.commonAssetDepartment || a.department;
+      if (deptName) set.add(deptName);
+    });
+    return Array.from(set).sort();
+  }, [user?.hodDepartments, commonAssets]);
+
+  const isHodUser = hodDepartmentNames.length > 0;
+  const activeTabAssets = assetScopeTab === 'common' && isHodUser ? commonAssets : myAssets;
+
   const deviceTypeOptions = useMemo(() => {
     const set = new Set();
-    myAssets.forEach((a) => {
+    activeTabAssets.forEach((a) => {
       const dt = (a.deviceType || '').trim();
       if (dt) set.add(dt);
     });
     return Array.from(set).sort();
-  }, [myAssets]);
+  }, [activeTabAssets]);
 
   const filteredMyAssets = useMemo(() => {
-    if (deviceTypeFilter === 'All') return myAssets;
-    return myAssets.filter((a) => (a.deviceType || '').trim() === deviceTypeFilter);
-  }, [myAssets, deviceTypeFilter]);
+    return activeTabAssets.filter((a) => {
+      if (deviceTypeFilter !== 'All' && (a.deviceType || '').trim() !== deviceTypeFilter) return false;
+      if (assetScopeTab === 'common' && commonDeptFilter !== 'All') {
+        const deptName = a.commonAssetDepartment || a.department || '';
+        if (deptName !== commonDeptFilter) return false;
+      }
+      return true;
+    });
+  }, [activeTabAssets, deviceTypeFilter, assetScopeTab, commonDeptFilter]);
 
   // Fetch logged in employee's assets and pending incoming transfers
   const fetchMyAssets = async () => {
@@ -66,18 +90,36 @@ export default function EmployeeSelfService({ onRefresh }) {
       const userEmpId = cleanVal(user?.employeeId || user?.empCode);
       const userName = cleanVal(user?.name);
 
-      // Match assets belonging to this user
-      const filteredAssets = assetsList.filter((a) => {
+      const hodDepts = Array.isArray(user?.hodDepartments) ? user.hodDepartments : [];
+      const hodSlotIds = new Set(hodDepts.map((h) => String(h.hodAccountEmployeeId || '')));
+      const hodSlotCodes = new Set(hodDepts.map((h) => cleanVal(h.hodAccountCode)));
+      const hodSlotNames = new Set(hodDepts.map((h) => cleanVal(h.hodAccountName)));
+
+      // Split personal vs department common assets
+      const personalList = [];
+      const commonList = [];
+      assetsList.forEach((a) => {
         const aMail = cleanVal(a.mailId);
         const aCode = cleanVal(a.empCode);
         const aUser = cleanVal(a.userName);
-        if (userEmail && aMail === userEmail) return true;
-        if (userEmpId && aCode === userEmpId) return true;
-        if (userName && aUser === userName) return true;
-        return false;
+        const aEmpId = a.assignedEmployeeId ? String(a.assignedEmployeeId) : '';
+        const isCommon =
+          Boolean(a.isDepartmentCommonAsset) ||
+          (aEmpId && hodSlotIds.has(aEmpId)) ||
+          (aCode && hodSlotCodes.has(aCode)) ||
+          (aUser && hodSlotNames.has(aUser));
+        if (isCommon) {
+          commonList.push(a);
+        } else if (
+          (userEmail && aMail === userEmail) ||
+          (userEmpId && aCode === userEmpId) ||
+          (userName && aUser === userName)
+        ) {
+          personalList.push(a);
+        }
       });
 
-      // Match active incoming transfers targeted to this user
+      // Match active incoming transfers targeted to this user or their HOD slots
       const activeStatuses = ['Pending', 'Approved', 'Handover Pending', 'Acknowledgement Pending'];
       const matchingTransfers = transfersList.filter((t) => {
         if (!activeStatuses.includes(t.status)) return false;
@@ -85,13 +127,21 @@ export default function EmployeeSelfService({ onRefresh }) {
         const toCode = cleanVal(t.toEmpCode);
         const toId = cleanVal(t.toEmployeeId);
         const toName = cleanVal(t.toEmployeeName);
+        const isHodTransfer =
+          Boolean(t.isDepartmentCommonTransfer) ||
+          (t.toEmployeeId && hodSlotIds.has(String(t.toEmployeeId))) ||
+          (toCode && hodSlotCodes.has(toCode)) ||
+          (toId && hodSlotCodes.has(toId)) ||
+          (toName && hodSlotNames.has(toName));
+        if (isHodTransfer) return true;
         if (userEmail && toMail === userEmail) return true;
         if (userEmpId && (toCode === userEmpId || toId === userEmpId)) return true;
         if (userName && toName === userName) return true;
         return false;
       });
 
-      setMyAssets(filteredAssets);
+      setMyAssets(personalList);
+      setCommonAssets(commonList);
       setPendingTransfers(matchingTransfers);
     } catch (err) {
       toast.error('Could not load assigned assets: ' + err.message);
@@ -133,13 +183,14 @@ export default function EmployeeSelfService({ onRefresh }) {
         notes: `Acknowledged by ${user?.name || 'Employee'} on ${new Date().toLocaleDateString('en-GB')}`,
         actorName: user?.name || 'Employee',
       });
-      setMyAssets((prev) =>
+      const markAck = (prev) =>
         prev.map((a) =>
           a._id === asset._id
             ? { ...a, receiptAcknowledged: true, receiptAcknowledgedAt: new Date().toISOString() }
             : a
-        )
-      );
+        );
+      setMyAssets(markAck);
+      setCommonAssets(markAck);
       setPendingTransfers((prev) =>
         prev.filter(
           (t) =>
@@ -212,11 +263,23 @@ export default function EmployeeSelfService({ onRefresh }) {
             </div>
 
             <div>
-              <div style={{ display: 'flex', alignItems: 'center', gap: '0.6rem' }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: '0.6rem', flexWrap: 'wrap' }}>
                 <h1 style={{ fontSize: '1.35rem', fontWeight: 800, color: 'var(--text-primary)', margin: 0 }}>
                   {user?.name || 'Employee'}
                 </h1>
                 <span className="badge badge-available">Active Staff</span>
+                {isHodUser && (
+                  <span
+                    className="badge"
+                    style={{
+                      backgroundColor: 'rgba(139, 92, 246, 0.14)',
+                      color: '#7c3aed',
+                      border: '1px solid rgba(139, 92, 246, 0.28)',
+                    }}
+                  >
+                    HOD • {hodDepartmentNames.join(', ')}
+                  </span>
+                )}
               </div>
               <div style={{ display: 'flex', alignItems: 'center', gap: '1rem', marginTop: '0.35rem', fontSize: '0.8rem', color: 'var(--text-muted)', flexWrap: 'wrap' }}>
                 <span style={{ display: 'flex', alignItems: 'center', gap: '0.3rem' }}>
@@ -235,19 +298,37 @@ export default function EmployeeSelfService({ onRefresh }) {
             </div>
           </div>
 
-          <div
-            style={{
-              padding: '0.75rem 1.25rem',
-              borderRadius: 'var(--radius-md)',
-              backgroundColor: 'var(--primary-light)',
-              border: '1px solid var(--status-assigned-border)',
-              textAlign: 'center',
-            }}
-          >
-            <div style={{ fontSize: '0.72rem', color: 'var(--text-muted)', fontWeight: 600, textTransform: 'uppercase' }}>Assigned Hardware</div>
-            <div style={{ fontSize: '1.6rem', fontWeight: 800, color: 'var(--primary)', lineHeight: 1.1, marginTop: '0.2rem' }}>
-              {myAssets.length} <span style={{ fontSize: '0.85rem', fontWeight: 500, color: 'var(--text-muted)' }}>Items</span>
+          <div style={{ display: 'flex', gap: '0.75rem', flexWrap: 'wrap' }}>
+            <div
+              style={{
+                padding: '0.75rem 1.25rem',
+                borderRadius: 'var(--radius-md)',
+                backgroundColor: 'var(--primary-light)',
+                border: '1px solid var(--status-assigned-border)',
+                textAlign: 'center',
+              }}
+            >
+              <div style={{ fontSize: '0.72rem', color: 'var(--text-muted)', fontWeight: 600, textTransform: 'uppercase' }}>My Assets</div>
+              <div style={{ fontSize: '1.6rem', fontWeight: 800, color: 'var(--primary)', lineHeight: 1.1, marginTop: '0.2rem' }}>
+                {myAssets.length} <span style={{ fontSize: '0.85rem', fontWeight: 500, color: 'var(--text-muted)' }}>Items</span>
+              </div>
             </div>
+            {isHodUser && (
+              <div
+                style={{
+                  padding: '0.75rem 1.25rem',
+                  borderRadius: 'var(--radius-md)',
+                  backgroundColor: 'rgba(139, 92, 246, 0.1)',
+                  border: '1px solid rgba(139, 92, 246, 0.25)',
+                  textAlign: 'center',
+                }}
+              >
+                <div style={{ fontSize: '0.72rem', color: '#7c3aed', fontWeight: 600, textTransform: 'uppercase' }}>Common Assets</div>
+                <div style={{ fontSize: '1.6rem', fontWeight: 800, color: '#7c3aed', lineHeight: 1.1, marginTop: '0.2rem' }}>
+                  {commonAssets.length} <span style={{ fontSize: '0.85rem', fontWeight: 500, color: 'var(--text-muted)' }}>Items</span>
+                </div>
+              </div>
+            )}
           </div>
         </div>
       </div>
@@ -362,18 +443,76 @@ export default function EmployeeSelfService({ onRefresh }) {
         </div>
       )}
 
+      {/* Separate Tabs for HOD Users */}
+      {isHodUser && (
+        <div
+          style={{
+            display: 'inline-flex',
+            gap: '0.35rem',
+            padding: '0.28rem',
+            borderRadius: 'var(--radius-md)',
+            backgroundColor: 'var(--bg-surface)',
+            border: '1px solid var(--border-default)',
+            marginBottom: '1.25rem',
+          }}
+        >
+          <button
+            type="button"
+            className={`btn btn-sm ${assetScopeTab === 'personal' ? 'btn-primary' : 'btn-ghost'}`}
+            onClick={() => {
+              setAssetScopeTab('personal');
+              setDeviceTypeFilter('All');
+            }}
+          >
+            My Assets ({myAssets.length})
+          </button>
+          <button
+            type="button"
+            className={`btn btn-sm ${assetScopeTab === 'common' ? 'btn-primary' : 'btn-ghost'}`}
+            style={{
+              backgroundColor: assetScopeTab === 'common' ? '#7c3aed' : undefined,
+              borderColor: assetScopeTab === 'common' ? '#7c3aed' : undefined,
+            }}
+            onClick={() => {
+              setAssetScopeTab('common');
+              setDeviceTypeFilter('All');
+            }}
+          >
+            Department Common Assets ({commonAssets.length})
+          </button>
+        </div>
+      )}
+
       {/* Section Title */}
       <div style={{ marginBottom: '1.25rem', display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '0.75rem' }}>
         <div>
           <h2 style={{ fontSize: '1.15rem', fontWeight: 700, color: 'var(--text-primary)', margin: 0 }}>
-            My Active Workstation & Assigned Assets
+            {assetScopeTab === 'common' && isHodUser
+              ? `Department Common Assets (${hodDepartmentNames.join(', ')})`
+              : 'My Active Workstation & Assigned Assets'}
           </h2>
           <p style={{ fontSize: '0.8rem', color: 'var(--text-muted)', marginTop: '0.2rem' }}>
-            Hardware issued by IT Administration for your daily operations.
+            {assetScopeTab === 'common' && isHodUser
+              ? 'Shared department hardware assigned to your HOD slot. You can acknowledge receipt and report issues.'
+              : 'Hardware issued by IT Administration for your daily operations.'}
           </p>
         </div>
 
-        <div style={{ display: 'flex', alignItems: 'center', gap: '0.45rem', flexWrap: 'wrap' }}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', flexWrap: 'wrap' }}>
+          {assetScopeTab === 'common' && isHodUser && hodDepartmentNames.length > 1 && (
+            <select
+              value={commonDeptFilter}
+              onChange={(e) => setCommonDeptFilter(e.target.value)}
+              className="form-select"
+              style={{ padding: '0.28rem 1.8rem 0.28rem 0.65rem', fontSize: '0.78rem', width: 'auto' }}
+              aria-label="Filter common assets by department"
+            >
+              <option value="All">All My Depts</option>
+              {hodDepartmentNames.map((d) => (
+                <option key={d} value={d}>{d}</option>
+              ))}
+            </select>
+          )}
           <span style={{ fontSize: '0.75rem', color: 'var(--text-muted)', fontWeight: 600 }}>Device Type:</span>
           <select
             value={deviceTypeFilter}
@@ -411,11 +550,17 @@ export default function EmployeeSelfService({ onRefresh }) {
             <Boxes size={24} color="var(--text-faint)" />
           </div>
           <div style={{ fontWeight: 700, fontSize: '1.05rem', color: 'var(--text-primary)' }}>
-            {myAssets.length === 0 ? 'No IT Hardware Currently Assigned' : 'No Matching Devices Found'}
+            {activeTabAssets.length === 0
+              ? assetScopeTab === 'common' && isHodUser
+                ? 'No Common Department Assets Assigned Yet'
+                : 'No IT Hardware Currently Assigned'
+              : 'No Matching Devices Found'}
           </div>
           <p style={{ fontSize: '0.82rem', color: 'var(--text-muted)', maxWidth: '420px', margin: 0 }}>
-            {myAssets.length === 0
-              ? 'If you have been issued a Laptop, Desktop, or Peripherals that do not appear here, please contact the IT Administrator.'
+            {activeTabAssets.length === 0
+              ? assetScopeTab === 'common' && isHodUser
+                ? 'Shared equipment assigned to your department HOD slot will appear here automatically.'
+                : 'If you have been issued a Laptop, Desktop, or Peripherals that do not appear here, please contact the IT Administrator.'
               : 'Try selecting All Device Types to see all assigned hardware.'}
           </p>
         </div>
@@ -423,6 +568,12 @@ export default function EmployeeSelfService({ onRefresh }) {
         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(360px, 1fr))', gap: '1.25rem' }}>
           {filteredMyAssets.map((asset) => {
             const isAcknowledged = Boolean(asset.receiptAcknowledged);
+            const cleanField = (val) => {
+              const s = String(val || '').trim();
+              return s && !['n/a', 'na', 'n\\a', 'none', 'nil', '-', '--', 'null'].includes(s.toLowerCase()) ? s : '';
+            };
+            const validIp = cleanField(asset.ipAddress || asset.managementIp || asset.specifications?.ipAddress);
+            const validHostName = cleanField(asset.hostName || asset.specifications?.hostName || asset.specifications?.connectedHost);
 
             return (
               <div
@@ -541,6 +692,22 @@ export default function EmployeeSelfService({ onRefresh }) {
                           </span>
                         </div>
                       </>
+                    )}
+                    {validHostName && (
+                      <div style={{ gridColumn: validIp ? 'span 1' : 'span 2' }}>
+                        <span style={{ color: 'var(--text-faint)', display: 'block', fontSize: '0.7rem' }}>Host Name</span>
+                        <span style={{ fontFamily: 'var(--font-mono)', fontWeight: 700, color: 'var(--text-primary)' }}>
+                          {validHostName}
+                        </span>
+                      </div>
+                    )}
+                    {validIp && (
+                      <div style={{ gridColumn: validHostName ? 'span 1' : 'span 2' }}>
+                        <span style={{ color: 'var(--text-faint)', display: 'block', fontSize: '0.7rem' }}>IP Address</span>
+                        <span style={{ fontFamily: 'var(--font-mono)', fontWeight: 700, color: 'var(--primary)' }}>
+                          {validIp}
+                        </span>
+                      </div>
                     )}
                   </div>
 

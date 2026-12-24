@@ -152,6 +152,8 @@ export const api = {
   createDepartment: (data) => http.post('/departments', data),
   updateDepartment: (id, data) => http.put(`/departments/${id}`, data),
   deleteDepartment: (id) => http.delete(`/departments/${id}`),
+  assignDepartmentHod: (id, employeeId) => http.put(`/departments/${id}/hod`, { employeeId }),
+  ensureHodAccounts: () => http.post('/departments/ensure-hod-accounts'),
 
   getLocations: () => http.get('/locations'),
   createLocation: (data) => http.post('/locations', data),

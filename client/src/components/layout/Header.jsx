@@ -246,6 +246,7 @@ export default function Header({
       className="header-content"
       style={{
         height: '60px',
+        flexShrink: 0,
         backgroundColor: 'var(--bg-surface)',
         borderBottom: '1px solid var(--border-default)',
         display: 'flex',

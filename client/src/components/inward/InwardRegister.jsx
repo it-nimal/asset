@@ -397,6 +397,7 @@ export default function InwardRegister({
           <table className="table" style={{ width: '100%', borderCollapse: 'collapse', fontSize: '0.82rem' }}>
             <thead>
               <tr style={{ backgroundColor: 'var(--bg-surface-raised, #f8fafc)', borderBottom: '2px solid var(--border-default, #e2e8f0)' }}>
+                <th style={{ padding: '0.85rem 0.75rem', textAlign: 'center', fontWeight: 700, color: 'var(--text-secondary)', width: '60px', whiteSpace: 'nowrap' }}>Sr. No.</th>
                 <th style={{ padding: '0.85rem 1rem', textAlign: 'left', fontWeight: 700, color: 'var(--text-secondary)' }}>Inward No.</th>
                 <th style={{ padding: '0.85rem 1rem', textAlign: 'left', fontWeight: 700, color: 'var(--text-secondary)' }}>Received Date</th>
                 <th style={{ padding: '0.85rem 1rem', textAlign: 'left', fontWeight: 700, color: 'var(--text-secondary)' }}>Vendor / Supplier</th>
@@ -410,20 +411,20 @@ export default function InwardRegister({
             <tbody>
               {loading && inwards.length === 0 ? (
                 <tr>
-                  <td colSpan={8}>
+                  <td colSpan={9}>
                     <LoadingSpinner message="Loading inward shipments" padding="3rem 1.5rem" />
                   </td>
                 </tr>
               ) : filteredInwards.length === 0 ? (
                 <tr>
-                  <td colSpan={8} style={{ textAlign: 'center', padding: '3rem 1.5rem', color: 'var(--text-muted)' }}>
+                  <td colSpan={9} style={{ textAlign: 'center', padding: '3rem 1.5rem', color: 'var(--text-muted)' }}>
                     <Truck size={32} color="var(--text-faint)" style={{ margin: '0 auto 0.5rem' }} />
                     <div style={{ fontWeight: 700, fontSize: '0.92rem', color: 'var(--text-primary)' }}>No Inward Shipments Found</div>
                     <div style={{ fontSize: '0.76rem', marginTop: '4px' }}>Click "+ Record Inward Entry" to log newly arrived hardware.</div>
                   </td>
                 </tr>
               ) : (
-                filteredInwards.map((inw) => {
+                filteredInwards.map((inw, idx) => {
                   const statusColor =
                     inw.status === 'Verified' || inw.status === 'Asset Created' || inw.status === 'Verified & Created'
                       ? '#10b981'
@@ -446,6 +447,9 @@ export default function InwardRegister({
                         transition: 'background 0.15s ease',
                       }}
                     >
+                      <td style={{ padding: '0.85rem 0.75rem', textAlign: 'center', fontFamily: 'var(--font-mono)', fontSize: '0.76rem', color: 'var(--text-muted)', fontWeight: 600, whiteSpace: 'nowrap' }}>
+                        {idx + 1}
+                      </td>
                       <td style={{ padding: '0.85rem 1rem' }}>
                         <div
                           style={{

@@ -4,8 +4,11 @@ import {
   Vendor,
   Software,
   Maintenance,
+  Notification,
 } from '../models/Asset.js';
 import { recordAuditLog } from '../utils/auditService.js';
+import { normalizeRole } from '../middleware/auth.js';
+import { resolveUserHodDepartments, checkAssetUserAccess } from '../utils/hodHelpers.js';
 
 // ==========================================
 // MAINTENANCECONTROLLER
@@ -237,6 +240,14 @@ export const createMaintenance = async (req, res) => {
         priority,
       },
       details: `Created maintenance ${maintenanceId} for ${asset.assetNo || asset.sr}: ${desc}`,
+    });
+
+    await Notification.create({
+      title: 'Maintenance Issue Reported',
+      message: `${reportedBy || 'Employee'} reported an issue on ${asset.assetNo || asset.sr} (${asset.make} ${asset.model}): ${desc}`,
+      type: 'maintenance',
+      recipientRole: 'Admin',
+      department: asset.department || null,
     });
 
     res.status(201).json({
@@ -648,12 +659,27 @@ export const reportAssetIssue = async (req, res) => {
     const asset = await Asset.findById(id);
     if (!asset) return res.status(404).json({ success: false, message: 'Asset record not found' });
 
+    let hodReporterLabel = null;
+    if (req.user && normalizeRole(req.user.role) === 'User') {
+      const hodDepts = await resolveUserHodDepartments(req.user);
+      const access = checkAssetUserAccess(asset, req.user, hodDepts);
+      if (!access.allowed) {
+        return res.status(403).json({
+          success: false,
+          message: 'Forbidden: You can only report issues for your own or your department common assets.',
+        });
+      }
+      if (access.isCommon) {
+        hodReporterLabel = `${req.user.name} (HOD - ${access.departmentName})`;
+      }
+    }
+
     req.body.assetId = asset._id;
     req.body.assetTag = asset.assetNo || asset.sr;
     req.body.issueDescription = issueDescription || issue || notes || 'Hardware issue reported';
     req.body.issueCategory = issueCategory;
     req.body.priority = priority;
-    req.body.reportedBy = actorName || reportedBy || asset.userName || 'Employee';
+    req.body.reportedBy = hodReporterLabel || actorName || reportedBy || req.user?.name || asset.userName || 'Employee';
 
     return createMaintenance(req, res);
   } catch (err) {

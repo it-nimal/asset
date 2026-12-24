@@ -29,6 +29,7 @@ import { COMPANY_DEPARTMENTS, COMPANY_PLANTS } from '../../constants/organizatio
 import { STATUS_COLORS, getStatusStyle } from '../../constants/statusConstants';
 import { getWarrantyStatus } from '../../utils/warrantyUtils';
 import { normalizeDepartmentName } from '../../utils/format';
+import { compareSortValues, getMakeModelLabel } from '../../utils/tableSort';
 import BulkImportExportModal from './BulkImportExportModal';
 
 export { STATUS_COLORS, getStatusStyle };
@@ -125,6 +126,7 @@ export default function AssetTable({
   const [currentPage, setCurrentPage] = useState(1);
   const [pageSize, setPageSize] = useState(15);
   const [selectedIds, setSelectedIds] = useState([]);
+  const isServerPage = categoryFilter === 'assets-servers' || categoryFilter === 'Server';
 
   // Combine local table search with global header search
   const effectiveSearch = (localSearch || globalSearch || '').trim();
@@ -266,15 +268,12 @@ export default function AssetTable({
 
   // Sort logic
   const sortedAssets = useMemo(() => {
-    return [...filteredAssets].sort((a, b) => {
-      let aVal = a[sortBy] ?? '';
-      let bVal = b[sortBy] ?? '';
-      if (typeof aVal === 'string') aVal = aVal.toLowerCase();
-      if (typeof bVal === 'string') bVal = bVal.toLowerCase();
-      if (aVal < bVal) return sortOrder === 'asc' ? -1 : 1;
-      if (aVal > bVal) return sortOrder === 'asc' ? 1 : -1;
-      return 0;
-    });
+    const getSortValue = (item) => {
+      if (sortBy === 'model') return getMakeModelLabel(item);
+      if (sortBy === 'hostName') return item.hostName || getMakeModelLabel(item);
+      return item[sortBy] ?? '';
+    };
+    return [...filteredAssets].sort((a, b) => compareSortValues(getSortValue(a), getSortValue(b), sortOrder));
   }, [filteredAssets, sortBy, sortOrder]);
 
   // Pagination
@@ -300,11 +299,12 @@ export default function AssetTable({
 
   const handleSort = (field) => {
     if (sortBy === field) {
-      setSortOrder(sortOrder === 'asc' ? 'desc' : 'asc');
+      setSortOrder((prev) => (prev === 'asc' ? 'desc' : 'asc'));
     } else {
       setSortBy(field);
       setSortOrder('asc');
     }
+    setCurrentPage(1);
   };
 
   const getSortIcon = (field) => {
@@ -650,6 +650,8 @@ export default function AssetTable({
                   </button>
                 </th>
 
+                <th style={{ width: '60px', textAlign: 'center', whiteSpace: 'nowrap' }}>Sr. No.</th>
+
                 <th onClick={() => handleSort('assetNo')} style={{ cursor: 'pointer' }}>
                   <div style={{ display: 'flex', alignItems: 'center', gap: '0.35rem' }}>
                     <span>Asset Tag</span>
@@ -657,10 +659,10 @@ export default function AssetTable({
                   </div>
                 </th>
 
-                <th onClick={() => handleSort('model')} style={{ cursor: 'pointer' }}>
+                <th onClick={() => handleSort(isServerPage ? 'hostName' : 'model')} style={{ cursor: 'pointer' }}>
                   <div style={{ display: 'flex', alignItems: 'center', gap: '0.35rem' }}>
-                    <span>Hardware / Model</span>
-                    {getSortIcon('model')}
+                    <span>{isServerPage ? 'Host Name / Model' : 'Hardware / Model'}</span>
+                    {getSortIcon(isServerPage ? 'hostName' : 'model')}
                   </div>
                 </th>
 
@@ -699,7 +701,7 @@ export default function AssetTable({
             <tbody>
               {paginatedAssets.length === 0 ? (
                 <tr>
-                  <td colSpan={8} style={{ textAlign: 'center', padding: '3.5rem 1rem' }}>
+                  <td colSpan={9} style={{ textAlign: 'center', padding: '3.5rem 1rem' }}>
                     <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '0.65rem' }}>
                       <Package size={32} color="var(--text-faint)" />
                       <div style={{ fontWeight: 600, fontSize: '0.92rem', color: 'var(--text-primary)' }}>
@@ -712,7 +714,7 @@ export default function AssetTable({
                   </td>
                 </tr>
               ) : (
-                paginatedAssets.map((asset) => {
+                paginatedAssets.map((asset, idx) => {
                   const isSelected = selectedIds.includes(asset._id);
                   const st = STATUS_COLORS[asset.status] || STATUS_COLORS.Available;
                   const warrantyInfo = getWarrantyStatus(asset.warrantyEndDate);
@@ -735,6 +737,11 @@ export default function AssetTable({
                         </button>
                       </td>
 
+                      {/* Sr. No. */}
+                      <td style={{ textAlign: 'center', fontFamily: 'var(--font-mono)', fontSize: '0.76rem', color: 'var(--text-muted)', fontWeight: 600, whiteSpace: 'nowrap' }}>
+                        {(currentPage - 1) * pageSize + idx + 1}
+                      </td>
+
                       {/* Asset Tag & Serial */}
                       <td>
                         <div style={{ display: 'flex', flexDirection: 'column' }}>
@@ -755,12 +762,20 @@ export default function AssetTable({
                         </div>
                       </td>
 
-                      {/* Make & Specs */}
+                      {/* Make & Specs (or Host Name + Make/Model on Servers page) */}
                       <td>
                         <div style={{ display: 'flex', flexDirection: 'column' }}>
                           <div style={{ display: 'flex', alignItems: 'center', gap: '0.35rem' }}>
-                            <span style={{ fontWeight: 600, color: 'var(--text-primary)' }}>
-                              {asset.make} {asset.model}
+                            <span
+                              style={{
+                                fontWeight: 600,
+                                color: 'var(--text-primary)',
+                                ...(isServerPage && asset.hostName ? { fontFamily: 'var(--font-mono)' } : {}),
+                              }}
+                            >
+                              {isServerPage
+                                ? asset.hostName || `${asset.make || ''} ${asset.model || ''}`.trim() || '—'
+                                : `${asset.make || ''} ${asset.model || ''}`.trim()}
                             </span>
                             {warrantyInfo.isCritical && (
                               <span
@@ -785,7 +800,9 @@ export default function AssetTable({
                           </div>
                           <div style={{ display: 'flex', alignItems: 'center', gap: '0.35rem', marginTop: '2px', flexWrap: 'wrap' }}>
                             <span style={{ fontSize: '0.7rem', color: 'var(--text-muted)' }}>
-                              {asset.deviceType || 'Hardware'} • {asset.processor || asset.ramSize || 'Standard'}
+                              {isServerPage
+                                ? `${asset.make || ''} ${asset.model || ''}`.trim() || asset.deviceType || 'Hardware'
+                                : `${asset.deviceType || 'Hardware'} • ${asset.processor || asset.ramSize || 'Standard'}`}
                             </span>
                             {(() => {
                               const pId = asset.specifications?.pairedWithAssetId;
@@ -910,9 +927,27 @@ export default function AssetTable({
                             {(asset.userName || 'U').charAt(0).toUpperCase()}
                           </div>
                           <div style={{ display: 'flex', flexDirection: 'column' }}>
-                            <span style={{ fontWeight: 600, color: asset.userName !== 'Unassigned' ? (onViewEmployee ? 'var(--primary)' : 'var(--text-primary)') : 'var(--text-faint)' }}>
-                              {asset.userName || 'Unassigned'}
-                            </span>
+                            <div style={{ display: 'flex', alignItems: 'center', gap: '0.35rem', flexWrap: 'wrap' }}>
+                              <span style={{ fontWeight: 600, color: asset.userName !== 'Unassigned' ? (onViewEmployee ? 'var(--primary)' : 'var(--text-primary)') : 'var(--text-faint)' }}>
+                                {asset.userName || 'Unassigned'}
+                              </span>
+                              {(asset.isDepartmentCommonAsset || String(asset.empCode || '').toUpperCase().startsWith('HOD-')) && (
+                                <span
+                                  style={{
+                                    fontSize: '0.6rem',
+                                    fontWeight: 700,
+                                    padding: '0.06rem 0.34rem',
+                                    borderRadius: '4px',
+                                    backgroundColor: 'rgba(139, 92, 246, 0.14)',
+                                    color: '#7c3aed',
+                                    whiteSpace: 'nowrap',
+                                  }}
+                                  title="Department common asset managed by the current HOD"
+                                >
+                                  Common
+                                </span>
+                              )}
+                            </div>
                             {asset.empCode && (
                               <span style={{ fontSize: '0.68rem', color: 'var(--text-faint)', fontFamily: 'var(--font-mono)' }}>
                                 {asset.empCode}

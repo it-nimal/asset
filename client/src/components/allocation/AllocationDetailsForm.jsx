@@ -6,7 +6,7 @@ const PURPOSE_OPTIONS = [
   'New Joining',
   'Replacement',
   'Temporary Allocation',
-  'Project',
+  'Project78',
   'Other',
 ];
 

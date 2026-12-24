@@ -14,11 +14,15 @@ import {
   User,
   Server,
   Printer,
+  ArrowUpDown,
+  ArrowUp,
+  ArrowDown,
 } from 'lucide-react';
 import { api } from '../../services/api';
 import { useAuth } from '../../context/AuthContext';
 import { useToast } from '../common/Toast';
 import LoadingSpinner from '../common/LoadingAnimation';
+import { compareSortValues, getMakeModelLabel } from '../../utils/tableSort';
 import logo from '../photos/VitromedLogo.png';
 
 const VIEW_TABS = [
@@ -45,6 +49,8 @@ export default function RetiredDeletedView({
   const [searchTerm, setSearchTerm] = useState('');
   const [plantFilter, setPlantFilter] = useState('All');
   const [typeFilter, setTypeFilter] = useState('All');
+  const [sortBy, setSortBy] = useState('_eventDate');
+  const [sortOrder, setSortOrder] = useState('desc');
   const [selectedSnapshot, setSelectedSnapshot] = useState(null);
   const [restoringId, setRestoringId] = useState(null);
 
@@ -147,6 +153,32 @@ export default function RetiredDeletedView({
       return true;
     });
   }, [combinedRows, activeTab, plantFilter, typeFilter, searchTerm]);
+
+  const handleSort = (field) => {
+    if (sortBy === field) {
+      setSortOrder((prev) => (prev === 'asc' ? 'desc' : 'asc'));
+    } else {
+      setSortBy(field);
+      setSortOrder('asc');
+    }
+  };
+
+  const getSortIcon = (field) => {
+    if (sortBy !== field) return <ArrowUpDown size={12} color="var(--text-faint)" />;
+    return sortOrder === 'asc' ? <ArrowUp size={12} color="#38bdf8" /> : <ArrowDown size={12} color="#38bdf8" />;
+  };
+
+  const sortedRows = useMemo(() => {
+    const getSortValue = (r) => {
+      if (sortBy === 'model') return getMakeModelLabel(r);
+      if (sortBy === '_eventDate') {
+        const t = r._eventDate ? new Date(r._eventDate).getTime() : NaN;
+        return Number.isNaN(t) ? '' : t;
+      }
+      return r[sortBy] ?? '';
+    };
+    return [...filteredRows].sort((a, b) => compareSortValues(getSortValue(a), getSortValue(b), sortOrder));
+  }, [filteredRows, sortBy, sortOrder]);
 
   const handleRestoreRetired = async (asset) => {
     if (!window.confirm(`Restore ${asset.assetNo || asset.sr} (${asset.make} ${asset.model}) back to Available inventory?`)) {
@@ -515,25 +547,56 @@ export default function RetiredDeletedView({
           <table className="table-modern">
             <thead>
               <tr>
-                <th>Asset Tag & S/N</th>
-                <th>Hardware / Model</th>
-                <th>Last User / Dept</th>
-                <th>Facility</th>
-                <th>Status</th>
-                <th>Date & Reason</th>
+                <th style={{ width: '60px', textAlign: 'center', whiteSpace: 'nowrap' }}>Sr. No.</th>
+                <th onClick={() => handleSort('assetNo')} style={{ cursor: 'pointer', userSelect: 'none' }}>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '0.35rem' }}>
+                    <span>Asset Tag & S/N</span>
+                    {getSortIcon('assetNo')}
+                  </div>
+                </th>
+                <th onClick={() => handleSort('model')} style={{ cursor: 'pointer', userSelect: 'none' }}>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '0.35rem' }}>
+                    <span>Hardware / Model</span>
+                    {getSortIcon('model')}
+                  </div>
+                </th>
+                <th onClick={() => handleSort('userName')} style={{ cursor: 'pointer', userSelect: 'none' }}>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '0.35rem' }}>
+                    <span>Last User / Dept</span>
+                    {getSortIcon('userName')}
+                  </div>
+                </th>
+                <th onClick={() => handleSort('plant')} style={{ cursor: 'pointer', userSelect: 'none' }}>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '0.35rem' }}>
+                    <span>Facility</span>
+                    {getSortIcon('plant')}
+                  </div>
+                </th>
+                <th onClick={() => handleSort('status')} style={{ cursor: 'pointer', userSelect: 'none' }}>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '0.35rem' }}>
+                    <span>Status</span>
+                    {getSortIcon('status')}
+                  </div>
+                </th>
+                <th onClick={() => handleSort('_eventDate')} style={{ cursor: 'pointer', userSelect: 'none' }}>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '0.35rem' }}>
+                    <span>Date & Reason</span>
+                    {getSortIcon('_eventDate')}
+                  </div>
+                </th>
                 <th style={{ textAlign: 'right' }}>Actions</th>
               </tr>
             </thead>
             <tbody>
               {loading && combinedRows.length === 0 ? (
                 <tr>
-                  <td colSpan={7}>
+                  <td colSpan={8}>
                     <LoadingSpinner message="Loading archived records" padding="3.25rem 1rem" />
                   </td>
                 </tr>
               ) : filteredRows.length === 0 ? (
                 <tr>
-                  <td colSpan={7} style={{ textAlign: 'center', padding: '3.25rem 1rem' }}>
+                  <td colSpan={8} style={{ textAlign: 'center', padding: '3.25rem 1rem' }}>
                     <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '0.6rem' }}>
                       <Archive size={32} color="var(--text-faint)" />
                       <div style={{ fontWeight: 700, fontSize: '0.94rem', color: 'var(--text-primary)' }}>
@@ -548,12 +611,15 @@ export default function RetiredDeletedView({
                   </td>
                 </tr>
               ) : (
-                filteredRows.map((row) => {
+                sortedRows.map((row, idx) => {
                   const badge = getStatusBadgeStyle(row.status);
                   const isDeleted = row._recordKind === 'deleted';
                   const isBusy = restoringId === row._id;
                   return (
                     <tr key={row._id || row.auditLogId}>
+                      <td style={{ textAlign: 'center', fontFamily: 'var(--font-mono)', fontSize: '0.76rem', color: 'var(--text-muted)', fontWeight: 600, whiteSpace: 'nowrap' }}>
+                        {idx + 1}
+                      </td>
                       <td>
                         <div style={{ display: 'flex', flexDirection: 'column' }}>
                           <span

@@ -7,10 +7,14 @@ import {
   Eye,
   RefreshCw,
   X,
+  ArrowUpDown,
+  ArrowUp,
+  ArrowDown,
 } from 'lucide-react';
 import { api } from '../../services/api';
 import { useToast } from '../common/Toast';
 import LoadingSpinner from '../common/LoadingAnimation';
+import { compareSortValues, getMakeModelLabel } from '../../utils/tableSort';
 import TransferStatusBadge from './TransferStatusBadge';
 import TransferForm from './TransferForm';
 import TransferDetailsModal from './TransferDetailsModal';
@@ -37,6 +41,8 @@ export default function TransferRegister({ onRefresh }) {
   const [activeTab, setActiveTab] = useState('All');
   const [deviceTypeFilter, setDeviceTypeFilter] = useState('All');
   const [searchTerm, setSearchTerm] = useState('');
+  const [sortBy, setSortBy] = useState('transferDate');
+  const [sortOrder, setSortOrder] = useState('desc');
 
   // Modals
   const [showCreateModal, setShowCreateModal] = useState(false);
@@ -127,6 +133,32 @@ export default function TransferRegister({ onRefresh }) {
       return true;
     });
   }, [transfers, activeTab, deviceTypeFilter, searchTerm, assetLookup]);
+
+  const handleSort = (field) => {
+    if (sortBy === field) {
+      setSortOrder((prev) => (prev === 'asc' ? 'desc' : 'asc'));
+    } else {
+      setSortBy(field);
+      setSortOrder('asc');
+    }
+  };
+
+  const getSortIcon = (field) => {
+    if (sortBy !== field) return <ArrowUpDown size={12} color="var(--text-faint)" />;
+    return sortOrder === 'asc' ? <ArrowUp size={12} color="#38bdf8" /> : <ArrowDown size={12} color="#38bdf8" />;
+  };
+
+  const sortedTransfers = useMemo(() => {
+    const getSortValue = (t) => {
+      if (sortBy === 'model') return getMakeModelLabel(t, 'assetMake', 'assetModel');
+      if (sortBy === 'transferDate') {
+        const d = t.transferDate ? new Date(t.transferDate).getTime() : NaN;
+        return Number.isNaN(d) ? '' : d;
+      }
+      return t[sortBy] ?? '';
+    };
+    return [...filteredTransfers].sort((a, b) => compareSortValues(getSortValue(a), getSortValue(b), sortOrder));
+  }, [filteredTransfers, sortBy, sortOrder]);
 
   // Counts for KPI Cards & Tabs
   const kpis = useMemo(() => {
@@ -421,24 +453,65 @@ export default function TransferRegister({ onRefresh }) {
             <table className="table" style={{ margin: 0 }}>
               <thead>
                 <tr>
-                  <th style={{ width: '130px' }}>Transfer ID</th>
-                  <th>Transferred Asset</th>
-                  <th>From Custodian</th>
-                  <th>To Custodian</th>
-                  <th>Reason</th>
-                  <th>Date</th>
-                  <th>Status</th>
+                  <th style={{ width: '60px', textAlign: 'center', whiteSpace: 'nowrap' }}>Sr. No.</th>
+                  <th onClick={() => handleSort('transferId')} style={{ width: '130px', cursor: 'pointer', userSelect: 'none' }}>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: '0.35rem' }}>
+                      <span>Transfer ID</span>
+                      {getSortIcon('transferId')}
+                    </div>
+                  </th>
+                  <th onClick={() => handleSort('model')} style={{ cursor: 'pointer', userSelect: 'none' }}>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: '0.35rem' }}>
+                      <span>Transferred Asset</span>
+                      {getSortIcon('model')}
+                    </div>
+                  </th>
+                  <th onClick={() => handleSort('fromEmployeeName')} style={{ cursor: 'pointer', userSelect: 'none' }}>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: '0.35rem' }}>
+                      <span>From Custodian</span>
+                      {getSortIcon('fromEmployeeName')}
+                    </div>
+                  </th>
+                  <th onClick={() => handleSort('toEmployeeName')} style={{ cursor: 'pointer', userSelect: 'none' }}>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: '0.35rem' }}>
+                      <span>To Custodian</span>
+                      {getSortIcon('toEmployeeName')}
+                    </div>
+                  </th>
+                  <th onClick={() => handleSort('reason')} style={{ cursor: 'pointer', userSelect: 'none' }}>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: '0.35rem' }}>
+                      <span>Reason</span>
+                      {getSortIcon('reason')}
+                    </div>
+                  </th>
+                  <th onClick={() => handleSort('transferDate')} style={{ cursor: 'pointer', userSelect: 'none' }}>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: '0.35rem' }}>
+                      <span>Date</span>
+                      {getSortIcon('transferDate')}
+                    </div>
+                  </th>
+                  <th onClick={() => handleSort('status')} style={{ cursor: 'pointer', userSelect: 'none' }}>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: '0.35rem' }}>
+                      <span>Status</span>
+                      {getSortIcon('status')}
+                    </div>
+                  </th>
                   <th style={{ textAlign: 'right' }}>Actions</th>
                 </tr>
               </thead>
               <tbody>
-                {filteredTransfers.map((t) => {
+                {sortedTransfers.map((t, idx) => {
                   const tDate = t.transferDate
                     ? new Date(t.transferDate).toLocaleDateString('en-GB')
                     : 'N/A';
 
                   return (
                     <tr key={t._id || t.transferId}>
+                      {/* Sr. No. */}
+                      <td style={{ textAlign: 'center', fontFamily: 'var(--font-mono)', fontSize: '0.76rem', color: 'var(--text-muted)', fontWeight: 600, whiteSpace: 'nowrap' }}>
+                        {idx + 1}
+                      </td>
+
                       {/* Transfer ID */}
                       <td style={{ fontFamily: 'var(--font-mono)', fontWeight: 700, color: '#38bdf8', fontSize: '0.82rem' }}>
                         {t.transferId}

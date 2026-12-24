@@ -1577,6 +1577,7 @@ export default function Dashboard({
               <table className="table-modern">
                 <thead>
                   <tr>
+                    <th style={{ width: '60px', textAlign: 'center', whiteSpace: 'nowrap' }}>Sr. No.</th>
                     <th>Employee / Custodian</th>
                     <th>Department & Facility</th>
                     <th>Primary Workstation</th>
@@ -1588,7 +1589,7 @@ export default function Dashboard({
                 <tbody>
                   {paginatedEmployees.length === 0 ? (
                     <tr>
-                      <td colSpan={6} style={{ padding: '3rem 1rem', textAlign: 'center', color: 'var(--text-muted)' }}>
+                      <td colSpan={7} style={{ padding: '3rem 1rem', textAlign: 'center', color: 'var(--text-muted)' }}>
                         <Users size={32} style={{ opacity: 0.3, margin: '0 auto 0.5rem' }} />
                         <div style={{ fontSize: '0.9rem', fontWeight: 600, color: 'var(--text-secondary)' }}>
                           No matching employee workstations found
@@ -1599,7 +1600,7 @@ export default function Dashboard({
                       </td>
                     </tr>
                   ) : (
-                    paginatedEmployees.map((emp) => {
+                    paginatedEmployees.map((emp, idx) => {
                       const empAssets = getEmployeeAssets(emp, assets);
                       const isEquipped = empAssets.length > 0;
 
@@ -1638,6 +1639,9 @@ export default function Dashboard({
 
                       return (
                         <tr key={emp._id || emp.id || emp.name} className="dash-table-row">
+                          <td style={{ textAlign: 'center', fontFamily: 'var(--font-mono)', fontSize: '0.76rem', color: 'var(--text-muted)', fontWeight: 600, whiteSpace: 'nowrap' }}>
+                            {(empPage - 1) * empPageSize + idx + 1}
+                          </td>
                           <td>
                             <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem' }}>
                               <div
